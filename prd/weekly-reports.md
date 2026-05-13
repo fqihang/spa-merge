@@ -137,18 +137,22 @@ Behavior:
 2. User chooses a week from the calendar UI.
 3. SPA displays the week range and day shortcuts.
 4. User chooses a knowledge occurrence-time window.
-5. User selects one or more Projects.
-6. User chooses a Weekly Template.
-7. User optionally enters topic filters.
-8. User runs Generate.
-9. SPA fetches confirmed knowledge by `occurred_at` in the selected window.
-10. SPA filters knowledge by selected Projects and topics.
-11. SPA creates a persisted Weekly Report with `draft` status.
-12. SPA opens the report in the editor.
+5. SPA displays active Projects for the selected week, selected by default.
+6. Each active Project shows its confirmed knowledge in the selected occurrence-time window.
+7. Each Project owns its Weekly Template selection and template import/management affordance.
+8. User can deselect Projects that should not produce a report.
+9. User optionally enters topic filters.
+10. User runs Generate.
+11. SPA fetches confirmed knowledge by `occurred_at` in the selected window.
+12. SPA filters knowledge by each selected Project and topics.
+13. SPA creates one persisted Weekly Report per selected Project with `draft` status.
+14. SPA opens the first generated or selected report in the editor.
 
 Acceptance criteria:
 
-- Generation is blocked until at least one Project and one Template are selected.
+- All active Projects are selected by default.
+- Generation is blocked until at least one Project is selected and every selected Project has a Weekly Template.
+- Generation creates project-scoped reports rather than one mixed report across all Projects.
 - Generated reports are reloadable after page refresh.
 - Generated reports preserve source entry ids.
 - Generation should not claim unconfirmed leads or ideas as completed progress.
@@ -225,9 +229,9 @@ The Weekly page should include:
 - Previous week, next week, and current week controls.
 - Day shortcuts for the selected week.
 - Knowledge occurrence-time window fields.
-- Project selection chips.
-- Template selector.
-- Template import action.
+- Active Project cards selected by default.
+- Per-Project knowledge previews for the selected week/window.
+- Per-Project template selector and template import action.
 - Optional topic filter field.
 - Generate action.
 - Weekly report list for the selected week.
@@ -238,8 +242,8 @@ UI principles:
 
 - Do not show a generic capture textbox on Weekly.
 - Do not show a global search box unless it directly searches weekly source knowledge or reports.
-- The page should make the reporting workflow obvious: Week -> Projects -> Template -> Generate -> Edit/Review/Export.
-- Below the top calendar, use a two-column workspace: left side for weekly information, source readiness, project/template controls, and report list; right side for the selected report for that week.
+- The page should make the reporting workflow obvious: Week -> Active Projects -> Project Knowledge/Template -> Generate Project Reports -> Edit/Review/Export.
+- Below the top calendar, use a two-column workspace: left side for weekly scope, active Project cards, project-level template/knowledge management, and report list; right side for the selected report for that week.
 
 ## API Requirements
 

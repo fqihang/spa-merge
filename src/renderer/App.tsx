@@ -25,7 +25,6 @@ import {
   Sparkles,
   Tags,
   Trash2,
-  Upload,
   Wand2
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
@@ -69,7 +68,6 @@ import type {
   BrainPromptConfig,
   BrainPromptKey,
   BrainProvider,
-  ChatKnowledgeSource,
   ChatMessageInput,
   ChatMode,
   Dashboard,
@@ -223,6 +221,13 @@ const chatModeLabels: Record<ChatMode, string> = {
   summarize: "Summarize",
   discover: "Discover"
 };
+
+const chatSuggestions: Array<{ mode: ChatMode; text: string; label: string }> = [
+  { mode: "search", label: "Search", text: "帮我找一下最近一个月和知识管理相关的记录" },
+  { mode: "summarize", label: "Summarize", text: "总结一下最近一个月我主要在推进什么" },
+  { mode: "discover", label: "Discover", text: "从最近的知识里帮我发现可能的机会、风险和下一步" },
+  { mode: "ask", label: "Ask", text: "我现在最应该关注哪几个知识点？" }
+];
 
 function selectInitialBrainProvider(config: BrainConfigResponse): BrainProvider {
   return (
@@ -598,13 +603,15 @@ export default function App() {
           <div>
             <h1>{activeProject ?? pageCopy.title}</h1>
             <p className="view-subtitle">{activeProject ? "Project context for classification and artifact ownership." : pageCopy.subtitle}</p>
-            <div className="metrics">
-              <Metric label="Today" value={dashboard.todayCount} />
-              <Metric label="Week" value={dashboard.weekCount} />
-              <Metric label="Inbox" value={dashboard.inboxCount} />
-              <Metric label="Cases" value={dashboard.casesCount} />
-              <Metric label="Gaps" value={dashboard.openGaps} />
-            </div>
+            {activeView === "chat" ? null : (
+              <div className="metrics">
+                <Metric label="Today" value={dashboard.todayCount} />
+                <Metric label="Week" value={dashboard.weekCount} />
+                <Metric label="Inbox" value={dashboard.inboxCount} />
+                <Metric label="Cases" value={dashboard.casesCount} />
+                <Metric label="Gaps" value={dashboard.openGaps} />
+              </div>
+            )}
           </div>
           <div className="topbar-actions">
             {searchPlaceholder ? (
@@ -640,6 +647,8 @@ export default function App() {
               setQuery("");
             }}
           />
+        ) : activeView === "chat" ? (
+          <ChatPanel />
         ) : activeView === "brain" ? (
           <BrainPanel />
         ) : activeView === "weekly" ? (
@@ -647,6 +656,7 @@ export default function App() {
             dashboard={dashboard}
             leads={leads}
             threads={threads}
+            entries={entries}
             projects={realProjects}
             topics={topics}
             onDraft={refresh}
@@ -1311,7 +1321,6 @@ function LeadPanel({
 interface ChatPanelMessage extends ChatMessageInput {
   id: string;
   createdAt: string;
-  sources?: ChatKnowledgeSource[];
   sourceCount?: number;
 }
 
@@ -1321,8 +1330,6 @@ function ChatPanel() {
   const [mode, setMode] = useState<ChatMode>("ask");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | undefined>();
-  const [latestSources, setLatestSources] = useState<ChatKnowledgeSource[]>([]);
-  const [latestSourceCount, setLatestSourceCount] = useState(0);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -1354,12 +1361,9 @@ function ChatPanel() {
         role: "assistant",
         content: response.reply || "Brain returned an empty response.",
         createdAt: new Date().toISOString(),
-        sources: response.context.sources,
         sourceCount: response.context.source_count
       };
       setMessages((current) => [...current, assistantMessage]);
-      setLatestSources(response.context.sources);
-      setLatestSourceCount(response.context.source_count);
     } catch (chatError) {
       const message = chatError instanceof Error ? chatError.message : "Chat request failed.";
       setError(message);
@@ -1380,6 +1384,56 @@ function ChatPanel() {
   return (
     <section className="chat-panel">
       <div className="chat-main">
+        <div className="chat-transcript">
+          {messages.length === 0 ? (
+            <div className="chat-empty">
+              <Sparkles size={28} />
+              <strong>今天想从本地知识里找什么？</strong>
+              <span>直接提问，SPA 会带着最近一个月的本地知识一起思考。</span>
+              <div className="chat-suggestions">
+                {chatSuggestions.map((suggestion) => (
+                  <button
+                    key={suggestion.text}
+                    type="button"
+                    onClick={() => {
+                      setMode(suggestion.mode);
+                      setInput(suggestion.text);
+                    }}
+                  >
+                    <span>{suggestion.label}</span>
+                    {suggestion.text}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            messages.map((message) => (
+              <article className={`chat-message ${message.role}`} key={message.id}>
+                <div className="chat-message-meta">
+                  <span>{message.role === "user" ? "You" : "SPA"}</span>
+                  <time>{formatShortDate(message.createdAt)}</time>
+                </div>
+                <p>{message.content}</p>
+                {message.role === "assistant" && message.sourceCount !== undefined ? (
+                  <div className="chat-message-sources">
+                    <BookOpen size={14} />
+                    <span>引用了 {message.sourceCount} 条本地知识</span>
+                  </div>
+                ) : null}
+              </article>
+            ))
+          )}
+          {loading ? (
+            <article className="chat-message assistant pending">
+              <Loader2 size={16} className="spin" />
+              <span>正在结合本地知识思考</span>
+            </article>
+          ) : null}
+          <div ref={transcriptEndRef} />
+        </div>
+
+        {error ? <div className="error-banner chat-error">{error}</div> : null}
+
         <div className="chat-mode-bar" role="group" aria-label="Chat mode">
           {chatModes.map((item) => {
             const Icon = chatModeIcon(item);
@@ -1398,46 +1452,11 @@ function ChatPanel() {
           })}
         </div>
 
-        <div className="chat-transcript">
-          {messages.length === 0 ? (
-            <div className="chat-empty">
-              <Sparkles size={28} />
-              <strong>本地知识助手</strong>
-              <span>知识搜索 · 知识总结 · 知识提示 · 知识发现</span>
-            </div>
-          ) : (
-            messages.map((message) => (
-              <article className={`chat-message ${message.role}`} key={message.id}>
-                <div className="chat-message-meta">
-                  <span>{message.role === "user" ? "You" : "SPA"}</span>
-                  <time>{formatShortDate(message.createdAt)}</time>
-                </div>
-                <p>{message.content}</p>
-                {message.role === "assistant" && message.sourceCount !== undefined ? (
-                  <div className="chat-message-sources">
-                    <BookOpen size={14} />
-                    <span>{message.sourceCount} local sources considered</span>
-                  </div>
-                ) : null}
-              </article>
-            ))
-          )}
-          {loading ? (
-            <article className="chat-message assistant pending">
-              <Loader2 size={16} className="spin" />
-              <span>Thinking with local knowledge</span>
-            </article>
-          ) : null}
-          <div ref={transcriptEndRef} />
-        </div>
-
-        {error ? <div className="error-banner chat-error">{error}</div> : null}
-
         <form className="chat-composer" onSubmit={submit}>
           <textarea
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder="Ask SPA about recent knowledge..."
+            placeholder="问问 SPA..."
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
@@ -1452,29 +1471,6 @@ function ChatPanel() {
         </form>
       </div>
 
-      <aside className="chat-sources">
-        <div className="panel-title">
-          <BookOpen size={17} />
-          <strong>Recent Context</strong>
-        </div>
-        <span className="source-count">{latestSourceCount} sources</span>
-        <div className="source-list">
-          {latestSources.length > 0 ? (
-            latestSources.map((source) => (
-              <div className="source-row" key={`${source.kind}-${source.id}`}>
-                <div>
-                  <span className={`type-pill type-${source.type ?? source.kind}`}>{sourceKindLabel(source)}</span>
-                  <time>{formatShortDate(source.updated_at)}</time>
-                </div>
-                <strong>{source.title}</strong>
-                <p>{source.excerpt}</p>
-              </div>
-            ))
-          ) : (
-            <div className="compact-empty">No chat sources yet</div>
-          )}
-        </div>
-      </aside>
     </section>
   );
 }
@@ -2078,6 +2074,7 @@ function WeeklyPanel({
   dashboard,
   leads,
   threads,
+  entries,
   projects,
   topics,
   onDraft
@@ -2085,6 +2082,7 @@ function WeeklyPanel({
   dashboard: Dashboard;
   leads: Lead[];
   threads: Thread[];
+  entries: MemoryEntry[];
   projects: Project[];
   topics: TopicSummary[];
   onDraft: () => Promise<void>;
@@ -2094,6 +2092,7 @@ function WeeklyPanel({
   const [knowledgeTo, setKnowledgeTo] = useState(addInputDays(currentWeekStart(), 6));
   const [selectedProjectNames, setSelectedProjectNames] = useState<string[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [projectTemplateIds, setProjectTemplateIds] = useState<Record<string, string>>({});
   const [topicText, setTopicText] = useState("");
   const [templates, setTemplates] = useState<WeeklyTemplate[]>([]);
   const [reports, setReports] = useState<WeeklyReport[]>([]);
@@ -2112,14 +2111,31 @@ function WeeklyPanel({
   const [busy, setBusy] = useState<string | undefined>();
   const [reportsLoading, setReportsLoading] = useState(false);
   const [message, setMessage] = useState("");
+  const [templateImportProjectName, setTemplateImportProjectName] = useState<string | undefined>();
   const templateImportRef = useRef<HTMLInputElement>(null);
   const reportImportRef = useRef<HTMLInputElement>(null);
 
   const weekDays = useMemo(() => buildWeekDays(weekStart), [weekStart]);
-  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
   const selectedReport = reports.find((report) => report.id === selectedReportId);
+  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
   const selectedTopicNames = splitTopics(topicText);
-  const canGenerate = !busy && selectedProjectNames.length > 0 && Boolean(selectedTemplateId);
+  const activeProjects = useMemo(() => projects.filter((project) => project.status === "active"), [projects]);
+  const projectKnowledge = useMemo(
+    () =>
+      new Map(
+        activeProjects.map((project) => [
+          project.name,
+          entries
+            .filter((entry) => entry.project === project.name)
+            .filter((entry) => isEntryInsideDateWindow(entry, knowledgeFrom, knowledgeTo))
+            .filter((entry) => selectedTopicNames.length === 0 || selectedTopicNames.some((topic) => entry.topics.includes(topic)))
+        ])
+      ),
+    [activeProjects, entries, knowledgeFrom, knowledgeTo, selectedTopicNames]
+  );
+  const selectedSourceCount = selectedProjectNames.reduce((count, name) => count + (projectKnowledge.get(name)?.length ?? 0), 0);
+  const canGenerate =
+    !busy && selectedProjectNames.length > 0 && selectedProjectNames.every((projectName) => Boolean(projectTemplateIds[projectName] || selectedTemplateId));
 
   useEffect(() => {
     let cancelled = false;
@@ -2127,15 +2143,36 @@ function WeeklyPanel({
       if (cancelled) return;
       setTemplates(items);
       setSelectedTemplateId((current) => (current && items.some((item) => item.id === current) ? current : items[0]?.id ?? ""));
+      setProjectTemplateIds((current) => {
+        const fallback = items[0]?.id ?? "";
+        if (!fallback) return current;
+        const next = { ...current };
+        for (const project of activeProjects) {
+          if (!next[project.name]) next[project.name] = fallback;
+        }
+        return next;
+      });
     });
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [activeProjects]);
 
   useEffect(() => {
-    setSelectedProjectNames((current) => current.filter((name) => projects.some((project) => project.name === name)));
-  }, [projects]);
+    setSelectedProjectNames((current) => {
+      const activeNames = activeProjects.map((project) => project.name);
+      if (current.length === 0) return activeNames;
+      return current.filter((name) => activeNames.includes(name));
+    });
+    setProjectTemplateIds((current) => {
+      const fallback = selectedTemplateId || templates[0]?.id || "";
+      const next: Record<string, string> = {};
+      for (const project of activeProjects) {
+        next[project.name] = current[project.name] || fallback;
+      }
+      return next;
+    });
+  }, [activeProjects, selectedTemplateId, templates]);
 
   useEffect(() => {
     void reloadReports();
@@ -2195,18 +2232,22 @@ function WeeklyPanel({
     setBusy("generate");
     setMessage("");
     try {
-      const report = await createWeeklyDraft({
-        weekStart,
-        knowledgeFrom,
-        knowledgeTo,
-        projects: selectedProjectNames,
-        topics: selectedTopicNames,
-        template_id: selectedTemplateId
-      });
-      setReports((current) => upsertWeeklyReport(current, report));
-      setSelectedReportId(report.id);
+      const generated: WeeklyReport[] = [];
+      for (const projectName of selectedProjectNames) {
+        const report = await createWeeklyDraft({
+          weekStart,
+          knowledgeFrom,
+          knowledgeTo,
+          projects: [projectName],
+          topics: selectedTopicNames,
+          template_id: projectTemplateIds[projectName] || selectedTemplateId
+        });
+        generated.push(report);
+      }
+      setReports((current) => generated.reduce((next, report) => upsertWeeklyReport(next, report), current));
+      setSelectedReportId(generated[0]?.id);
       await onDraft();
-      setMessage("Weekly draft generated.");
+      setMessage(`Generated ${generated.length} project weekly report${generated.length === 1 ? "" : "s"}.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Failed to generate weekly report.");
     } finally {
@@ -2264,7 +2305,7 @@ function WeeklyPanel({
     }
   }
 
-  async function importTemplateFile(file?: File) {
+  async function importTemplateFile(file?: File, projectName?: string) {
     if (!file) return;
     setBusy("template-import");
     setMessage("");
@@ -2278,10 +2319,18 @@ function WeeklyPanel({
       });
       setTemplates((current) => [template, ...current.filter((item) => item.id !== template.id)]);
       setSelectedTemplateId(template.id);
+      setProjectTemplateIds((current) => {
+        const next = { ...current };
+        for (const targetProjectName of projectName ? [projectName] : selectedProjectNames.length > 0 ? selectedProjectNames : activeProjects.map((project) => project.name)) {
+          next[targetProjectName] = template.id;
+        }
+        return next;
+      });
       setMessage("Template imported.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Failed to import template.");
     } finally {
+      setTemplateImportProjectName(undefined);
       setBusy(undefined);
     }
   }
@@ -2298,7 +2347,7 @@ function WeeklyPanel({
         weekStart,
         projects: selectedProjectNames,
         topics: selectedTopicNames,
-        template_id: selectedTemplateId || undefined,
+        template_id: selectedProjectNames.length === 1 ? projectTemplateIds[selectedProjectNames[0]] || selectedTemplateId || undefined : undefined,
         status: "draft",
         ...(format === "docx" ? { content_base64: await readFileAsBase64(file) } : { content: await file.text() })
       });
@@ -2321,7 +2370,7 @@ function WeeklyPanel({
         type="file"
         accept=".md,.markdown,.docx"
         onChange={(event) => {
-          void importTemplateFile(event.currentTarget.files?.[0]);
+          void importTemplateFile(event.currentTarget.files?.[0], templateImportProjectName);
           event.currentTarget.value = "";
         }}
       />
@@ -2342,10 +2391,6 @@ function WeeklyPanel({
           <h2>{formatWeekRange(weekStart)}</h2>
         </div>
         <div className="detail-actions">
-          <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => templateImportRef.current?.click()}>
-            <Upload size={16} />
-            <span>Template</span>
-          </button>
           <button className="primary-button" disabled={!canGenerate} type="submit">
             {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
             <span>Generate</span>
@@ -2405,57 +2450,17 @@ function WeeklyPanel({
           <section className="weekly-section">
             <div className="section-head-row">
               <div>
-                <span className="type-pill type-progress">Week Info</span>
-                <h3>{dashboard.weekCount} source signals</h3>
+                <span className="type-pill type-progress">Week Scope</span>
+                <h3>{selectedSourceCount} selected knowledge items</h3>
               </div>
             </div>
-            <WeeklyReadiness dashboard={dashboard} leads={leads} threads={threads} projects={projects} topics={topics} />
-          </section>
-
-          <section className="weekly-section">
-            <div className="section-head-row">
-              <div>
-                <span className="type-pill type-decision">Projects</span>
-                <h3>{selectedProjectNames.length || "Select"}</h3>
-              </div>
-            </div>
-            <div className="selection-chips">
-              {projects.map((project) => (
-                <button
-                  className={selectedProjectNames.includes(project.name) ? "selection-chip active" : "selection-chip"}
-                  key={project.id}
-                  type="button"
-                  onClick={() => toggleProject(project.name)}
-                >
-                  {project.name}
-                </button>
-              ))}
-              {projects.length === 0 ? <div className="compact-empty">No projects</div> : null}
-            </div>
-          </section>
-
-          <section className="weekly-section">
-            <div className="section-head-row">
-              <div>
-                <span className="type-pill type-idea">Template</span>
-                <h3>{selectedTemplate?.name ?? "None"}</h3>
-              </div>
-              <button className="mini-button" type="button" onClick={() => templateImportRef.current?.click()}>
-                <FileUp size={15} />
-                <span>Import</span>
-              </button>
+            <div className="weekly-scope-grid">
+              <Metric label="Active projects" value={activeProjects.length} />
+              <Metric label="Selected" value={selectedProjectNames.length} />
+              <Metric label="Reports" value={reports.length} />
+              <Metric label="Open gaps" value={threads.filter((thread) => thread.type === "gap" && thread.status !== "archived").length} />
             </div>
             <div className="field-grid compact-fields">
-              <label>
-                <span>Template</span>
-                <select value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
-                  {templates.map((template) => (
-                    <option value={template.id} key={template.id}>
-                      {template.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
               <label>
                 <span>Topics</span>
                 <input
@@ -2472,6 +2477,81 @@ function WeeklyPanel({
                 <span>Knowledge to</span>
                 <input type="date" value={knowledgeTo} onChange={(event) => setKnowledgeTo(event.target.value)} />
               </label>
+            </div>
+          </section>
+
+          <section className="weekly-section">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-decision">Active Projects</span>
+                <h3>{selectedProjectNames.length} selected by default</h3>
+              </div>
+              <div className="project-selection-actions">
+                <button className="mini-button" type="button" onClick={() => setSelectedProjectNames(activeProjects.map((project) => project.name))}>
+                  All
+                </button>
+                <button className="mini-button" type="button" onClick={() => setSelectedProjectNames([])}>
+                  Clear
+                </button>
+              </div>
+            </div>
+            <div className="weekly-project-list">
+              {activeProjects.map((project) => {
+                const knowledge = projectKnowledge.get(project.name) ?? [];
+                const isSelected = selectedProjectNames.includes(project.name);
+                const templateId = projectTemplateIds[project.name] || selectedTemplateId;
+                return (
+                  <article className={isSelected ? "weekly-project-card active" : "weekly-project-card"} key={project.id}>
+                    <div className="weekly-project-card-head">
+                      <button className={isSelected ? "selection-chip active" : "selection-chip"} type="button" onClick={() => toggleProject(project.name)}>
+                        {isSelected ? "Selected" : "Include"}
+                      </button>
+                      <div>
+                        <strong>{project.name}</strong>
+                        <span>{knowledge.length} knowledge items this window</span>
+                      </div>
+                    </div>
+                    <div className="project-template-row">
+                      <label>
+                        <span>Weekly template</span>
+                        <select
+                          value={templateId}
+                          onChange={(event) =>
+                            setProjectTemplateIds((current) => ({
+                              ...current,
+                              [project.name]: event.target.value
+                            }))
+                          }
+                        >
+                          {templates.map((template) => (
+                            <option value={template.id} key={template.id}>
+                              {template.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <button
+                        className="mini-button"
+                        type="button"
+                        onClick={() => {
+                          setTemplateImportProjectName(project.name);
+                          templateImportRef.current?.click();
+                        }}
+                      >
+                        <FileUp size={15} />
+                        <span>Import</span>
+                      </button>
+                    </div>
+                    <div className="project-knowledge-list">
+                      {knowledge.slice(0, 3).map((entry) => (
+                        <span key={entry.id}>{entry.summary}</span>
+                      ))}
+                      {knowledge.length === 0 ? <span>No confirmed knowledge in this window</span> : null}
+                    </div>
+                  </article>
+                );
+              })}
+              {activeProjects.length === 0 ? <div className="compact-empty">No active projects</div> : null}
             </div>
           </section>
 
@@ -2593,13 +2673,6 @@ function chatModeIcon(mode: ChatMode) {
   return MessageSquare;
 }
 
-function sourceKindLabel(source: ChatKnowledgeSource): string {
-  if (source.kind === "weekly_report") return "Weekly";
-  if (source.kind === "memory") return source.type ? typeLabels[source.type as EntryType] ?? "Memory" : "Memory";
-  if (source.kind === "thread") return source.type === "gap" ? "Gap" : "Idea";
-  return "Lead";
-}
-
 function createLocalId(): string {
   return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
@@ -2690,6 +2763,11 @@ function buildWeekDays(weekStart: string): Array<{ value: string; label: string;
 
 function formatWeekRange(weekStart: string): string {
   return `${weekStart} - ${addInputDays(weekStart, 6)}`;
+}
+
+function isEntryInsideDateWindow(entry: MemoryEntry, from: string, to: string): boolean {
+  const occurredAt = entry.occurred_at || entry.created_at;
+  return occurredAt.slice(0, 10) >= from && occurredAt.slice(0, 10) <= to;
 }
 
 function formatInputDateShort(value: string): string {
