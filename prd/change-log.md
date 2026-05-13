@@ -19,3 +19,4 @@
 - Added first-class Chat requirements and implementation: navigation now includes Chat, Brain has a Chat Assistant prompt, `/chat` packages recent local knowledge for the active model, and the UI supports ask/search/summarize/discover modes with local source context.
 - Changed Brain API key display so saved keys appear as masked field values instead of placeholder text, while replacement keys are only saved after the user edits the field.
 - Added Weekly workspace requirements: calendar/week selection, occurrence-time knowledge window, project-first generation, template import/management, persisted report states, human editing, Markdown/DOCX import/export, AI review suggestions, and Project access tokens for future external reads.
+- Added `prd/weekly-reports.md` as the dedicated Weekly Reports module PRD so the module requirements are tracked separately from the consolidated product requirements.

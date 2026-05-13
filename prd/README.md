@@ -5,6 +5,7 @@ This directory is the product requirements home for SPA.
 ## Files
 
 - `requirements.md`: consolidated product requirements, workflows, user stories, and acceptance criteria.
+- `weekly-reports.md`: dedicated Weekly Reports module PRD, including templates, generation, editing, review, import/export, and project access tokens.
 - `brain-prompts.md`: requirements derived from Brain prompts and prompt behavior.
 - `inbox.md`: raw incoming requirements or ambiguous notes waiting for consolidation.
 - `change-log.md`: dated requirement changes and product decisions.
