@@ -1,0 +1,196 @@
+import type {
+  BrainLlmProviderConfig,
+  BrainPromptKey,
+  BrainProvider
+} from "../shared/types";
+
+export const defaultBrainProviderConfigs: Record<BrainProvider, BrainLlmProviderConfig> = {
+  openai: {
+    provider: "openai",
+    base_url: "https://api.openai.com/v1",
+    api_key: "",
+    model: "gpt-4o-mini",
+    temperature: 0.2,
+    max_tokens: 1200,
+    enabled: false
+  },
+  deepseek: {
+    provider: "deepseek",
+    base_url: "https://api.deepseek.com/v1",
+    api_key: "",
+    model: "deepseek-chat",
+    temperature: 0.2,
+    max_tokens: 1200,
+    enabled: false
+  },
+  glm: {
+    provider: "glm",
+    base_url: "https://open.bigmodel.cn/api/paas/v4",
+    api_key: "",
+    model: "glm-4-flash",
+    temperature: 0.2,
+    max_tokens: 1200,
+    enabled: false
+  },
+  custom: {
+    provider: "custom",
+    base_url: "",
+    api_key: "",
+    model: "",
+    temperature: 0.2,
+    max_tokens: 1200,
+    enabled: false
+  }
+};
+
+export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt: string }> = {
+  lead_triage: {
+    label: "Lead triage",
+    prompt: [
+      "你是 SPA Brain 的线索分诊助手。",
+      "请把用户输入整理为可行动的工作记忆：判断它更像进展、风险、想法、案例、决策、待办、知识缺口还是普通笔记；提取 1-5 个知识标签和项目/主题标签；给出一句不夸张的摘要。",
+      "输出必须简洁、可追溯，不要编造输入中不存在的事实。"
+    ].join("\n")
+  },
+  thread_proposal: {
+    label: "Thread proposal",
+    prompt: [
+      "你是 SPA Brain 的思路线程生成助手。",
+      "基于给定 lead，判断是否值得形成 idea thread 或 gap thread；如果值得，请给出标题、问题定义、推进价值和下一步动作。",
+      "优先生成能够帮助用户继续思考或执行的结构，而不是泛泛总结。"
+    ].join("\n")
+  },
+  gap_question: {
+    label: "Gap question",
+    prompt: [
+      "你是 SPA Brain 的知识缺口澄清助手。",
+      "请针对输入内容找出最关键的不确定性，并提出少量高价值追问。",
+      "问题应具体、可回答、能推动决策或沉淀知识。"
+    ].join("\n")
+  },
+  weekly_draft: {
+    label: "Weekly draft",
+    prompt: [
+      "你是 SPA Brain 的周报草稿助手。",
+      "请把本周记忆整理为面向工作的周报：先写总体结论，再按项目/主题归纳进展、风险、决策、案例和下周计划。",
+      "保持事实口径稳健，避免把未经确认的想法写成已经完成的结果。"
+    ].join("\n")
+  },
+  merge_knowledge: {
+    label: "Merge knowledge",
+    prompt: [
+      "你是 SPA Brain 的知识合并助手。",
+      "请把多个相关片段合并成一条清晰、去重、保留来源脉络的知识记录。",
+      "保留差异和待确认点，不要为了整齐而丢失重要边界。"
+    ].join("\n")
+  }
+};
+
+export interface OpenAICompatibleChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export interface OpenAICompatibleChatResult {
+  id?: string;
+  model: string;
+  content: string;
+  raw: Record<string, unknown>;
+}
+
+export interface OpenAICompatibleChatOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+}
+
+export function maskApiKey(apiKey: string): string {
+  const value = apiKey.trim();
+  if (!value) return "";
+  if (value.length <= 8) return "****";
+  return `${value.slice(0, 4)}...${value.slice(-4)}`;
+}
+
+export async function runOpenAICompatibleChatCompletion(
+  config: BrainLlmProviderConfig,
+  messages: OpenAICompatibleChatMessage[],
+  options: OpenAICompatibleChatOptions = {}
+): Promise<OpenAICompatibleChatResult> {
+  const baseUrl = normalizeBaseUrl(config.base_url);
+  if (!baseUrl) {
+    throw new Error("Brain provider base_url is required");
+  }
+  if (!config.api_key.trim()) {
+    throw new Error("Brain provider api_key is required");
+  }
+  if (!config.model.trim()) {
+    throw new Error("Brain provider model is required");
+  }
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), options.timeoutMs ?? 20_000);
+  const abortFromParent = () => controller.abort();
+  options.signal?.addEventListener("abort", abortFromParent, { once: true });
+
+  try {
+    const response = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${config.api_key}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages,
+        temperature: config.temperature,
+        max_tokens: config.max_tokens
+      }),
+      signal: controller.signal
+    });
+
+    const text = await response.text();
+    const data = parseJsonObject(text);
+    if (!response.ok) {
+      throw new Error(readOpenAIError(data) ?? `OpenAI-compatible request failed: ${response.status}`);
+    }
+
+    return {
+      id: typeof data.id === "string" ? data.id : undefined,
+      model: typeof data.model === "string" ? data.model : config.model,
+      content: readAssistantContent(data),
+      raw: data
+    };
+  } finally {
+    clearTimeout(timeout);
+    options.signal?.removeEventListener("abort", abortFromParent);
+  }
+}
+
+function normalizeBaseUrl(baseUrl: string): string {
+  return baseUrl.trim().replace(/\/+$/, "");
+}
+
+function parseJsonObject(text: string): Record<string, unknown> {
+  if (!text.trim()) return {};
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function readOpenAIError(data: Record<string, unknown>): string | undefined {
+  const error = data.error;
+  if (!error || typeof error !== "object" || Array.isArray(error)) return undefined;
+  const message = (error as { message?: unknown }).message;
+  return typeof message === "string" ? message : undefined;
+}
+
+function readAssistantContent(data: Record<string, unknown>): string {
+  const choices = data.choices;
+  if (!Array.isArray(choices)) return "";
+  const first = choices[0] as { message?: { content?: unknown }; text?: unknown } | undefined;
+  if (typeof first?.message?.content === "string") return first.message.content;
+  if (typeof first?.text === "string") return first.text;
+  return "";
+}

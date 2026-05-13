@@ -1,0 +1,11 @@
+const { contextBridge, ipcRenderer } = require("electron");
+
+contextBridge.exposeInMainWorld("poa", {
+  apiBase: process.env.SPA_API_BASE || process.env.POA_API_BASE || "http://127.0.0.1:37621",
+  getApiBase: () => ipcRenderer.invoke("get-api-base"),
+  onFocusCapture: (callback) => {
+    const listener = () => callback();
+    ipcRenderer.on("focus-capture", listener);
+    return () => ipcRenderer.removeListener("focus-capture", listener);
+  }
+});

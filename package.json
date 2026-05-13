@@ -1,0 +1,45 @@
+{
+  "name": "spa",
+  "productName": "SPA",
+  "version": "1.0.0",
+  "description": "S Personal Assistance, a local-first Mac office memory assistant.",
+  "main": "src/electron/main.cjs",
+  "scripts": {
+    "dev": "concurrently -k -n vite,spa -c cyan,green \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && node scripts/run-spa-electron.cjs\"",
+    "core": "tsx src/core/server.ts",
+    "mcp": "tsx src/mcp/server.ts",
+    "capture": "tsx src/cli/capture.ts",
+    "weekly": "tsx src/cli/weekly.ts",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build"
+  },
+  "keywords": [],
+  "author": "S Personal Assistance",
+  "license": "UNLICENSED",
+  "type": "commonjs",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "better-sqlite3": "^12.10.0",
+    "cors": "^2.8.6",
+    "express": "^5.2.1",
+    "lucide-react": "^1.14.0",
+    "react": "^19.2.6",
+    "react-dom": "^19.2.6",
+    "zod": "^4.4.3"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.7.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^6.0.1",
+    "concurrently": "^9.2.1",
+    "electron": "^42.0.1",
+    "tsx": "^4.21.0",
+    "typescript": "^6.0.3",
+    "vite": "^8.0.12",
+    "wait-on": "^9.0.10"
+  }
+}

@@ -1,0 +1,413 @@
+export const entryTypes = [
+  "progress",
+  "risk",
+  "idea",
+  "badcase",
+  "goodcase",
+  "decision",
+  "todo",
+  "gap",
+  "note"
+] as const;
+
+export const entryStatuses = [
+  "raw",
+  "triaged",
+  "confirmed",
+  "used",
+  "archived"
+] as const;
+
+export const projectKinds = ["project", "topic", "area"] as const;
+
+export const leadStatuses = ["inbox", "triaged", "threaded", "merged", "archived"] as const;
+
+export const threadTypes = ["idea", "gap"] as const;
+
+export const threadStatuses = ["open", "in_review", "merged", "archived"] as const;
+
+export const weeklyReportStatuses = ["draft", "ready"] as const;
+
+export const weeklyTemplateStatuses = ["active", "archived"] as const;
+
+export const weeklyTemplateSourceTypes = ["manual", "markdown", "docx"] as const;
+
+export const weeklyTemplateParseStatuses = ["parsed", "needs_ai_parse", "failed"] as const;
+
+export const weeklyImportFormats = ["markdown", "docx"] as const;
+
+export const projectAccessTokenScopes = ["knowledge:read", "weekly:read"] as const;
+
+export type EntryType = (typeof entryTypes)[number];
+export type EntryStatus = (typeof entryStatuses)[number];
+export type ProjectKind = (typeof projectKinds)[number];
+export type LeadStatus = (typeof leadStatuses)[number];
+export type ThreadType = (typeof threadTypes)[number];
+export type ThreadStatus = (typeof threadStatuses)[number];
+export type WeeklyReportStatus = (typeof weeklyReportStatuses)[number];
+export type WeeklyTemplateStatus = (typeof weeklyTemplateStatuses)[number];
+export type WeeklyTemplateSourceType = (typeof weeklyTemplateSourceTypes)[number];
+export type WeeklyTemplateParseStatus = (typeof weeklyTemplateParseStatuses)[number];
+export type WeeklyImportFormat = (typeof weeklyImportFormats)[number];
+export type ProjectAccessTokenScope = (typeof projectAccessTokenScopes)[number];
+
+export interface CaptureInput {
+  content: string;
+  source?: string;
+  occurred_at?: string;
+  project?: string;
+  topics?: string[];
+  type?: EntryType;
+  status?: EntryStatus;
+}
+
+export interface MemoryEntry {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  occurred_at: string;
+  source: string;
+  raw_content: string;
+  summary: string;
+  project: string;
+  type: EntryType;
+  status: EntryStatus;
+  confidence: number;
+  topics: string[];
+}
+
+export interface Project {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  name: string;
+  description: string;
+  kind: ProjectKind;
+  status: "active" | "paused" | "archived";
+  entry_count: number;
+  latest_entry_at?: string;
+}
+
+export interface ProjectInput {
+  name: string;
+  description?: string;
+  kind?: ProjectKind;
+  status?: Project["status"];
+}
+
+export interface KnowledgeTag {
+  name: string;
+  created_at: string;
+  updated_at: string;
+  description: string;
+  source: "configured" | "free";
+}
+
+export interface LeadInput {
+  content: string;
+  source?: string;
+  summary?: string;
+  status?: LeadStatus;
+  knowledge_tags?: string[];
+  classification_tags?: string[];
+  project?: string;
+  topics?: string[];
+  meta?: Record<string, unknown>;
+}
+
+export interface Lead {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  source: string;
+  raw_content: string;
+  summary: string;
+  status: LeadStatus;
+  meta: Record<string, unknown>;
+  knowledge_tags: string[];
+  classification_tags: string[];
+}
+
+export interface LeadFilters {
+  status?: LeadStatus;
+  source?: string;
+  q?: string;
+  limit?: number;
+}
+
+export interface ThreadInput {
+  lead_id?: string;
+  type: ThreadType;
+  title?: string;
+  description?: string;
+  problem?: string;
+  question?: string;
+  answer?: string;
+  status?: ThreadStatus;
+  knowledge_tags?: string[];
+  classification_tags?: string[];
+  meta?: Record<string, unknown>;
+}
+
+export interface Thread {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  lead_id?: string;
+  type: ThreadType;
+  title: string;
+  description: string;
+  problem: string;
+  question: string;
+  answer: string;
+  status: ThreadStatus;
+  meta: Record<string, unknown>;
+  knowledge_tags: string[];
+  classification_tags: string[];
+}
+
+export interface ThreadFilters {
+  type?: ThreadType;
+  status?: ThreadStatus;
+  lead_id?: string;
+  q?: string;
+  limit?: number;
+}
+
+export interface EntryFilters {
+  project?: string;
+  topic?: string;
+  type?: EntryType;
+  status?: EntryStatus;
+  q?: string;
+  from?: string;
+  to?: string;
+  occurred_from?: string;
+  occurred_to?: string;
+  limit?: number;
+}
+
+export interface Dashboard {
+  todayCount: number;
+  inboxCount: number;
+  weekCount: number;
+  projectCount: number;
+  openGaps: number;
+  casesCount: number;
+}
+
+export interface WeeklyDraftInput {
+  weekStart?: string;
+  knowledgeFrom?: string;
+  knowledgeTo?: string;
+  projects?: string[];
+  topics?: string[];
+  template_id?: string;
+}
+
+export interface WeeklyDraft {
+  id?: string;
+  week_start: string;
+  week_end: string;
+  title: string;
+  draft_markdown: string;
+  status: WeeklyReportStatus;
+  source_entry_ids: string[];
+}
+
+export interface WeeklyTemplateSection {
+  id: string;
+  title: string;
+  kind: string;
+  prompt: string;
+  required: boolean;
+  entry_types?: EntryType[];
+}
+
+export interface WeeklyTemplateSpaFormat {
+  format_version: 1;
+  title: string;
+  sections: WeeklyTemplateSection[];
+}
+
+export interface WeeklyTemplate {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  name: string;
+  description: string;
+  source_type: WeeklyTemplateSourceType;
+  source_filename?: string;
+  raw_content: string;
+  spa_format: WeeklyTemplateSpaFormat;
+  parse_status: WeeklyTemplateParseStatus;
+  parse_notes: string;
+  status: WeeklyTemplateStatus;
+}
+
+export interface WeeklyTemplateInput {
+  name: string;
+  description?: string;
+  source_type?: WeeklyTemplateSourceType;
+  source_filename?: string;
+  raw_content?: string;
+  spa_format?: WeeklyTemplateSpaFormat;
+  parse_status?: WeeklyTemplateParseStatus;
+  parse_notes?: string;
+  status?: WeeklyTemplateStatus;
+}
+
+export interface WeeklyTemplateImportInput {
+  name?: string;
+  description?: string;
+  source_type: Exclude<WeeklyTemplateSourceType, "manual">;
+  filename?: string;
+  content?: string;
+  extracted_text?: string;
+  ai_parsed_format?: WeeklyTemplateSpaFormat;
+}
+
+export interface WeeklyReport extends WeeklyDraft {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  template_id?: string;
+  project_names: string[];
+  topic_names: string[];
+  knowledge_from: string;
+  knowledge_to: string;
+  content_markdown: string;
+  ai_review_markdown: string;
+  human_notes: string;
+}
+
+export interface WeeklyReportFilters {
+  weekStart?: string;
+  status?: WeeklyReportStatus;
+  project?: string;
+  template_id?: string;
+  knowledgeFrom?: string;
+  knowledgeTo?: string;
+  limit?: number;
+}
+
+export interface WeeklyReportPatch {
+  title?: string;
+  status?: WeeklyReportStatus;
+  draft_markdown?: string;
+  content_markdown?: string;
+  ai_review_markdown?: string;
+  human_notes?: string;
+}
+
+export interface WeeklyReportImportInput {
+  format: WeeklyImportFormat;
+  filename?: string;
+  content?: string;
+  extracted_text?: string;
+}
+
+export interface WeeklyReportExport {
+  filename: string;
+  mime_type: string;
+  content: string;
+}
+
+export interface ProjectAccessToken {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  project_id: string;
+  project_name: string;
+  name: string;
+  token_prefix: string;
+  scopes: ProjectAccessTokenScope[];
+  expires_at?: string;
+  last_used_at?: string;
+  revoked_at?: string;
+}
+
+export interface ProjectAccessTokenInput {
+  name?: string;
+  scopes?: ProjectAccessTokenScope[];
+  expires_at?: string;
+}
+
+export interface ProjectAccessTokenCreated {
+  access_token: ProjectAccessToken;
+  token: string;
+}
+
+export interface ProjectAccessGrant {
+  project_id: string;
+  project_name: string;
+  scopes: ProjectAccessTokenScope[];
+}
+
+export const brainProviderTypes = ["openai", "deepseek", "glm", "custom"] as const;
+
+export const brainPromptKeys = [
+  "lead_triage",
+  "thread_proposal",
+  "gap_question",
+  "weekly_draft",
+  "merge_knowledge"
+] as const;
+
+export type BrainProvider = (typeof brainProviderTypes)[number];
+export type BrainPromptKey = (typeof brainPromptKeys)[number];
+
+export interface BrainLlmProviderConfig {
+  provider: BrainProvider;
+  base_url: string;
+  api_key: string;
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  enabled: boolean;
+}
+
+export interface BrainLlmProviderPublicConfig extends Omit<BrainLlmProviderConfig, "api_key"> {
+  api_key: string;
+  configured: boolean;
+}
+
+export type BrainLlmProviderPatch = Partial<Omit<BrainLlmProviderConfig, "provider">>;
+
+export interface BrainConfigResponse {
+  providers: Record<BrainProvider, BrainLlmProviderPublicConfig>;
+}
+
+export interface BrainPromptConfig {
+  key: BrainPromptKey;
+  label: string;
+  prompt: string;
+  default_prompt: string;
+  updated_at: string;
+}
+
+export type BrainPromptPatch = Partial<Record<BrainPromptKey, string>>;
+
+export interface BrainPromptsResponse {
+  prompts: Record<BrainPromptKey, BrainPromptConfig>;
+}
+
+export interface BrainTestInput {
+  provider?: BrainProvider;
+  prompt_key?: BrainPromptKey;
+  message?: string;
+  dry_run?: boolean;
+}
+
+export interface BrainTestResult {
+  provider: BrainProvider;
+  configured: boolean;
+  ok: boolean;
+  model: string;
+  base_url: string;
+  prompt_key?: BrainPromptKey;
+  dry_run: boolean;
+  reason?: string;
+  response_text?: string;
+  error?: string;
+}

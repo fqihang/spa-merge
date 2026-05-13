@@ -1,0 +1,84 @@
+# SPA
+
+S Personal Assistance, a local-first Mac office memory assistant for capture, project knowledge triage, badcase/goodcase collection, and weekly report drafting.
+
+## Goal
+
+Build a desktop companion that is always present on macOS:
+
+- Dock app and menu bar entry for a visible work-memory presence.
+- Quick capture for project updates, ideas, cases, risks, todos, and knowledge gaps.
+- Project CRUD with descriptions that act as future classification context.
+- Leads-first flow: raw leads enter Inbox, receive knowledge tags and project/topic classification tags, then become typed threads.
+- Thread types currently include ideas and gaps; the table uses plain text plus JSON metadata so future plugins can add more thread types.
+- Brain settings for OpenAI-compatible providers including OpenAI, DeepSeek, GLM, and custom endpoints.
+- Editable Brain prompts for lead triage, thread proposal, gap questions, weekly drafts, and knowledge merge.
+- Local SQLite storage under `~/Library/Application Support/SPA/memory.sqlite`.
+- HTTP API, CLI, and MCP server so Codex or other agents can send information into the same local memory.
+- Weekly draft generation from selected projects/topics.
+
+## Run
+
+```bash
+npm install
+npm run dev
+```
+
+The dev command launches a local `SPA.app` shell, so macOS Dock, menu bar, and window naming show the product name instead of the runtime name. It also starts a local core service on:
+
+```txt
+http://127.0.0.1:37621
+```
+
+## CLI
+
+```bash
+npm run capture -- --project "SPA" --type progress --topic "MCP,周报" "完成了本地记忆核心和桌面工作台原型"
+npm run weekly -- --week 2026-05-11 --project "SPA"
+```
+
+## MCP
+
+Run the local MCP server:
+
+```bash
+npm run mcp
+```
+
+Tools exposed:
+
+- `capture_lead`
+- `query_leads`
+- `process_lead`
+- `query_threads`
+- `capture_memory`
+- `query_memory`
+- `create_weekly_draft`
+- `update_memory_status`
+
+## API
+
+```http
+POST /entries
+GET /entries
+PATCH /entries/:id
+GET /leads
+POST /leads
+PATCH /leads/:id
+POST /leads/:id/process
+GET /threads
+POST /threads
+PATCH /threads/:id
+GET /brain/config
+PATCH /brain/config
+GET /brain/prompts
+PATCH /brain/prompts
+POST /brain/test
+GET /dashboard
+GET /projects
+POST /projects
+PATCH /projects/:id
+DELETE /projects/:id
+GET /topics
+POST /reports/weekly
+```

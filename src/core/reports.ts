@@ -1,0 +1,170 @@
+import type { EntryType, MemoryEntry, WeeklyDraft, WeeklyDraftInput, WeeklyTemplate } from "../shared/types";
+import { addDays, fromDateInputValue, toDateInputValue } from "./date";
+import { inferTemplateEntryTypes } from "./weekly";
+
+const typeHeadings: Record<EntryType, string> = {
+  progress: "本周进展",
+  decision: "关键决策",
+  risk: "风险与阻塞",
+  badcase: "Badcase",
+  goodcase: "Goodcase",
+  idea: "Idea",
+  gap: "知识缺口",
+  todo: "下周计划",
+  note: "补充记录"
+};
+
+export function buildWeeklyDraft(input: WeeklyDraftInput, entries: MemoryEntry[], template?: WeeklyTemplate): WeeklyDraft {
+  const start = fromDateInputValue(input.weekStart);
+  const end = addDays(start, 6);
+  const weekStart = toDateInputValue(start);
+  const weekEnd = toDateInputValue(end);
+  const sourceIds = entries.map((entry) => entry.id);
+
+  if (template) {
+    return buildTemplatedWeeklyDraft(input, entries, template, weekStart, weekEnd, sourceIds);
+  }
+
+  const projects = groupByProject(entries);
+  const lines: string[] = [
+    `# 周报初版 (${weekStart} - ${weekEnd})`,
+    "",
+    "## 本周重点",
+    ...buildHighlights(entries),
+    ""
+  ];
+
+  for (const [project, projectEntries] of projects) {
+    lines.push(`## ${project}`);
+    lines.push("");
+
+    for (const type of ["progress", "decision", "risk", "badcase", "goodcase", "gap", "todo", "idea", "note"] as EntryType[]) {
+      const typedEntries = projectEntries.filter((entry) => entry.type === type);
+      if (typedEntries.length === 0) continue;
+
+      lines.push(`### ${typeHeadings[type]}`);
+      for (const entry of typedEntries) {
+        lines.push(`- ${entry.summary}`);
+      }
+      lines.push("");
+    }
+
+    const missing = missingSignals(projectEntries);
+    if (missing.length > 0) {
+      lines.push("### 待补充");
+      for (const item of missing) {
+        lines.push(`- ${item}`);
+      }
+      lines.push("");
+    }
+  }
+
+  lines.push("## 跨项目沉淀");
+  lines.push(...buildKnowledgeSection(entries));
+  lines.push("");
+  lines.push("## 需要协同/决策");
+  lines.push(...buildDecisionNeeds(entries));
+
+  return {
+    week_start: weekStart,
+    week_end: weekEnd,
+    title: `Weekly ${weekStart}`,
+    draft_markdown: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n",
+    status: "draft",
+    source_entry_ids: sourceIds
+  };
+}
+
+function buildTemplatedWeeklyDraft(
+  input: WeeklyDraftInput,
+  entries: MemoryEntry[],
+  template: WeeklyTemplate,
+  weekStart: string,
+  weekEnd: string,
+  sourceIds: string[]
+): WeeklyDraft {
+  const templateTitle = template.spa_format.title || template.name;
+  const lines: string[] = [`# ${templateTitle} (${weekStart} - ${weekEnd})`, ""];
+
+  for (const section of template.spa_format.sections) {
+    lines.push(`## ${section.title}`);
+    const sectionTypes = inferTemplateEntryTypes(section);
+
+    if (section.kind === "highlights") {
+      lines.push(...buildHighlights(entries), "");
+      continue;
+    }
+
+    const sectionEntries = sectionTypes.length > 0 ? entries.filter((entry) => sectionTypes.includes(entry.type)) : [];
+    if (sectionEntries.length === 0) {
+      lines.push(section.required ? "- 待补充。" : "- 暂无相关素材。", "");
+      continue;
+    }
+
+    for (const [project, projectEntries] of groupByProject(sectionEntries)) {
+      lines.push(`### ${project}`);
+      for (const entry of projectEntries.slice(0, 12)) {
+        lines.push(`- [${entry.type}] ${entry.summary}`);
+      }
+      lines.push("");
+    }
+  }
+
+  lines.push("## AI Review 建议");
+  lines.push("- 待生成。");
+
+  return {
+    week_start: weekStart,
+    week_end: weekEnd,
+    title: `${templateTitle} ${weekStart}`,
+    draft_markdown: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n",
+    status: "draft",
+    source_entry_ids: sourceIds
+  };
+}
+
+function groupByProject(entries: MemoryEntry[]): Map<string, MemoryEntry[]> {
+  const groups = new Map<string, MemoryEntry[]>();
+  for (const entry of entries) {
+    const project = entry.project || "Inbox";
+    groups.set(project, [...(groups.get(project) ?? []), entry]);
+  }
+  return groups;
+}
+
+function buildHighlights(entries: MemoryEntry[]): string[] {
+  const importantTypes = new Set<EntryType>(["progress", "decision", "goodcase", "risk"]);
+  const highlights = entries
+    .filter((entry) => importantTypes.has(entry.type))
+    .slice(0, 6)
+    .map((entry) => `- [${entry.project}] ${entry.summary}`);
+
+  return highlights.length > 0 ? highlights : ["- 本周素材不足，建议补充关键进展、结果和下周计划。"];
+}
+
+function missingSignals(entries: MemoryEntry[]): string[] {
+  const types = new Set(entries.map((entry) => entry.type));
+  const missing: string[] = [];
+
+  if (!types.has("progress")) missing.push("补充本周可对外表达的进展或结果。");
+  if (!types.has("risk")) missing.push("确认是否存在风险、阻塞或需要协同的事项。");
+  if (!types.has("todo")) missing.push("补充下周计划或明确的 follow-up。");
+
+  return missing;
+}
+
+function buildKnowledgeSection(entries: MemoryEntry[]): string[] {
+  const cases = entries.filter((entry) => entry.type === "badcase" || entry.type === "goodcase" || entry.type === "gap");
+  if (cases.length === 0) {
+    return ["- 暂无明确案例或知识缺口素材。"];
+  }
+  return cases.slice(0, 8).map((entry) => `- [${entry.type}] ${entry.summary}`);
+}
+
+function buildDecisionNeeds(entries: MemoryEntry[]): string[] {
+  const needs = entries.filter((entry) => entry.type === "risk" || entry.type === "gap");
+  if (needs.length === 0) {
+    return ["- 暂无明确需要协同或决策的事项。"];
+  }
+  return needs.slice(0, 8).map((entry) => `- [${entry.project}] ${entry.summary}`);
+}
