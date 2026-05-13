@@ -20,3 +20,4 @@
 - Changed Brain API key display so saved keys appear as masked field values instead of placeholder text, while replacement keys are only saved after the user edits the field.
 - Added Weekly workspace requirements: calendar/week selection, occurrence-time knowledge window, project-first generation, template import/management, persisted report states, human editing, Markdown/DOCX import/export, AI review suggestions, and Project access tokens for future external reads.
 - Added `prd/weekly-reports.md` as the dedicated Weekly Reports module PRD so the module requirements are tracked separately from the consolidated product requirements.
+- Clarified Weekly page layout: calendar must span the top of the page; below it, the left column holds weekly information and generation controls while the right column holds the selected report for the chosen week.

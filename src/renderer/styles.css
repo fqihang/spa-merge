@@ -806,8 +806,17 @@ select:focus {
 .weekly-panel {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
   gap: 14px;
+}
+
+.detail-form {
+  min-height: 100%;
+}
+
+.weekly-panel {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .detail-head {
@@ -1075,10 +1084,21 @@ label span {
   background: #eef6f0;
 }
 
-.weekly-generate-grid {
+.weekly-layout {
   display: grid;
-  grid-template-columns: minmax(260px, 0.82fr) minmax(340px, 1.18fr);
+  grid-template-columns: minmax(300px, 0.72fr) minmax(560px, 1.28fr);
   gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.weekly-info-column {
+  display: flex;
+  min-width: 0;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
 }
 
 .weekly-section {
@@ -1104,19 +1124,11 @@ label span {
   gap: 10px;
 }
 
-.weekly-workbench {
-  display: grid;
-  grid-template-columns: minmax(220px, 0.58fr) minmax(420px, 1.42fr);
-  gap: 12px;
-  flex: 1;
-  min-height: 520px;
-}
-
 .weekly-report-list {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   gap: 12px;
-  min-height: 0;
+  min-height: 220px;
   padding: 14px;
 }
 
@@ -1149,6 +1161,7 @@ label span {
   min-height: 0;
   flex-direction: column;
   gap: 12px;
+  overflow: auto;
   padding: 14px;
 }
 
@@ -1587,8 +1600,7 @@ label span {
   .prompt-skill-row,
   .model-config-grid,
   .week-day-grid,
-  .weekly-generate-grid,
-  .weekly-workbench,
+  .weekly-layout,
   .weekly-editor-head,
   .weekly-review-grid,
   .chat-panel,

@@ -221,7 +221,7 @@ Acceptance criteria:
 
 The Weekly page should include:
 
-- Week/calendar selector at the top.
+- Week/calendar selector at the top, spanning the full Weekly page width rather than living inside the right-side report panel.
 - Previous week, next week, and current week controls.
 - Day shortcuts for the selected week.
 - Knowledge occurrence-time window fields.
@@ -239,6 +239,7 @@ UI principles:
 - Do not show a generic capture textbox on Weekly.
 - Do not show a global search box unless it directly searches weekly source knowledge or reports.
 - The page should make the reporting workflow obvious: Week -> Projects -> Template -> Generate -> Edit/Review/Export.
+- Below the top calendar, use a two-column workspace: left side for weekly information, source readiness, project/template controls, and report list; right side for the selected report for that week.
 
 ## API Requirements
 

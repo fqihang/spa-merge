@@ -642,6 +642,15 @@ export default function App() {
           />
         ) : activeView === "brain" ? (
           <BrainPanel />
+        ) : activeView === "weekly" ? (
+          <WeeklyPanel
+            dashboard={dashboard}
+            leads={leads}
+            threads={threads}
+            projects={realProjects}
+            topics={topics}
+            onDraft={refresh}
+          />
         ) : (
         <section className="content-grid">
           <div className="list-pane">
@@ -664,16 +673,12 @@ export default function App() {
                   <Plus size={15} />
                   <span>New</span>
                 </button>
-              ) : activeView === "weekly" ? (
-                <FileText size={17} />
               ) : (
                 <Tags size={17} />
               )}
             </div>
             <div className={activeView === "projects" ? "project-list" : "entry-list"}>
-              {activeView === "weekly" ? (
-                <WeeklyReadiness dashboard={dashboard} leads={leads} threads={threads} projects={realProjects} topics={topics} />
-              ) : activeView === "projects" ? (
+              {activeView === "projects" ? (
                 <>
                   {filteredProjects.map((project) => (
                     <button
@@ -795,9 +800,7 @@ export default function App() {
           </div>
 
           <div className="detail-pane">
-            {activeView === "weekly" ? (
-              <WeeklyPanel projects={realProjects} topics={topics} onDraft={refresh} />
-            ) : activeView === "projects" ? (
+            {activeView === "projects" ? (
               <ProjectPanel
                 project={selectedProjectId ? selectedProject : undefined}
                 disabled={saving}
@@ -2072,10 +2075,16 @@ function ProjectAccessPanel({ project }: { project: Project }) {
 }
 
 function WeeklyPanel({
+  dashboard,
+  leads,
+  threads,
   projects,
   topics,
   onDraft
 }: {
+  dashboard: Dashboard;
+  leads: Lead[];
+  threads: Thread[];
   projects: Project[];
   topics: TopicSummary[];
   onDraft: () => Promise<void>;
@@ -2391,99 +2400,109 @@ function WeeklyPanel({
         </div>
       </section>
 
-      <div className="weekly-generate-grid">
-        <section className="weekly-section">
-          <div className="section-head-row">
-            <div>
-              <span className="type-pill type-decision">Projects</span>
-              <h3>{selectedProjectNames.length || "Select"}</h3>
+      <div className="weekly-layout">
+        <aside className="weekly-info-column">
+          <section className="weekly-section">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-progress">Week Info</span>
+                <h3>{dashboard.weekCount} source signals</h3>
+              </div>
             </div>
-          </div>
-          <div className="selection-chips">
-            {projects.map((project) => (
-              <button
-                className={selectedProjectNames.includes(project.name) ? "selection-chip active" : "selection-chip"}
-                key={project.id}
-                type="button"
-                onClick={() => toggleProject(project.name)}
-              >
-                {project.name}
+            <WeeklyReadiness dashboard={dashboard} leads={leads} threads={threads} projects={projects} topics={topics} />
+          </section>
+
+          <section className="weekly-section">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-decision">Projects</span>
+                <h3>{selectedProjectNames.length || "Select"}</h3>
+              </div>
+            </div>
+            <div className="selection-chips">
+              {projects.map((project) => (
+                <button
+                  className={selectedProjectNames.includes(project.name) ? "selection-chip active" : "selection-chip"}
+                  key={project.id}
+                  type="button"
+                  onClick={() => toggleProject(project.name)}
+                >
+                  {project.name}
+                </button>
+              ))}
+              {projects.length === 0 ? <div className="compact-empty">No projects</div> : null}
+            </div>
+          </section>
+
+          <section className="weekly-section">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-idea">Template</span>
+                <h3>{selectedTemplate?.name ?? "None"}</h3>
+              </div>
+              <button className="mini-button" type="button" onClick={() => templateImportRef.current?.click()}>
+                <FileUp size={15} />
+                <span>Import</span>
               </button>
-            ))}
-            {projects.length === 0 ? <div className="compact-empty">No projects</div> : null}
-          </div>
-        </section>
-
-        <section className="weekly-section">
-          <div className="section-head-row">
-            <div>
-              <span className="type-pill type-idea">Template</span>
-              <h3>{selectedTemplate?.name ?? "None"}</h3>
             </div>
-            <button className="mini-button" type="button" onClick={() => templateImportRef.current?.click()}>
-              <FileUp size={15} />
-              <span>Import</span>
-            </button>
-          </div>
-          <div className="field-grid compact-fields">
-            <label>
-              <span>Template</span>
-              <select value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
-                {templates.map((template) => (
-                  <option value={template.id} key={template.id}>
-                    {template.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Topics</span>
-              <input
-                value={topicText}
-                onChange={(event) => setTopicText(event.target.value)}
-                placeholder={topics.slice(0, 3).map((topic) => topic.name).join(", ")}
-              />
-            </label>
-            <label>
-              <span>Knowledge from</span>
-              <input type="date" value={knowledgeFrom} onChange={(event) => setKnowledgeFrom(event.target.value)} />
-            </label>
-            <label>
-              <span>Knowledge to</span>
-              <input type="date" value={knowledgeTo} onChange={(event) => setKnowledgeTo(event.target.value)} />
-            </label>
-          </div>
-        </section>
-      </div>
-
-      <div className="weekly-workbench">
-        <aside className="weekly-report-list">
-          <div className="section-head-row">
-            <div>
-              <span className="type-pill type-progress">Reports</span>
-              <h3>{reportsLoading ? "Loading" : reports.length}</h3>
+            <div className="field-grid compact-fields">
+              <label>
+                <span>Template</span>
+                <select value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
+                  {templates.map((template) => (
+                    <option value={template.id} key={template.id}>
+                      {template.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                <span>Topics</span>
+                <input
+                  value={topicText}
+                  onChange={(event) => setTopicText(event.target.value)}
+                  placeholder={topics.slice(0, 3).map((topic) => topic.name).join(", ")}
+                />
+              </label>
+              <label>
+                <span>Knowledge from</span>
+                <input type="date" value={knowledgeFrom} onChange={(event) => setKnowledgeFrom(event.target.value)} />
+              </label>
+              <label>
+                <span>Knowledge to</span>
+                <input type="date" value={knowledgeTo} onChange={(event) => setKnowledgeTo(event.target.value)} />
+              </label>
             </div>
-            <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => reportImportRef.current?.click()}>
-              <FileUp size={15} />
-              <span>Import</span>
-            </button>
-          </div>
+          </section>
 
-          <div className="report-list-scroll">
-            {reports.map((report) => (
-              <button
-                className={report.id === selectedReportId ? "report-row active" : "report-row"}
-                key={report.id}
-                type="button"
-                onClick={() => setSelectedReportId(report.id)}
-              >
-                <strong>{report.title}</strong>
-                <span>{report.project_names.join(", ") || "No project"}</span>
-                <span className={`status-dot status-${report.status}`}>{report.status}</span>
+          <section className="weekly-report-list">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-progress">Reports</span>
+                <h3>{reportsLoading ? "Loading" : reports.length}</h3>
+              </div>
+              <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => reportImportRef.current?.click()}>
+                <FileUp size={15} />
+                <span>Import</span>
               </button>
-            ))}
-            {!reportsLoading && reports.length === 0 ? <div className="compact-empty">No reports for this week</div> : null}
-          </div>
+            </div>
+
+            <div className="report-list-scroll">
+              {reports.map((report) => (
+                <button
+                  className={report.id === selectedReportId ? "report-row active" : "report-row"}
+                  key={report.id}
+                  type="button"
+                  onClick={() => setSelectedReportId(report.id)}
+                >
+                  <strong>{report.title}</strong>
+                  <span>{report.project_names.join(", ") || "No project"}</span>
+                  <span className={`status-dot status-${report.status}`}>{report.status}</span>
+                </button>
+              ))}
+              {!reportsLoading && reports.length === 0 ? <div className="compact-empty">No reports for this week</div> : null}
+            </div>
+          </section>
         </aside>
 
         <section className="weekly-editor">
