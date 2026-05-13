@@ -9,10 +9,11 @@ Build a desktop companion that is always present on macOS:
 - Dock app and menu bar entry for a visible work-memory presence.
 - Quick capture for project updates, ideas, cases, risks, todos, and knowledge gaps.
 - Project CRUD with descriptions that act as future classification context.
-- Leads-first flow: raw leads enter Inbox, receive knowledge tags and project/topic classification tags, then become typed threads.
+- Lead-first flow: raw signals enter the Inbox feature as Leads, receive knowledge tags and project/topic classification tags, then move through pipeline/agent processing into typed threads and durable memory artifacts.
 - Thread types currently include ideas and gaps; the table uses plain text plus JSON metadata so future plugins can add more thread types.
 - Brain settings for OpenAI-compatible providers including OpenAI, DeepSeek, GLM, and custom endpoints.
-- Editable Brain prompts for lead triage, thread proposal, gap questions, weekly drafts, and knowledge merge.
+- Editable Brain prompts for chat, lead triage, thread proposal, gap questions, weekly drafts, and knowledge merge.
+- Chat over the latest local knowledge using the active Brain provider for ask, search, summarize, and discover flows.
 - Local SQLite storage under `~/Library/Application Support/SPA/memory.sqlite`.
 - HTTP API, CLI, and MCP server so Codex or other agents can send information into the same local memory.
 - Weekly draft generation from selected projects/topics.
@@ -37,6 +38,8 @@ npm run capture -- --project "SPA" --type progress --topic "MCP,周报" "完成�
 npm run weekly -- --week 2026-05-11 --project "SPA"
 ```
 
+`capture` creates a Lead for the Inbox processing flow. Confirmed durable memory can still be written through the memory APIs.
+
 ## MCP
 
 Run the local MCP server:
@@ -59,6 +62,7 @@ Tools exposed:
 ## API
 
 ```http
+POST /capture
 POST /entries
 GET /entries
 PATCH /entries/:id
@@ -69,6 +73,7 @@ POST /leads/:id/process
 GET /threads
 POST /threads
 PATCH /threads/:id
+POST /chat
 GET /brain/config
 PATCH /brain/config
 GET /brain/prompts

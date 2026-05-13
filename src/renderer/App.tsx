@@ -3,44 +3,65 @@ import {
   BookOpen,
   BrainCircuit,
   CalendarDays,
+  CheckCircle2,
   CircleAlert,
   ClipboardList,
+  Copy,
   Database,
+  Download,
   FileText,
+  FileUp,
   Inbox,
+  KeyRound,
   Lightbulb,
   Loader2,
+  MessageSquare,
   Pencil,
   Plus,
   RefreshCw,
   Save,
   Search,
+  Send,
+  Sparkles,
   Tags,
-  Trash2
+  Trash2,
+  Upload,
+  Wand2
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import spaDoctorIcon from "../assets/spa-doctor-icon.png";
 import {
-  captureEntry,
+  createLead,
   createProject,
   createWeeklyDraft,
+  createProjectAccessToken,
   deleteProject,
+  exportWeeklyReport,
+  importWeeklyReport,
+  importWeeklyTemplate,
   loadBrainConfig,
   loadBrainPrompts,
   loadDashboard,
   loadEntries,
   loadLeads,
+  loadProjectAccessTokens,
   loadProjects,
   loadThreads,
   loadTopics,
+  loadWeeklyReports,
+  loadWeeklyTemplates,
   processLead,
+  reviewWeeklyReport,
+  revokeProjectAccessToken,
+  sendChatMessage,
   testBrain,
-  updateBrainConfig,
+  updateBrainConfigs,
   updateBrainPrompt,
   updateEntry,
   updateLead,
   updateProject,
-  updateThread
+  updateThread,
+  updateWeeklyReport
 } from "./api";
 import type {
   BrainConfigResponse,
@@ -48,20 +69,28 @@ import type {
   BrainPromptConfig,
   BrainPromptKey,
   BrainProvider,
+  ChatKnowledgeSource,
+  ChatMessageInput,
+  ChatMode,
   Dashboard,
   EntryStatus,
   EntryType,
   Lead,
   MemoryEntry,
   Project,
+  ProjectAccessToken,
+  ProjectAccessTokenCreated,
   ProjectInput,
   Thread,
   TopicSummary,
-  WeeklyDraft
+  WeeklyReport,
+  WeeklyReportExport,
+  WeeklyReportStatus,
+  WeeklyTemplate
 } from "./types";
-import { entryStatuses, entryTypes, leadStatuses, projectKinds, threadStatuses } from "../shared/types";
+import { brainProviderTypes, chatModes, entryStatuses, entryTypes, leadStatuses, projectKinds, threadStatuses } from "../shared/types";
 
-type ViewKey = "today" | "inbox" | "projects" | "cases" | "ideas" | "gaps" | "weekly" | "brain" | "archive";
+type ViewKey = "today" | "chat" | "inbox" | "projects" | "cases" | "ideas" | "gaps" | "weekly" | "brain" | "archive";
 
 const typeLabels: Record<EntryType, string> = {
   progress: "进展",
@@ -85,6 +114,7 @@ const statusLabels: Record<EntryStatus, string> = {
 
 const views: Array<{ key: ViewKey; label: string; icon: typeof Inbox }> = [
   { key: "today", label: "Today", icon: CalendarDays },
+  { key: "chat", label: "Chat", icon: MessageSquare },
   { key: "inbox", label: "Inbox", icon: Inbox },
   { key: "projects", label: "Projects", icon: ClipboardList },
   { key: "cases", label: "Cases", icon: BookOpen },
@@ -95,7 +125,64 @@ const views: Array<{ key: ViewKey; label: string; icon: typeof Inbox }> = [
   { key: "archive", label: "Archive", icon: Archive }
 ];
 
+const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
+  today: {
+    title: "Today",
+    subtitle: "Cockpit for leads, agent work, and artifacts that need attention."
+  },
+  chat: {
+    title: "Chat",
+    subtitle: "Assistant conversation over local knowledge, Brain prompts, and recent context."
+  },
+  inbox: {
+    title: "Inbox",
+    subtitle: "New Lead intake, lead queue, and pipeline actions."
+  },
+  projects: {
+    title: "Projects",
+    subtitle: "Real project, topic, and area context for classification."
+  },
+  cases: {
+    title: "Cases",
+    subtitle: "Confirmed case artifacts from reusable memory."
+  },
+  ideas: {
+    title: "Ideas",
+    subtitle: "Idea threads proposed from leads and agent processing."
+  },
+  gaps: {
+    title: "Gaps",
+    subtitle: "Human questions and missing context before artifacts are finalized."
+  },
+  weekly: {
+    title: "Weekly",
+    subtitle: "Build a weekly artifact from reviewed memory and project context."
+  },
+  brain: {
+    title: "Brain",
+    subtitle: "Agent prompts, model providers, and pipeline behavior."
+  },
+  archive: {
+    title: "Archive",
+    subtitle: "Recovery and audit view for inactive memory."
+  }
+};
+
+const searchPlaceholders: Partial<Record<ViewKey, string>> = {
+  inbox: "Find leads",
+  projects: "Find projects",
+  cases: "Find case artifacts",
+  ideas: "Find idea threads",
+  gaps: "Find gap threads",
+  archive: "Search archive"
+};
+
 const brainFunctions: Array<{ key: BrainPromptKey; title: string; description: string }> = [
+  {
+    key: "chat_assistant",
+    title: "Chat Assistant",
+    description: "基于最近 30 天本地知识，支持知识搜索、总结、提示和发现。"
+  },
   {
     key: "lead_triage",
     title: "Lead Triage",
@@ -122,6 +209,28 @@ const brainFunctions: Array<{ key: BrainPromptKey; title: string; description: s
     description: "把完善后的 thread 合并回知识库。"
   }
 ];
+
+const brainProviderLabels: Record<BrainProvider, string> = {
+  openai: "OpenAI",
+  deepseek: "DeepSeek",
+  glm: "GLM",
+  custom: "Custom"
+};
+
+const chatModeLabels: Record<ChatMode, string> = {
+  ask: "Ask",
+  search: "Search",
+  summarize: "Summarize",
+  discover: "Discover"
+};
+
+function selectInitialBrainProvider(config: BrainConfigResponse): BrainProvider {
+  return (
+    Object.values(config.providers).find((item) => item.enabled)?.provider ??
+    Object.values(config.providers).find((item) => item.configured)?.provider ??
+    "openai"
+  );
+}
 
 const emptyDashboard: Dashboard = {
   todayCount: 0,
@@ -172,7 +281,11 @@ export default function App() {
       setSelectedId((current) => current ?? nextEntries[0]?.id);
       setSelectedLeadId((current) => current ?? nextLeads[0]?.id);
       setSelectedThreadId((current) => current ?? nextThreads[0]?.id);
-      setSelectedProjectId((current) => current ?? nextProjects.find((project) => project.name !== "Inbox")?.id ?? nextProjects[0]?.id);
+      setSelectedProjectId((current) => {
+        const firstRealProject = nextProjects.find((project) => project.name !== "Inbox");
+        const currentProject = nextProjects.find((project) => project.id === current);
+        return currentProject && currentProject.name !== "Inbox" ? current : firstRealProject?.id;
+      });
     } catch (refreshError) {
       setError(refreshError instanceof Error ? refreshError.message : "Failed to load local memory.");
     } finally {
@@ -186,20 +299,24 @@ export default function App() {
 
   useEffect(() => {
     return window.poa?.onFocusCapture?.(() => {
-      setActiveView("today");
+      setActiveView("inbox");
+      setActiveProject(undefined);
       window.setTimeout(() => captureRef.current?.focus(), 80);
     });
   }, []);
 
+  const realProjects = useMemo(() => projects.filter((project) => project.name !== "Inbox"), [projects]);
+  const searchPlaceholder = searchPlaceholders[activeView];
+  const pageCopy = viewCopy[activeView];
+
   const filteredEntries = useMemo(() => {
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const queryText = query.trim().toLocaleLowerCase();
+    const queryText = activeView === "cases" || activeView === "archive" ? query.trim().toLocaleLowerCase() : "";
 
     return entries.filter((entry) => {
       if (activeProject && entry.project !== activeProject) return false;
       if (activeView === "today" && new Date(entry.created_at).getTime() < todayStart) return false;
-      if (activeView === "inbox" && entry.project !== "Inbox" && entry.status !== "raw") return false;
       if (activeView === "cases" && entry.type !== "badcase" && entry.type !== "goodcase") return false;
       if (activeView === "ideas" && entry.type !== "idea") return false;
       if (activeView === "gaps" && entry.type !== "gap") return false;
@@ -215,15 +332,15 @@ export default function App() {
   }, [activeProject, activeView, entries, query]);
 
   const filteredProjects = useMemo(() => {
-    const queryText = query.trim().toLocaleLowerCase();
-    return projects.filter((project) => {
+    const queryText = activeView === "projects" ? query.trim().toLocaleLowerCase() : "";
+    return realProjects.filter((project) => {
       if (!queryText) return true;
       return [project.name, project.description, project.status].join(" ").toLocaleLowerCase().includes(queryText);
     });
-  }, [projects, query]);
+  }, [activeView, query, realProjects]);
 
   const filteredLeads = useMemo(() => {
-    const queryText = query.trim().toLocaleLowerCase();
+    const queryText = activeView === "inbox" ? query.trim().toLocaleLowerCase() : "";
     return leads.filter((lead) => {
       if (activeView === "inbox" && lead.status === "archived") return false;
       if (!queryText) return true;
@@ -235,7 +352,7 @@ export default function App() {
   }, [activeView, leads, query]);
 
   const filteredThreads = useMemo(() => {
-    const queryText = query.trim().toLocaleLowerCase();
+    const queryText = activeView === "ideas" || activeView === "gaps" ? query.trim().toLocaleLowerCase() : "";
     const viewType = activeView === "ideas" ? "idea" : activeView === "gaps" ? "gap" : undefined;
     return threads.filter((thread) => {
       if (viewType && thread.type !== viewType) return false;
@@ -257,27 +374,26 @@ export default function App() {
     });
   }, [activeView, query, threads]);
 
-  const selectedEntry = entries.find((entry) => entry.id === selectedId) ?? filteredEntries[0];
-  const selectedProject = projects.find((project) => project.id === selectedProjectId);
-  const selectedLead = leads.find((lead) => lead.id === selectedLeadId) ?? filteredLeads[0];
-  const selectedThread = threads.find((thread) => thread.id === selectedThreadId) ?? filteredThreads[0];
+  const selectedEntry = filteredEntries.find((entry) => entry.id === selectedId) ?? filteredEntries[0];
+  const selectedProject = realProjects.find((project) => project.id === selectedProjectId);
+  const selectedLead = filteredLeads.find((lead) => lead.id === selectedLeadId) ?? filteredLeads[0];
+  const selectedThread = filteredThreads.find((thread) => thread.id === selectedThreadId) ?? filteredThreads[0];
 
-  async function handleCapture(input: CaptureFormState) {
+  async function handleCreateLead(input: LeadCaptureFormState) {
     setSaving(true);
     setError(undefined);
     try {
-      const entry = await captureEntry({
+      const lead = await createLead({
         content: input.content,
         source: input.source || "manual",
-        project: input.project || undefined,
-        topics: splitTopics(input.topics),
-        type: input.type || undefined,
-        status: input.status || undefined
+        knowledge_tags: splitTopics(input.knowledgeTags),
+        classification_tags: splitTopics(input.classificationTags)
       });
-      setSelectedId(entry.id);
+      setSelectedLeadId(lead.id);
+      setActiveView("inbox");
       await refresh();
     } catch (captureError) {
-      setError(captureError instanceof Error ? captureError.message : "Capture failed.");
+      setError(captureError instanceof Error ? captureError.message : "Create lead failed.");
     } finally {
       setSaving(false);
     }
@@ -400,7 +516,7 @@ export default function App() {
   }
 
   async function handleDeleteProject(project: Project) {
-    const confirmed = window.confirm(`Delete project "${project.name}"? Existing entries will be moved to Inbox.`);
+    const confirmed = window.confirm(`Delete project "${project.name}"? Existing entries will keep their memory and lose this project context.`);
     if (!confirmed) return;
 
     setSaving(true);
@@ -421,6 +537,7 @@ export default function App() {
     setActiveProject(project?.name);
     setSelectedProjectId(project?.id);
     setActiveView("projects");
+    setQuery("");
   }
 
   return (
@@ -445,6 +562,7 @@ export default function App() {
                 onClick={() => {
                   setActiveView(view.key);
                   if (view.key !== "projects") setActiveProject(undefined);
+                  setQuery("");
                 }}
                 title={view.label}
               >
@@ -459,9 +577,9 @@ export default function App() {
           <div className="section-title">Projects</div>
           <button className={!activeProject && activeView === "projects" ? "project-chip active" : "project-chip"} onClick={() => selectProject(undefined)}>
             <span>All</span>
-            <b>{projects.length}</b>
+            <b>{realProjects.length}</b>
           </button>
-          {projects.slice(0, 8).map((project) => (
+          {realProjects.slice(0, 8).map((project) => (
             <button
               className={activeProject === project.name ? "project-chip active" : "project-chip"}
               key={project.name}
@@ -478,7 +596,8 @@ export default function App() {
       <main className="workspace">
         <header className="topbar">
           <div>
-            <h1>{activeProject ?? views.find((view) => view.key === activeView)?.label}</h1>
+            <h1>{activeProject ?? pageCopy.title}</h1>
+            <p className="view-subtitle">{activeProject ? "Project context for classification and artifact ownership." : pageCopy.subtitle}</p>
             <div className="metrics">
               <Metric label="Today" value={dashboard.todayCount} />
               <Metric label="Week" value={dashboard.weekCount} />
@@ -488,10 +607,12 @@ export default function App() {
             </div>
           </div>
           <div className="topbar-actions">
-            <div className="search-box">
-              <Search size={16} />
-              <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search" />
-            </div>
+            {searchPlaceholder ? (
+              <div className="search-box">
+                <Search size={16} />
+                <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchPlaceholder} />
+              </div>
+            ) : null}
             <button className="icon-button" type="button" title="Refresh" onClick={() => void refresh()}>
               {loading ? <Loader2 size={17} className="spin" /> : <RefreshCw size={17} />}
             </button>
@@ -500,30 +621,59 @@ export default function App() {
 
         {error ? <div className="error-banner">{error}</div> : null}
 
-        <section className="capture-band">
-          <CaptureForm refElement={captureRef} disabled={saving} onSubmit={handleCapture} />
-        </section>
+        {activeView === "inbox" ? (
+          <section className="capture-band">
+            <LeadCaptureForm refElement={captureRef} disabled={saving} onSubmit={handleCreateLead} />
+          </section>
+        ) : null}
 
+        {activeView === "today" ? (
+          <TodayCockpit
+            dashboard={dashboard}
+            leads={leads}
+            threads={threads}
+            entries={entries}
+            projects={realProjects}
+            onOpenView={(view) => {
+              setActiveView(view);
+              setActiveProject(undefined);
+              setQuery("");
+            }}
+          />
+        ) : activeView === "brain" ? (
+          <BrainPanel />
+        ) : (
         <section className="content-grid">
           <div className="list-pane">
             <div className="pane-header">
               <div>
-                <strong>{listCount(activeView, filteredProjects.length, filteredLeads.length, filteredThreads.length, filteredEntries.length)}</strong>
+                <strong>
+                  {listCount(activeView, filteredProjects.length, filteredLeads.length, filteredThreads.length, filteredEntries.length, dashboard.weekCount)}
+                </strong>
                 <span>{listLabel(activeView)}</span>
               </div>
               {activeView === "projects" ? (
-                <button className="mini-button" type="button" onClick={() => setSelectedProjectId(undefined)}>
+                <button
+                  className="mini-button"
+                  type="button"
+                  onClick={() => {
+                    setSelectedProjectId(undefined);
+                    setActiveProject(undefined);
+                  }}
+                >
                   <Plus size={15} />
                   <span>New</span>
                 </button>
-              ) : activeView === "brain" ? (
-                <BrainCircuit size={17} />
+              ) : activeView === "weekly" ? (
+                <FileText size={17} />
               ) : (
                 <Tags size={17} />
               )}
             </div>
             <div className={activeView === "projects" ? "project-list" : "entry-list"}>
-              {activeView === "projects" ? (
+              {activeView === "weekly" ? (
+                <WeeklyReadiness dashboard={dashboard} leads={leads} threads={threads} projects={realProjects} topics={topics} />
+              ) : activeView === "projects" ? (
                 <>
                   {filteredProjects.map((project) => (
                     <button
@@ -532,7 +682,7 @@ export default function App() {
                       type="button"
                       onClick={() => {
                         setSelectedProjectId(project.id);
-                        setActiveProject(project.name === "Inbox" ? undefined : project.name);
+                        setActiveProject(project.name);
                       }}
                     >
                       <div className="entry-row-top">
@@ -613,18 +763,6 @@ export default function App() {
                     </div>
                   ) : null}
                 </>
-              ) : activeView === "brain" ? (
-                <>
-                  {brainFunctions.map((item) => (
-                    <div className="project-row" key={item.key}>
-                      <div className="entry-row-top">
-                        <span className="type-pill type-decision">Prompt</span>
-                      </div>
-                      <strong>{item.title}</strong>
-                      <p>{item.description}</p>
-                    </div>
-                  ))}
-                </>
               ) : (
                 <>
                   {filteredEntries.map((entry) => (
@@ -658,9 +796,7 @@ export default function App() {
 
           <div className="detail-pane">
             {activeView === "weekly" ? (
-              <WeeklyPanel projects={projects} topics={topics} onDraft={refresh} />
-            ) : activeView === "brain" ? (
-              <BrainPanel />
+              <WeeklyPanel projects={realProjects} topics={topics} onDraft={refresh} />
             ) : activeView === "projects" ? (
               <ProjectPanel
                 project={selectedProjectId ? selectedProject : undefined}
@@ -697,35 +833,32 @@ export default function App() {
             )}
           </div>
         </section>
+        )}
       </main>
     </div>
   );
 }
 
-interface CaptureFormState {
+interface LeadCaptureFormState {
   content: string;
-  project: string;
-  topics: string;
-  type: EntryType | "";
-  status: EntryStatus | "";
+  knowledgeTags: string;
+  classificationTags: string;
   source: string;
 }
 
-function CaptureForm({
+function LeadCaptureForm({
   refElement,
   disabled,
   onSubmit
 }: {
   refElement: React.RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
-  onSubmit: (input: CaptureFormState) => Promise<void>;
+  onSubmit: (input: LeadCaptureFormState) => Promise<void>;
 }) {
-  const [form, setForm] = useState<CaptureFormState>({
+  const [form, setForm] = useState<LeadCaptureFormState>({
     content: "",
-    project: "",
-    topics: "",
-    type: "",
-    status: "",
+    knowledgeTags: "",
+    classificationTags: "",
     source: "manual"
   });
 
@@ -733,35 +866,234 @@ function CaptureForm({
     event.preventDefault();
     if (!form.content.trim()) return;
     await onSubmit(form);
-    setForm((current) => ({ ...current, content: "", topics: "" }));
+    setForm((current) => ({ ...current, content: "", knowledgeTags: "", classificationTags: "" }));
     refElement.current?.focus();
   }
 
   return (
     <form className="capture-form" onSubmit={submit}>
+      <div className="capture-head">
+        <div>
+          <span className="type-pill type-note">New Lead</span>
+          <strong>Lead intake</strong>
+        </div>
+        <p>{"Lead -> Pipeline/Agent -> Artifact"}</p>
+      </div>
       <textarea
         ref={refElement}
         value={form.content}
         onChange={(event) => setForm({ ...form, content: event.target.value })}
-        placeholder="Drop a project update, badcase, idea, or knowledge gap..."
+        placeholder="Capture a raw signal, question, case, decision, or follow-up..."
       />
       <div className="capture-controls">
-        <input value={form.project} onChange={(event) => setForm({ ...form, project: event.target.value })} placeholder="Project" />
-        <input value={form.topics} onChange={(event) => setForm({ ...form, topics: event.target.value })} placeholder="Topics" />
-        <select value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value as EntryType | "" })}>
-          <option value="">Auto type</option>
-          {entryTypes.map((type) => (
-            <option value={type} key={type}>
-              {typeLabels[type]}
-            </option>
-          ))}
-        </select>
+        <input value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} placeholder="Source" />
+        <input
+          value={form.classificationTags}
+          onChange={(event) => setForm({ ...form, classificationTags: event.target.value })}
+          placeholder="Project/topic suggestions"
+        />
+        <input value={form.knowledgeTags} onChange={(event) => setForm({ ...form, knowledgeTags: event.target.value })} placeholder="Artifact tags" />
         <button className="primary-button" disabled={disabled || !form.content.trim()} type="submit">
           {disabled ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
-          <span>Capture</span>
+          <span>Create Lead</span>
         </button>
       </div>
     </form>
+  );
+}
+
+function TodayCockpit({
+  dashboard,
+  leads,
+  threads,
+  entries,
+  projects,
+  onOpenView
+}: {
+  dashboard: Dashboard;
+  leads: Lead[];
+  threads: Thread[];
+  entries: MemoryEntry[];
+  projects: Project[];
+  onOpenView: (view: ViewKey) => void;
+}) {
+  const activeLeads = leads.filter((lead) => lead.status !== "archived").slice(0, 4);
+  const activeThreads = threads.filter((thread) => thread.status === "open" || thread.status === "in_review").slice(0, 4);
+  const recentArtifacts = entries
+    .filter((entry) => entry.status !== "archived")
+    .slice()
+    .sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime())
+    .slice(0, 5);
+  const activeProjects = projects.filter((project) => project.status === "active").slice(0, 4);
+
+  return (
+    <section className="today-cockpit">
+      <div className="cockpit-hero">
+        <div>
+          <span className="type-pill type-progress">{"Lead -> Pipeline/Agent -> Artifact"}</span>
+          <h2>Work cockpit</h2>
+          <p>Review fresh leads, run agent work where it matters, and keep durable artifacts moving.</p>
+        </div>
+        <div className="cockpit-actions">
+          <button className="primary-button" type="button" onClick={() => onOpenView("chat")}>
+            <MessageSquare size={16} />
+            <span>Chat</span>
+          </button>
+          <button className="primary-button" type="button" onClick={() => onOpenView("inbox")}>
+            <Inbox size={16} />
+            <span>Review Leads</span>
+          </button>
+          <button className="mini-button" type="button" onClick={() => onOpenView("weekly")}>
+            <FileText size={16} />
+            <span>Weekly Artifact</span>
+          </button>
+          <button className="mini-button" type="button" onClick={() => onOpenView("brain")}>
+            <BrainCircuit size={16} />
+            <span>Agent Setup</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="cockpit-metrics">
+        <Metric label="Leads waiting" value={dashboard.inboxCount} />
+        <Metric label="Week signals" value={dashboard.weekCount} />
+        <Metric label="Open gaps" value={dashboard.openGaps} />
+        <Metric label="Case artifacts" value={dashboard.casesCount} />
+      </div>
+
+      <div className="cockpit-grid">
+        <section className="cockpit-panel">
+          <div className="panel-title">
+            <Inbox size={17} />
+            <strong>Lead Queue</strong>
+          </div>
+          <DataRows
+            emptyLabel="No active leads"
+            rows={activeLeads.map((lead) => ({
+              id: lead.id,
+              title: lead.summary || lead.raw_content,
+              meta: `${lead.source} · ${lead.status}`
+            }))}
+          />
+        </section>
+
+        <section className="cockpit-panel">
+          <div className="panel-title">
+            <BrainCircuit size={17} />
+            <strong>Agent Work</strong>
+          </div>
+          <DataRows
+            emptyLabel="No open agent outputs"
+            rows={activeThreads.map((thread) => ({
+              id: thread.id,
+              title: thread.title,
+              meta: `${thread.type} · ${thread.status}`
+            }))}
+          />
+        </section>
+
+        <section className="cockpit-panel">
+          <div className="panel-title">
+            <Database size={17} />
+            <strong>Recent Artifacts</strong>
+          </div>
+          <DataRows
+            emptyLabel="No recent artifacts"
+            rows={recentArtifacts.map((entry) => ({
+              id: entry.id,
+              title: entry.summary,
+              meta: `${typeLabels[entry.type]} · ${entry.project || "Unclassified"}`
+            }))}
+          />
+        </section>
+
+        <section className="cockpit-panel">
+          <div className="panel-title">
+            <ClipboardList size={17} />
+            <strong>Project Context</strong>
+          </div>
+          <DataRows
+            emptyLabel="No active projects"
+            rows={activeProjects.map((project) => ({
+              id: project.id,
+              title: project.name,
+              meta: `${project.kind} · ${project.entry_count} artifacts`
+            }))}
+          />
+        </section>
+      </div>
+    </section>
+  );
+}
+
+function WeeklyReadiness({
+  dashboard,
+  leads,
+  threads,
+  projects,
+  topics
+}: {
+  dashboard: Dashboard;
+  leads: Lead[];
+  threads: Thread[];
+  projects: Project[];
+  topics: TopicSummary[];
+}) {
+  const activeLeadCount = leads.filter((lead) => lead.status !== "archived").length;
+  const openGapCount = threads.filter((thread) => thread.type === "gap" && thread.status !== "archived" && thread.status !== "merged").length;
+  const rows = [
+    {
+      id: "signals",
+      title: `${dashboard.weekCount} weekly source signals`,
+      meta: "Reviewed memory available for draft generation"
+    },
+    {
+      id: "leads",
+      title: `${activeLeadCount} unmaterialized leads`,
+      meta: "Review before presenting them as durable outcomes"
+    },
+    {
+      id: "gaps",
+      title: `${openGapCount} open human questions`,
+      meta: "Resolve or keep visible in the weekly artifact"
+    },
+    {
+      id: "projects",
+      title: projects.slice(0, 3).map((project) => project.name).join(", ") || "No project context",
+      meta: "Top project filters"
+    },
+    {
+      id: "topics",
+      title: topics.slice(0, 3).map((topic) => topic.name).join(", ") || "No topic context",
+      meta: "Top topic filters"
+    }
+  ];
+
+  return (
+    <div className="readiness-list">
+      <div className="readiness-note">
+        <span className="type-pill type-progress">Weekly Sources</span>
+        <p>Drafts should pull from reviewed artifacts and keep unresolved leads visible.</p>
+      </div>
+      <DataRows rows={rows} emptyLabel="No weekly sources" />
+    </div>
+  );
+}
+
+function DataRows({ rows, emptyLabel }: { rows: Array<{ id: string; title: string; meta: string }>; emptyLabel: string }) {
+  if (rows.length === 0) {
+    return <div className="compact-empty">{emptyLabel}</div>;
+  }
+
+  return (
+    <div className="data-rows">
+      {rows.map((row) => (
+        <div className="data-row" key={row.id}>
+          <strong>{row.title}</strong>
+          <span>{row.meta}</span>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -885,14 +1217,44 @@ function LeadPanel({
         </div>
         <div className="detail-actions">
           <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
-            <Lightbulb size={16} />
-            <span>Process</span>
+            <BrainCircuit size={16} />
+            <span>Run Pipeline</span>
           </button>
           <button className="primary-button" disabled={disabled} type="submit">
             {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
             <span>Save</span>
           </button>
         </div>
+      </div>
+
+      <div className="pipeline-strip">
+        <div>
+          <span>Lead</span>
+          <strong>{draft.status}</strong>
+        </div>
+        <div>
+          <span>Agent</span>
+          <strong>{draft.status === "inbox" ? "ready" : "reviewed"}</strong>
+        </div>
+        <div>
+          <span>Artifact</span>
+          <strong>{draft.status === "threaded" || draft.status === "merged" ? "proposed" : "pending"}</strong>
+        </div>
+      </div>
+
+      <div className="action-grid">
+        <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
+          <Tags size={16} />
+          <span>Run Triage</span>
+        </button>
+        <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
+          <Lightbulb size={16} />
+          <span>Propose Thread</span>
+        </button>
+        <button className="mini-button" disabled={disabled} type="button" onClick={() => void onSave({ ...draft, status: "archived" })}>
+          <Archive size={16} />
+          <span>Archive Lead</span>
+        </button>
       </div>
 
       <div className="field-grid">
@@ -943,12 +1305,183 @@ function LeadPanel({
   );
 }
 
+interface ChatPanelMessage extends ChatMessageInput {
+  id: string;
+  createdAt: string;
+  sources?: ChatKnowledgeSource[];
+  sourceCount?: number;
+}
+
+function ChatPanel() {
+  const [messages, setMessages] = useState<ChatPanelMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [mode, setMode] = useState<ChatMode>("ask");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [latestSources, setLatestSources] = useState<ChatKnowledgeSource[]>([]);
+  const [latestSourceCount, setLatestSourceCount] = useState(0);
+  const transcriptEndRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    transcriptEndRef.current?.scrollIntoView({ block: "end" });
+  }, [loading, messages.length]);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    const content = input.trim();
+    if (!content || loading) return;
+
+    const history = messages.map(({ role, content: messageContent }) => ({ role, content: messageContent }));
+    const userMessage: ChatPanelMessage = {
+      id: createLocalId(),
+      role: "user",
+      content,
+      createdAt: new Date().toISOString()
+    };
+
+    setMessages((current) => [...current, userMessage]);
+    setInput("");
+    setError(undefined);
+    setLoading(true);
+
+    try {
+      const response = await sendChatMessage({ message: content, mode, messages: history });
+      const assistantMessage: ChatPanelMessage = {
+        id: createLocalId(),
+        role: "assistant",
+        content: response.reply || "Brain returned an empty response.",
+        createdAt: new Date().toISOString(),
+        sources: response.context.sources,
+        sourceCount: response.context.source_count
+      };
+      setMessages((current) => [...current, assistantMessage]);
+      setLatestSources(response.context.sources);
+      setLatestSourceCount(response.context.source_count);
+    } catch (chatError) {
+      const message = chatError instanceof Error ? chatError.message : "Chat request failed.";
+      setError(message);
+      setMessages((current) => [
+        ...current,
+        {
+          id: createLocalId(),
+          role: "assistant",
+          content: message,
+          createdAt: new Date().toISOString()
+        }
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="chat-panel">
+      <div className="chat-main">
+        <div className="chat-mode-bar" role="group" aria-label="Chat mode">
+          {chatModes.map((item) => {
+            const Icon = chatModeIcon(item);
+            return (
+              <button
+                className={mode === item ? "chat-mode-button active" : "chat-mode-button"}
+                key={item}
+                type="button"
+                onClick={() => setMode(item)}
+                title={chatModeLabels[item]}
+              >
+                <Icon size={15} />
+                <span>{chatModeLabels[item]}</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="chat-transcript">
+          {messages.length === 0 ? (
+            <div className="chat-empty">
+              <Sparkles size={28} />
+              <strong>本地知识助手</strong>
+              <span>知识搜索 · 知识总结 · 知识提示 · 知识发现</span>
+            </div>
+          ) : (
+            messages.map((message) => (
+              <article className={`chat-message ${message.role}`} key={message.id}>
+                <div className="chat-message-meta">
+                  <span>{message.role === "user" ? "You" : "SPA"}</span>
+                  <time>{formatShortDate(message.createdAt)}</time>
+                </div>
+                <p>{message.content}</p>
+                {message.role === "assistant" && message.sourceCount !== undefined ? (
+                  <div className="chat-message-sources">
+                    <BookOpen size={14} />
+                    <span>{message.sourceCount} local sources considered</span>
+                  </div>
+                ) : null}
+              </article>
+            ))
+          )}
+          {loading ? (
+            <article className="chat-message assistant pending">
+              <Loader2 size={16} className="spin" />
+              <span>Thinking with local knowledge</span>
+            </article>
+          ) : null}
+          <div ref={transcriptEndRef} />
+        </div>
+
+        {error ? <div className="error-banner chat-error">{error}</div> : null}
+
+        <form className="chat-composer" onSubmit={submit}>
+          <textarea
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            placeholder="Ask SPA about recent knowledge..."
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+          />
+          <button className="primary-button" disabled={loading || !input.trim()} type="submit">
+            {loading ? <Loader2 size={16} className="spin" /> : <Send size={16} />}
+            <span>Send</span>
+          </button>
+        </form>
+      </div>
+
+      <aside className="chat-sources">
+        <div className="panel-title">
+          <BookOpen size={17} />
+          <strong>Recent Context</strong>
+        </div>
+        <span className="source-count">{latestSourceCount} sources</span>
+        <div className="source-list">
+          {latestSources.length > 0 ? (
+            latestSources.map((source) => (
+              <div className="source-row" key={`${source.kind}-${source.id}`}>
+                <div>
+                  <span className={`type-pill type-${source.type ?? source.kind}`}>{sourceKindLabel(source)}</span>
+                  <time>{formatShortDate(source.updated_at)}</time>
+                </div>
+                <strong>{source.title}</strong>
+                <p>{source.excerpt}</p>
+              </div>
+            ))
+          ) : (
+            <div className="compact-empty">No chat sources yet</div>
+          )}
+        </div>
+      </aside>
+    </section>
+  );
+}
+
 function BrainPanel() {
   const [config, setConfig] = useState<BrainConfigResponse | undefined>();
   const [provider, setProvider] = useState<BrainProvider>("openai");
   const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiKeyEditing, setApiKeyEditing] = useState(false);
   const [prompts, setPrompts] = useState<Record<BrainPromptKey, BrainPromptConfig> | undefined>();
-  const [selectedKey, setSelectedKey] = useState<BrainPromptKey>("lead_triage");
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | undefined>();
 
@@ -960,7 +1493,9 @@ function BrainPanel() {
         if (!mounted) return;
         setConfig(nextConfig);
         setPrompts(nextPrompts);
-        setProvider(Object.values(nextConfig.providers).find((item) => item.enabled)?.provider ?? "openai");
+        setProvider(selectInitialBrainProvider(nextConfig));
+        setApiKeyInput("");
+        setApiKeyEditing(false);
       } catch (error) {
         if (!mounted) return;
         setMessage(error instanceof Error ? error.message : "Failed to load brain settings.");
@@ -973,37 +1508,51 @@ function BrainPanel() {
   }, []);
 
   const providerConfig = config?.providers[provider];
-  const selectedPrompt = prompts?.[selectedKey];
 
   function patchProviderConfig(patch: Partial<BrainLlmProviderPublicConfig>) {
-    if (!config || !providerConfig) return;
-    setConfig({
-      providers: {
-        ...config.providers,
-        [provider]: {
-          ...providerConfig,
-          ...patch
+    setConfig((current) => {
+      const currentProviderConfig = current?.providers[provider];
+      if (!current || !currentProviderConfig) return current;
+
+      return {
+        providers: {
+          ...current.providers,
+          [provider]: {
+            ...currentProviderConfig,
+            ...patch
+          }
         }
-      }
+      };
     });
   }
 
   async function saveConfig() {
-    if (!providerConfig) return;
+    const currentProviderConfig = config?.providers[provider];
+    if (!config || !currentProviderConfig) return;
     setSaving(true);
     setMessage(undefined);
     try {
-      const updated = await updateBrainConfig(provider, {
-        base_url: providerConfig.base_url,
-        api_key: apiKeyInput,
-        model: providerConfig.model,
-        temperature: providerConfig.temperature,
-        max_tokens: providerConfig.max_tokens,
-        enabled: providerConfig.enabled
-      });
+      const providerPatch = {
+        base_url: currentProviderConfig.base_url,
+        model: currentProviderConfig.model,
+        temperature: currentProviderConfig.temperature,
+        max_tokens: currentProviderConfig.max_tokens,
+        enabled: true,
+        ...(apiKeyEditing && apiKeyInput.trim() ? { api_key: apiKeyInput } : {})
+      };
+      const providerPatches = Object.fromEntries(
+        brainProviderTypes.map((item) => [
+          item,
+          item === provider ? providerPatch : { enabled: false }
+        ])
+      );
+      const updated = await updateBrainConfigs(providerPatches);
+      const savedProvider = updated.providers[provider];
       setConfig(updated);
+      setProvider(savedProvider.provider);
       setApiKeyInput("");
-      setMessage("Brain config saved.");
+      setApiKeyEditing(false);
+      setMessage(`${brainProviderLabels[provider]} config saved and active.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Save failed.");
     } finally {
@@ -1011,14 +1560,44 @@ function BrainPanel() {
     }
   }
 
-  async function savePrompt() {
-    if (!selectedPrompt) return;
+  function changeApiKeyInput(value: string) {
+    const maskedApiKey = providerConfig?.api_key ?? "";
+    setApiKeyEditing(true);
+
+    if (maskedApiKey && value.startsWith(maskedApiKey)) {
+      setApiKeyInput(value.slice(maskedApiKey.length));
+      return;
+    }
+    if (maskedApiKey && maskedApiKey.startsWith(value)) {
+      setApiKeyInput("");
+      return;
+    }
+    setApiKeyInput(value);
+  }
+
+  function patchPrompt(key: BrainPromptKey, prompt: string) {
+    setPrompts((current) =>
+      current
+        ? {
+            ...current,
+            [key]: {
+              ...current[key],
+              prompt
+            }
+          }
+        : current
+    );
+  }
+
+  async function savePrompt(key: BrainPromptKey) {
+    const prompt = prompts?.[key];
+    if (!prompt) return;
     setSaving(true);
     setMessage(undefined);
     try {
-      const updated = await updateBrainPrompt(selectedPrompt.key, selectedPrompt.prompt);
+      const updated = await updateBrainPrompt(key, prompt.prompt);
       setPrompts(updated);
-      setMessage("Prompt saved.");
+      setMessage(`${prompt.label} prompt saved.`);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Prompt save failed.");
     } finally {
@@ -1050,128 +1629,130 @@ function BrainPanel() {
 
   return (
     <div className="brain-panel">
-      <div className="detail-head">
-        <div>
-          <span className="type-pill type-gap">Brain</span>
-          <h2>Model & prompts</h2>
-        </div>
-        <div className="detail-actions">
-          <button className="mini-button" disabled={saving} type="button" onClick={() => void runTest()}>
-            <BrainCircuit size={16} />
-            <span>Test</span>
-          </button>
-          <button className="primary-button" disabled={saving} type="button" onClick={() => void saveConfig()}>
-            {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-            <span>Save Config</span>
-          </button>
-        </div>
-      </div>
-
       {message ? <div className="info-banner">{message}</div> : null}
 
-      <div className="field-grid">
-        <label>
-          <span>Provider</span>
-          <select
-            value={provider}
-            onChange={(event) => {
-              setProvider(event.target.value as BrainProvider);
-              setApiKeyInput("");
-            }}
-          >
-            <option value="openai">OpenAI</option>
-            <option value="deepseek">DeepSeek</option>
-            <option value="glm">GLM</option>
-            <option value="custom">Custom</option>
-          </select>
-        </label>
-        <label>
-          <span>Enabled</span>
-          <select value={providerConfig.enabled ? "true" : "false"} onChange={(event) => patchProviderConfig({ enabled: event.target.value === "true" })}>
-            <option value="true">Enabled</option>
-            <option value="false">Disabled</option>
-          </select>
-        </label>
-        <label>
-          <span>Base URL</span>
-          <input value={providerConfig.base_url} onChange={(event) => patchProviderConfig({ base_url: event.target.value })} />
-        </label>
-        <label>
-          <span>Model</span>
-          <input value={providerConfig.model} onChange={(event) => patchProviderConfig({ model: event.target.value })} />
-        </label>
-        <label>
-          <span>API Key</span>
-          <input
-            type="password"
-            value={apiKeyInput}
-            onChange={(event) => setApiKeyInput(event.target.value)}
-            placeholder={providerConfig.api_key || "Paste API key"}
-          />
-        </label>
-        <label>
-          <span>Temperature</span>
-          <input
-            type="number"
-            min="0"
-            max="2"
-            step="0.1"
-            value={providerConfig.temperature}
-            onChange={(event) => patchProviderConfig({ temperature: Number(event.target.value) })}
-          />
-        </label>
-        <label>
-          <span>Max Tokens</span>
-          <input
-            type="number"
-            min="256"
-            step="256"
-            value={providerConfig.max_tokens}
-            onChange={(event) => patchProviderConfig({ max_tokens: Number(event.target.value) })}
-          />
-        </label>
-      </div>
-
-      <div className="prompt-editor">
-        <div className="prompt-tabs">
-          {brainFunctions.map((item) => (
-            <button className={selectedKey === item.key ? "prompt-tab active" : "prompt-tab"} key={item.key} type="button" onClick={() => setSelectedKey(item.key)}>
-              {prompts?.[item.key]?.label ?? item.title}
+      <section className="brain-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-gap">Model</span>
+            <h2>Model Config</h2>
+          </div>
+          <div className="detail-actions">
+            <button className="mini-button" disabled={saving} type="button" onClick={() => void runTest()}>
+              <BrainCircuit size={16} />
+              <span>Test</span>
             </button>
+            <button className="primary-button" disabled={saving} type="button" onClick={() => void saveConfig()}>
+              {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+              <span>Save Config</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="field-grid model-config-grid">
+          <label>
+            <span>Provider</span>
+            <select
+              value={provider}
+              onChange={(event) => {
+                setProvider(event.target.value as BrainProvider);
+                setApiKeyInput("");
+                setApiKeyEditing(false);
+              }}
+            >
+              {brainProviderTypes.map((item) => (
+                <option key={item} value={item}>
+                  {brainProviderLabels[item]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>Base URL</span>
+            <input value={providerConfig.base_url} onChange={(event) => patchProviderConfig({ base_url: event.target.value })} />
+          </label>
+          <label>
+            <span>Model</span>
+            <input value={providerConfig.model} onChange={(event) => patchProviderConfig({ model: event.target.value })} />
+          </label>
+          <label>
+            <span>API Key</span>
+            <input
+              className={providerConfig.configured && !apiKeyEditing ? "api-key-masked" : undefined}
+              type={apiKeyEditing ? "password" : "text"}
+              value={apiKeyEditing ? apiKeyInput : providerConfig.api_key}
+              onFocus={(event) => {
+                if (!apiKeyEditing && providerConfig.api_key) event.currentTarget.select();
+              }}
+              onBlur={() => {
+                if (apiKeyEditing && !apiKeyInput.trim()) setApiKeyEditing(false);
+              }}
+              onChange={(event) => changeApiKeyInput(event.target.value)}
+              placeholder={providerConfig.configured ? "Saved API key" : "Paste API key"}
+            />
+          </label>
+          <div className="provider-save-state">
+            <span>{providerConfig.enabled ? "Active provider" : "Selected provider"}</span>
+            <span>{providerConfig.configured || apiKeyInput.trim() ? "API key configured" : "API key missing"}</span>
+          </div>
+          <label>
+            <span>Temperature</span>
+            <input
+              type="number"
+              min="0"
+              max="2"
+              step="0.1"
+              value={providerConfig.temperature}
+              onChange={(event) => patchProviderConfig({ temperature: Number(event.target.value) })}
+            />
+          </label>
+          <label>
+            <span>Max Tokens</span>
+            <input
+              type="number"
+              min="256"
+              step="256"
+              value={providerConfig.max_tokens}
+              onChange={(event) => patchProviderConfig({ max_tokens: Number(event.target.value) })}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="brain-section prompt-skill-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-decision">Skills</span>
+            <h2>Prompt Skills</h2>
+          </div>
+        </div>
+
+        <div className="prompt-skill-list">
+          {brainFunctions.map((item) => (
+            <div className="prompt-skill-row" key={item.key}>
+              <div className="prompt-skill-summary">
+                <span className="type-pill type-decision">Skill</span>
+                <h3>{prompts?.[item.key]?.label ?? item.title}</h3>
+                <p>{item.description}</p>
+              </div>
+              <div className="prompt-skill-editor">
+                <div className="prompt-skill-actions">
+                  <span>{item.key.replace(/_/g, " ")}</span>
+                  <button className="primary-button" disabled={saving || !prompts?.[item.key]} type="button" onClick={() => void savePrompt(item.key)}>
+                    <Save size={16} />
+                    <span>Save Prompt</span>
+                  </button>
+                </div>
+                <textarea
+                  className="prompt-textarea"
+                  value={prompts?.[item.key]?.prompt ?? ""}
+                  onChange={(event) => patchPrompt(item.key, event.target.value)}
+                />
+              </div>
+            </div>
           ))}
         </div>
-        {selectedPrompt ? (
-          <>
-            <div className="prompt-head">
-              <div>
-                <strong>{selectedPrompt.label}</strong>
-                <span>{brainFunctions.find((item) => item.key === selectedPrompt.key)?.description}</span>
-              </div>
-              <button className="primary-button" disabled={saving} type="button" onClick={() => void savePrompt()}>
-                <Save size={16} />
-                <span>Save Prompt</span>
-              </button>
-            </div>
-            <textarea
-              className="prompt-textarea"
-              value={selectedPrompt.prompt}
-              onChange={(event) =>
-                setPrompts((current) =>
-                  current
-                    ? {
-                        ...current,
-                        [selectedPrompt.key]: {
-                          ...selectedPrompt,
-                          prompt: event.target.value
-                        }
-                      }
-                    : current
-                )
-              }
-            />
-          </>
-        ) : null}
-      </div>
+      </section>
     </div>
   );
 }
@@ -1294,8 +1875,8 @@ function ProjectPanel({
     });
   }, [project]);
 
-  const isInbox = project?.name === "Inbox";
   const isNew = !project;
+  const isReservedName = draft.name.trim().toLocaleLowerCase() === "inbox";
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -1317,31 +1898,30 @@ function ProjectPanel({
           <h2>{isNew ? "Create project" : draft.name || "Untitled project"}</h2>
         </div>
         <div className="detail-actions">
-          {project && !isInbox ? (
+          {project ? (
             <button className="danger-button" disabled={disabled} type="button" onClick={() => void onDelete(project)} title="Delete project">
               <Trash2 size={16} />
               <span>Delete</span>
             </button>
           ) : null}
-          <button className="primary-button" disabled={disabled || !draft.name.trim() || isInbox} type="submit">
+          <button className="primary-button" disabled={disabled || !draft.name.trim() || isReservedName} type="submit">
             {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
             <span>{isNew ? "Create" : "Save"}</span>
           </button>
         </div>
       </div>
 
-      {isInbox ? <div className="info-banner">Inbox is the system fallback for uncategorized memory and cannot be edited or deleted.</div> : null}
+      {isReservedName ? <div className="info-banner">Inbox is a lead-processing feature, not a project name.</div> : null}
 
       <div className="field-grid">
         <label>
           <span>Name</span>
-          <input value={draft.name} disabled={isInbox} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+          <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
         </label>
         <label>
           <span>Status</span>
           <select
             value={draft.status}
-            disabled={isInbox}
             onChange={(event) => setDraft({ ...draft, status: event.target.value as ProjectInput["status"] })}
           >
             <option value="active">Active</option>
@@ -1353,7 +1933,6 @@ function ProjectPanel({
           <span>Kind</span>
           <select
             value={draft.kind}
-            disabled={isInbox}
             onChange={(event) => setDraft({ ...draft, kind: event.target.value as ProjectInput["kind"] })}
           >
             {projectKinds.map((kind) => (
@@ -1369,7 +1948,6 @@ function ProjectPanel({
         <span>Description</span>
         <textarea
           value={draft.description}
-          disabled={isInbox}
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
           placeholder="Describe the project scope, keywords, goals, related teams, and examples. SPA will use this later as classification context."
         />
@@ -1381,7 +1959,115 @@ function ProjectPanel({
           <span>{project.latest_entry_at ? `Latest ${formatFullDate(project.latest_entry_at)}` : "No entries yet"}</span>
         </div>
       ) : null}
+
+      {project ? <ProjectAccessPanel project={project} /> : null}
     </form>
+  );
+}
+
+function ProjectAccessPanel({ project }: { project: Project }) {
+  const [tokens, setTokens] = useState<ProjectAccessToken[]>([]);
+  const [createdToken, setCreatedToken] = useState<ProjectAccessTokenCreated | undefined>();
+  const [name, setName] = useState("Weekly reader");
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setCreatedToken(undefined);
+    void loadProjectAccessTokens(project.id).then((items) => {
+      if (!cancelled) setTokens(items);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.id]);
+
+  async function createToken() {
+    setLoading(true);
+    try {
+      const created = await createProjectAccessToken(project.id, {
+        name,
+        scopes: ["knowledge:read", "weekly:read"]
+      });
+      setCreatedToken(created);
+      setTokens((current) => [created.access_token, ...current]);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function revokeToken(tokenId: string) {
+    setLoading(true);
+    try {
+      const revoked = await revokeProjectAccessToken(project.id, tokenId);
+      setTokens((current) => current.map((token) => (token.id === revoked.id ? revoked : token)));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function copyCreatedToken() {
+    if (!createdToken) return;
+    await navigator.clipboard?.writeText(createdToken.token);
+  }
+
+  return (
+    <section className="project-token-panel">
+      <div className="section-head-row">
+        <div>
+          <span className="type-pill type-gap">Access Token</span>
+          <h3>Project access</h3>
+        </div>
+        <button className="mini-button" disabled={loading} type="button" onClick={() => void createToken()}>
+          {loading ? <Loader2 size={15} className="spin" /> : <KeyRound size={15} />}
+          <span>Generate</span>
+        </button>
+      </div>
+
+      <div className="token-create-row">
+        <label>
+          <span>Token name</span>
+          <input value={name} onChange={(event) => setName(event.target.value)} />
+        </label>
+      </div>
+
+      {createdToken ? (
+        <div className="token-once">
+          <label>
+            <span>Token</span>
+            <input readOnly value={createdToken.token} />
+          </label>
+          <button className="mini-button" type="button" onClick={() => void copyCreatedToken()}>
+            <Copy size={15} />
+            <span>Copy</span>
+          </button>
+        </div>
+      ) : null}
+
+      <div className="token-list">
+        {tokens.map((token) => (
+          <div className="token-row" key={token.id}>
+            <div>
+              <strong>{token.name}</strong>
+              <span>
+                {token.token_prefix}... · {token.scopes.join(", ")}
+              </span>
+            </div>
+            <div className="token-row-actions">
+              <span className={`status-dot ${token.revoked_at ? "status-archived" : "status-ready"}`}>
+                {token.revoked_at ? "revoked" : "active"}
+              </span>
+              {!token.revoked_at ? (
+                <button className="mini-button" disabled={loading} type="button" onClick={() => void revokeToken(token.id)}>
+                  Revoke
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ))}
+        {tokens.length === 0 ? <div className="compact-empty">No tokens</div> : null}
+      </div>
+    </section>
   );
 }
 
@@ -1395,78 +2081,479 @@ function WeeklyPanel({
   onDraft: () => Promise<void>;
 }) {
   const [weekStart, setWeekStart] = useState(currentWeekStart());
-  const [projectText, setProjectText] = useState("");
+  const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
+  const [knowledgeTo, setKnowledgeTo] = useState(addInputDays(currentWeekStart(), 6));
+  const [selectedProjectNames, setSelectedProjectNames] = useState<string[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [topicText, setTopicText] = useState("");
-  const [draft, setDraft] = useState<WeeklyDraft | undefined>();
-  const [loading, setLoading] = useState(false);
+  const [templates, setTemplates] = useState<WeeklyTemplate[]>([]);
+  const [reports, setReports] = useState<WeeklyReport[]>([]);
+  const [selectedReportId, setSelectedReportId] = useState<string | undefined>();
+  const [editor, setEditor] = useState<{
+    title: string;
+    status: WeeklyReportStatus;
+    content_markdown: string;
+    human_notes: string;
+  }>({
+    title: "",
+    status: "draft",
+    content_markdown: "",
+    human_notes: ""
+  });
+  const [busy, setBusy] = useState<string | undefined>();
+  const [reportsLoading, setReportsLoading] = useState(false);
+  const [message, setMessage] = useState("");
+  const templateImportRef = useRef<HTMLInputElement>(null);
+  const reportImportRef = useRef<HTMLInputElement>(null);
+
+  const weekDays = useMemo(() => buildWeekDays(weekStart), [weekStart]);
+  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const selectedReport = reports.find((report) => report.id === selectedReportId);
+  const selectedTopicNames = splitTopics(topicText);
+  const canGenerate = !busy && selectedProjectNames.length > 0 && Boolean(selectedTemplateId);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadWeeklyTemplates().then((items) => {
+      if (cancelled) return;
+      setTemplates(items);
+      setSelectedTemplateId((current) => (current && items.some((item) => item.id === current) ? current : items[0]?.id ?? ""));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setSelectedProjectNames((current) => current.filter((name) => projects.some((project) => project.name === name)));
+  }, [projects]);
+
+  useEffect(() => {
+    void reloadReports();
+  }, [weekStart]);
+
+  useEffect(() => {
+    if (!selectedReport) {
+      setEditor({ title: "", status: "draft", content_markdown: "", human_notes: "" });
+      return;
+    }
+    setEditor({
+      title: selectedReport.title,
+      status: selectedReport.status,
+      content_markdown: selectedReport.content_markdown || selectedReport.draft_markdown,
+      human_notes: selectedReport.human_notes
+    });
+  }, [selectedReport?.id, selectedReport?.updated_at]);
+
+  async function reloadReports(selectId?: string) {
+    setReportsLoading(true);
+    try {
+      const next = await loadWeeklyReports({ weekStart, limit: 100 });
+      setReports(next);
+      setSelectedReportId((current) => {
+        if (selectId) return selectId;
+        if (current && next.some((report) => report.id === current)) return current;
+        return next[0]?.id;
+      });
+    } finally {
+      setReportsLoading(false);
+    }
+  }
+
+  function setWeekFromDate(value: string) {
+    const nextWeekStart = startOfWeekInput(value);
+    setWeekStart(nextWeekStart);
+    setKnowledgeFrom(nextWeekStart);
+    setKnowledgeTo(addInputDays(nextWeekStart, 6));
+  }
+
+  function moveWeek(days: number) {
+    setWeekFromDate(addInputDays(weekStart, days));
+  }
+
+  function toggleProject(projectName: string) {
+    setSelectedProjectNames((current) =>
+      current.includes(projectName) ? current.filter((name) => name !== projectName) : [...current, projectName]
+    );
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    setLoading(true);
+    if (!canGenerate) {
+      setMessage("Choose at least one project and one template first.");
+      return;
+    }
+    setBusy("generate");
+    setMessage("");
     try {
-      const nextDraft = await createWeeklyDraft({
+      const report = await createWeeklyDraft({
         weekStart,
-        projects: splitTopics(projectText),
-        topics: splitTopics(topicText)
+        knowledgeFrom,
+        knowledgeTo,
+        projects: selectedProjectNames,
+        topics: selectedTopicNames,
+        template_id: selectedTemplateId
       });
-      setDraft(nextDraft);
+      setReports((current) => upsertWeeklyReport(current, report));
+      setSelectedReportId(report.id);
       await onDraft();
+      setMessage("Weekly draft generated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to generate weekly report.");
     } finally {
-      setLoading(false);
+      setBusy(undefined);
+    }
+  }
+
+  async function saveReport() {
+    if (!selectedReport) return;
+    setBusy("save");
+    setMessage("");
+    try {
+      const saved = await updateWeeklyReport(selectedReport.id, {
+        title: editor.title,
+        status: editor.status,
+        draft_markdown: editor.content_markdown,
+        content_markdown: editor.content_markdown,
+        human_notes: editor.human_notes
+      });
+      setReports((current) => upsertWeeklyReport(current, saved));
+      setMessage("Weekly report saved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to save weekly report.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function reviewReport() {
+    if (!selectedReport) return;
+    setBusy("review");
+    setMessage("");
+    try {
+      const reviewed = await reviewWeeklyReport(selectedReport.id);
+      setReports((current) => upsertWeeklyReport(current, reviewed));
+      setMessage("Review generated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to review weekly report.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function exportReport(format: "markdown" | "docx") {
+    if (!selectedReport) return;
+    setBusy(`export-${format}`);
+    setMessage("");
+    try {
+      downloadWeeklyExport(await exportWeeklyReport(selectedReport.id, format));
+      setMessage(`Exported ${format}.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to export weekly report.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function importTemplateFile(file?: File) {
+    if (!file) return;
+    setBusy("template-import");
+    setMessage("");
+    try {
+      const format = inferWeeklyFileFormat(file);
+      const template = await importWeeklyTemplate({
+        source_type: format === "docx" ? "docx" : "markdown",
+        filename: file.name,
+        name: stripFileExtension(file.name),
+        ...(format === "docx" ? { content_base64: await readFileAsBase64(file) } : { content: await file.text() })
+      });
+      setTemplates((current) => [template, ...current.filter((item) => item.id !== template.id)]);
+      setSelectedTemplateId(template.id);
+      setMessage("Template imported.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to import template.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function importReportFile(file?: File) {
+    if (!file) return;
+    setBusy("report-import");
+    setMessage("");
+    try {
+      const format = inferWeeklyFileFormat(file);
+      const report = await importWeeklyReport({
+        format,
+        filename: file.name,
+        weekStart,
+        projects: selectedProjectNames,
+        topics: selectedTopicNames,
+        template_id: selectedTemplateId || undefined,
+        status: "draft",
+        ...(format === "docx" ? { content_base64: await readFileAsBase64(file) } : { content: await file.text() })
+      });
+      setReports((current) => upsertWeeklyReport(current, report));
+      setSelectedReportId(report.id);
+      await onDraft();
+      setMessage("Report imported.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to import report.");
+    } finally {
+      setBusy(undefined);
     }
   }
 
   return (
     <form className="weekly-panel" onSubmit={submit}>
+      <input
+        ref={templateImportRef}
+        hidden
+        type="file"
+        accept=".md,.markdown,.docx"
+        onChange={(event) => {
+          void importTemplateFile(event.currentTarget.files?.[0]);
+          event.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={reportImportRef}
+        hidden
+        type="file"
+        accept=".md,.markdown,.docx"
+        onChange={(event) => {
+          void importReportFile(event.currentTarget.files?.[0]);
+          event.currentTarget.value = "";
+        }}
+      />
+
       <div className="detail-head">
         <div>
           <span className="type-pill type-progress">Weekly</span>
-          <h2>周报初版</h2>
+          <h2>{formatWeekRange(weekStart)}</h2>
         </div>
-        <button className="primary-button" disabled={loading} type="submit">
-          {loading ? <Loader2 size={16} className="spin" /> : <FileText size={16} />}
-          <span>Generate</span>
-        </button>
+        <div className="detail-actions">
+          <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => templateImportRef.current?.click()}>
+            <Upload size={16} />
+            <span>Template</span>
+          </button>
+          <button className="primary-button" disabled={!canGenerate} type="submit">
+            {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
+            <span>Generate</span>
+          </button>
+        </div>
       </div>
 
-      <div className="field-grid">
-        <label>
-          <span>Week start</span>
-          <input type="date" value={weekStart} onChange={(event) => setWeekStart(event.target.value)} />
-        </label>
-        <label>
-          <span>Projects</span>
-          <input
-            value={projectText}
-            onChange={(event) => setProjectText(event.target.value)}
-            placeholder={projects.slice(0, 3).map((project) => project.name).join(", ")}
-          />
-        </label>
-        <label>
-          <span>Topics</span>
-          <input
-            value={topicText}
-            onChange={(event) => setTopicText(event.target.value)}
-            placeholder={topics.slice(0, 3).map((topic) => topic.name).join(", ")}
-          />
-        </label>
+      {message ? <div className="info-banner">{message}</div> : null}
+
+      <section className="weekly-calendar">
+        <div className="calendar-nav-row">
+          <button className="mini-button" type="button" onClick={() => moveWeek(-7)}>
+            Prev
+          </button>
+          <label>
+            <span>Week</span>
+            <input type="date" value={weekStart} onChange={(event) => setWeekFromDate(event.target.value)} />
+          </label>
+          <button className="mini-button" type="button" onClick={() => moveWeek(7)}>
+            Next
+          </button>
+          <button className="mini-button" type="button" onClick={() => setWeekFromDate(currentWeekStart())}>
+            Today
+          </button>
+        </div>
+        <div className="week-day-grid">
+          {weekDays.map((day) => (
+            <button
+              className={knowledgeFrom === day.value && knowledgeTo === day.value ? "week-day active" : "week-day"}
+              key={day.value}
+              type="button"
+              onClick={() => {
+                setKnowledgeFrom(day.value);
+                setKnowledgeTo(day.value);
+              }}
+            >
+              <span>{day.label}</span>
+              <strong>{day.shortDate}</strong>
+            </button>
+          ))}
+          <button
+            className={knowledgeFrom === weekStart && knowledgeTo === addInputDays(weekStart, 6) ? "week-day active" : "week-day"}
+            type="button"
+            onClick={() => {
+              setKnowledgeFrom(weekStart);
+              setKnowledgeTo(addInputDays(weekStart, 6));
+            }}
+          >
+            <span>All</span>
+            <strong>Week</strong>
+          </button>
+        </div>
+      </section>
+
+      <div className="weekly-generate-grid">
+        <section className="weekly-section">
+          <div className="section-head-row">
+            <div>
+              <span className="type-pill type-decision">Projects</span>
+              <h3>{selectedProjectNames.length || "Select"}</h3>
+            </div>
+          </div>
+          <div className="selection-chips">
+            {projects.map((project) => (
+              <button
+                className={selectedProjectNames.includes(project.name) ? "selection-chip active" : "selection-chip"}
+                key={project.id}
+                type="button"
+                onClick={() => toggleProject(project.name)}
+              >
+                {project.name}
+              </button>
+            ))}
+            {projects.length === 0 ? <div className="compact-empty">No projects</div> : null}
+          </div>
+        </section>
+
+        <section className="weekly-section">
+          <div className="section-head-row">
+            <div>
+              <span className="type-pill type-idea">Template</span>
+              <h3>{selectedTemplate?.name ?? "None"}</h3>
+            </div>
+            <button className="mini-button" type="button" onClick={() => templateImportRef.current?.click()}>
+              <FileUp size={15} />
+              <span>Import</span>
+            </button>
+          </div>
+          <div className="field-grid compact-fields">
+            <label>
+              <span>Template</span>
+              <select value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
+                {templates.map((template) => (
+                  <option value={template.id} key={template.id}>
+                    {template.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span>Topics</span>
+              <input
+                value={topicText}
+                onChange={(event) => setTopicText(event.target.value)}
+                placeholder={topics.slice(0, 3).map((topic) => topic.name).join(", ")}
+              />
+            </label>
+            <label>
+              <span>Knowledge from</span>
+              <input type="date" value={knowledgeFrom} onChange={(event) => setKnowledgeFrom(event.target.value)} />
+            </label>
+            <label>
+              <span>Knowledge to</span>
+              <input type="date" value={knowledgeTo} onChange={(event) => setKnowledgeTo(event.target.value)} />
+            </label>
+          </div>
+        </section>
       </div>
 
-      <textarea
-        className="weekly-output"
-        value={draft?.draft_markdown ?? ""}
-        onChange={(event) =>
-          setDraft((current) =>
-            current
-              ? {
-                  ...current,
-                  draft_markdown: event.target.value
-                }
-              : current
-          )
-        }
-        placeholder="Generated weekly draft"
-      />
+      <div className="weekly-workbench">
+        <aside className="weekly-report-list">
+          <div className="section-head-row">
+            <div>
+              <span className="type-pill type-progress">Reports</span>
+              <h3>{reportsLoading ? "Loading" : reports.length}</h3>
+            </div>
+            <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => reportImportRef.current?.click()}>
+              <FileUp size={15} />
+              <span>Import</span>
+            </button>
+          </div>
+
+          <div className="report-list-scroll">
+            {reports.map((report) => (
+              <button
+                className={report.id === selectedReportId ? "report-row active" : "report-row"}
+                key={report.id}
+                type="button"
+                onClick={() => setSelectedReportId(report.id)}
+              >
+                <strong>{report.title}</strong>
+                <span>{report.project_names.join(", ") || "No project"}</span>
+                <span className={`status-dot status-${report.status}`}>{report.status}</span>
+              </button>
+            ))}
+            {!reportsLoading && reports.length === 0 ? <div className="compact-empty">No reports for this week</div> : null}
+          </div>
+        </aside>
+
+        <section className="weekly-editor">
+          {selectedReport ? (
+            <>
+              <div className="weekly-editor-head">
+                <div className="field-grid compact-fields">
+                  <label>
+                    <span>Title</span>
+                    <input value={editor.title} onChange={(event) => setEditor({ ...editor, title: event.target.value })} />
+                  </label>
+                  <label>
+                    <span>Status</span>
+                    <select
+                      value={editor.status}
+                      onChange={(event) => setEditor({ ...editor, status: event.target.value as WeeklyReportStatus })}
+                    >
+                      <option value="draft">draft</option>
+                      <option value="ready">ready</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="detail-actions">
+                  <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void reviewReport()}>
+                    {busy === "review" ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
+                    <span>Review</span>
+                  </button>
+                  <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void exportReport("markdown")}>
+                    <Download size={15} />
+                    <span>MD</span>
+                  </button>
+                  <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void exportReport("docx")}>
+                    <Download size={15} />
+                    <span>DOCX</span>
+                  </button>
+                  <button className="primary-button" disabled={Boolean(busy)} type="button" onClick={() => void saveReport()}>
+                    {busy === "save" ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+                    <span>Save</span>
+                  </button>
+                </div>
+              </div>
+
+              <textarea
+                className="weekly-output"
+                value={editor.content_markdown}
+                onChange={(event) => setEditor({ ...editor, content_markdown: event.target.value })}
+              />
+
+              <div className="weekly-review-grid">
+                <label>
+                  <span>Human notes</span>
+                  <textarea
+                    value={editor.human_notes}
+                    onChange={(event) => setEditor({ ...editor, human_notes: event.target.value })}
+                  />
+                </label>
+                <label>
+                  <span>AI review</span>
+                  <textarea readOnly value={selectedReport.ai_review_markdown} />
+                </label>
+              </div>
+            </>
+          ) : (
+            <div className="empty-detail">
+              <FileText size={28} />
+              <span>Select or generate a report</span>
+            </div>
+          )}
+        </section>
+      </div>
     </form>
   );
 }
@@ -1480,11 +2567,31 @@ function Metric({ label, value }: { label: string; value: number }) {
   );
 }
 
-function listCount(view: ViewKey, projects: number, leads: number, threads: number, entries: number): number {
+function chatModeIcon(mode: ChatMode) {
+  if (mode === "search") return Search;
+  if (mode === "summarize") return FileText;
+  if (mode === "discover") return Sparkles;
+  return MessageSquare;
+}
+
+function sourceKindLabel(source: ChatKnowledgeSource): string {
+  if (source.kind === "weekly_report") return "Weekly";
+  if (source.kind === "memory") return source.type ? typeLabels[source.type as EntryType] ?? "Memory" : "Memory";
+  if (source.kind === "thread") return source.type === "gap" ? "Gap" : "Idea";
+  return "Lead";
+}
+
+function createLocalId(): string {
+  return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+function listCount(view: ViewKey, projects: number, leads: number, threads: number, entries: number, weekSignals: number): number {
   if (view === "projects") return projects;
   if (view === "inbox") return leads;
   if (view === "ideas" || view === "gaps") return threads;
+  if (view === "chat") return 0;
   if (view === "brain") return brainFunctions.length;
+  if (view === "weekly") return weekSignals;
   return entries;
 }
 
@@ -1492,7 +2599,9 @@ function listLabel(view: ViewKey): string {
   if (view === "projects") return "projects";
   if (view === "inbox") return "leads";
   if (view === "ideas" || view === "gaps") return "threads";
+  if (view === "chat") return "messages";
   if (view === "brain") return "functions";
+  if (view === "weekly") return "source signals";
   return "entries";
 }
 
@@ -1531,4 +2640,106 @@ function currentWeekStart(): string {
   const month = String(monday.getMonth() + 1).padStart(2, "0");
   const date = String(monday.getDate()).padStart(2, "0");
   return `${year}-${month}-${date}`;
+}
+
+function startOfWeekInput(value: string): string {
+  const date = parseInputDate(value);
+  if (!date) return currentWeekStart();
+  const day = date.getDay();
+  const mondayOffset = day === 0 ? -6 : 1 - day;
+  date.setDate(date.getDate() + mondayOffset);
+  return toInputDate(date);
+}
+
+function addInputDays(value: string, days: number): string {
+  const date = parseInputDate(value) ?? parseInputDate(currentWeekStart()) ?? new Date();
+  date.setDate(date.getDate() + days);
+  return toInputDate(date);
+}
+
+function buildWeekDays(weekStart: string): Array<{ value: string; label: string; shortDate: string }> {
+  const labels = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  return labels.map((label, index) => {
+    const value = addInputDays(weekStart, index);
+    return {
+      value,
+      label,
+      shortDate: formatInputDateShort(value)
+    };
+  });
+}
+
+function formatWeekRange(weekStart: string): string {
+  return `${weekStart} - ${addInputDays(weekStart, 6)}`;
+}
+
+function formatInputDateShort(value: string): string {
+  const date = parseInputDate(value);
+  if (!date) return value;
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "2-digit",
+    day: "2-digit"
+  }).format(date);
+}
+
+function parseInputDate(value: string): Date | undefined {
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) return undefined;
+  return new Date(year, month - 1, day);
+}
+
+function toInputDate(date: Date): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function upsertWeeklyReport(reports: WeeklyReport[], report: WeeklyReport): WeeklyReport[] {
+  return [report, ...reports.filter((item) => item.id !== report.id)].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+
+function inferWeeklyFileFormat(file: File): "markdown" | "docx" {
+  const name = file.name.toLocaleLowerCase();
+  if (name.endsWith(".docx")) return "docx";
+  if (name.endsWith(".md") || name.endsWith(".markdown") || name.endsWith(".txt")) return "markdown";
+  throw new Error("Only Markdown and DOCX files are supported.");
+}
+
+function stripFileExtension(filename: string): string {
+  return filename.replace(/\.[^.]+$/, "").trim() || "Imported weekly file";
+}
+
+function readFileAsBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Failed to read file."));
+    reader.onload = () => {
+      const result = String(reader.result ?? "");
+      resolve(result.includes(",") ? result.slice(result.indexOf(",") + 1) : result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function downloadWeeklyExport(output: WeeklyReportExport): void {
+  const content = output.encoding === "base64" ? base64ToArrayBuffer(output.content) : output.content;
+  const blob = new Blob([content], { type: output.mime_type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = output.filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function base64ToArrayBuffer(value: string): ArrayBuffer {
+  const binary = atob(value);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes.buffer as ArrayBuffer;
 }

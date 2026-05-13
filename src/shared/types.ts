@@ -55,7 +55,7 @@ export interface CaptureInput {
   content: string;
   source?: string;
   occurred_at?: string;
-  project?: string;
+  project?: string | null;
   topics?: string[];
   type?: EntryType;
   status?: EntryStatus;
@@ -110,7 +110,7 @@ export interface LeadInput {
   status?: LeadStatus;
   knowledge_tags?: string[];
   classification_tags?: string[];
-  project?: string;
+  project?: string | null;
   topics?: string[];
   meta?: Record<string, unknown>;
 }
@@ -175,7 +175,7 @@ export interface ThreadFilters {
 }
 
 export interface EntryFilters {
-  project?: string;
+  project?: string | null;
   topic?: string;
   type?: EntryType;
   status?: EntryStatus;
@@ -305,12 +305,18 @@ export interface WeeklyReportImportInput {
   filename?: string;
   content?: string;
   extracted_text?: string;
+  weekStart?: string;
+  projects?: string[];
+  topics?: string[];
+  template_id?: string;
+  status?: WeeklyReportStatus;
 }
 
 export interface WeeklyReportExport {
   filename: string;
   mime_type: string;
   content: string;
+  encoding?: "utf8" | "base64";
 }
 
 export interface ProjectAccessToken {
@@ -347,6 +353,7 @@ export interface ProjectAccessGrant {
 export const brainProviderTypes = ["openai", "deepseek", "glm", "custom"] as const;
 
 export const brainPromptKeys = [
+  "chat_assistant",
   "lead_triage",
   "thread_proposal",
   "gap_question",
@@ -410,4 +417,47 @@ export interface BrainTestResult {
   reason?: string;
   response_text?: string;
   error?: string;
+}
+
+export const chatModes = ["ask", "search", "summarize", "discover"] as const;
+
+export type ChatMode = (typeof chatModes)[number];
+export type ChatMessageRole = "user" | "assistant";
+
+export interface ChatMessageInput {
+  role: ChatMessageRole;
+  content: string;
+}
+
+export interface ChatRequest {
+  message: string;
+  mode?: ChatMode;
+  messages?: ChatMessageInput[];
+}
+
+export interface ChatKnowledgeSource {
+  id: string;
+  kind: "lead" | "thread" | "memory" | "weekly_report";
+  title: string;
+  excerpt: string;
+  created_at: string;
+  updated_at: string;
+  type?: string;
+  status?: string;
+  project?: string;
+  source?: string;
+  tags: string[];
+}
+
+export interface ChatResponse {
+  reply: string;
+  provider: BrainProvider;
+  model: string;
+  mode: ChatMode;
+  context: {
+    from: string;
+    to: string;
+    source_count: number;
+    sources: ChatKnowledgeSource[];
+  };
 }

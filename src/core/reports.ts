@@ -126,7 +126,7 @@ function buildTemplatedWeeklyDraft(
 function groupByProject(entries: MemoryEntry[]): Map<string, MemoryEntry[]> {
   const groups = new Map<string, MemoryEntry[]>();
   for (const entry of entries) {
-    const project = entry.project || "Inbox";
+    const project = formatEntryProject(entry);
     groups.set(project, [...(groups.get(project) ?? []), entry]);
   }
   return groups;
@@ -137,7 +137,7 @@ function buildHighlights(entries: MemoryEntry[]): string[] {
   const highlights = entries
     .filter((entry) => importantTypes.has(entry.type))
     .slice(0, 6)
-    .map((entry) => `- [${entry.project}] ${entry.summary}`);
+    .map((entry) => `- [${formatEntryProject(entry)}] ${entry.summary}`);
 
   return highlights.length > 0 ? highlights : ["- 本周素材不足，建议补充关键进展、结果和下周计划。"];
 }
@@ -166,5 +166,9 @@ function buildDecisionNeeds(entries: MemoryEntry[]): string[] {
   if (needs.length === 0) {
     return ["- 暂无明确需要协同或决策的事项。"];
   }
-  return needs.slice(0, 8).map((entry) => `- [${entry.project}] ${entry.summary}`);
+  return needs.slice(0, 8).map((entry) => `- [${formatEntryProject(entry)}] ${entry.summary}`);
+}
+
+function formatEntryProject(entry: MemoryEntry): string {
+  return entry.project || "Unassigned";
 }

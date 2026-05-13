@@ -1,18 +1,35 @@
 import cors from "cors";
 import express from "express";
+import mammoth from "mammoth";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import type { BrainLlmProviderPatch, BrainPromptKey, BrainPromptPatch, BrainProvider } from "../shared/types";
+import type {
+  BrainLlmProviderPatch,
+  BrainPromptKey,
+  BrainPromptPatch,
+  BrainProvider,
+  ChatKnowledgeSource,
+  ChatMessageInput,
+  ChatMode,
+  WeeklyTemplateSpaFormat
+} from "../shared/types";
 import { runOpenAICompatibleChatCompletion } from "./brain";
 import { MemoryStore, resolveDbPath } from "./db";
 import {
   brainPromptKeys,
   brainProviderTypes,
+  chatModes,
   entryStatuses,
   entryTypes,
   leadStatuses,
+  projectAccessTokenScopes,
   projectKinds,
+  weeklyImportFormats,
+  weeklyReportStatuses,
+  weeklyTemplateParseStatuses,
+  weeklyTemplateSourceTypes,
+  weeklyTemplateStatuses,
   threadStatuses,
   threadTypes
 } from "../shared/types";
@@ -21,7 +38,7 @@ const captureSchema = z.object({
   content: z.string().min(1),
   source: z.string().optional(),
   occurred_at: z.string().optional(),
-  project: z.string().optional(),
+  project: z.string().nullable().optional(),
   topics: z.array(z.string()).optional(),
   type: z.enum(entryTypes).optional(),
   status: z.enum(entryStatuses).optional()
@@ -35,6 +52,8 @@ const listEntriesSchema = z.object({
   q: z.string().optional(),
   from: z.string().optional(),
   to: z.string().optional(),
+  occurred_from: z.string().optional(),
+  occurred_to: z.string().optional(),
   limit: z.coerce.number().int().positive().max(500).optional()
 });
 
@@ -42,7 +61,7 @@ const updateEntrySchema = z.object({
   raw_content: z.string().optional(),
   summary: z.string().optional(),
   source: z.string().optional(),
-  project: z.string().optional(),
+  project: z.string().nullable().optional(),
   topics: z.array(z.string()).optional(),
   type: z.enum(entryTypes).optional(),
   status: z.enum(entryStatuses).optional()
@@ -50,8 +69,86 @@ const updateEntrySchema = z.object({
 
 const weeklyDraftSchema = z.object({
   weekStart: z.string().optional(),
+  knowledgeFrom: z.string().optional(),
+  knowledgeTo: z.string().optional(),
   projects: z.array(z.string()).optional(),
-  topics: z.array(z.string()).optional()
+  topics: z.array(z.string()).optional(),
+  template_id: z.string().optional()
+});
+
+const weeklyTemplateFormatSchema = z.custom<WeeklyTemplateSpaFormat>(
+  (value) => Boolean(value && typeof value === "object" && !Array.isArray(value)),
+  "Expected SPA weekly template format object"
+);
+
+const weeklyTemplateSchema = z.object({
+  name: z.string().min(1),
+  description: z.string().optional(),
+  source_type: z.enum(weeklyTemplateSourceTypes).optional(),
+  source_filename: z.string().optional(),
+  raw_content: z.string().optional(),
+  spa_format: weeklyTemplateFormatSchema.optional(),
+  parse_status: z.enum(weeklyTemplateParseStatuses).optional(),
+  parse_notes: z.string().optional(),
+  status: z.enum(weeklyTemplateStatuses).optional()
+});
+
+const weeklyTemplateImportSchema = z.object({
+  name: z.string().optional(),
+  description: z.string().optional(),
+  source_type: z.enum(weeklyTemplateSourceTypes).refine((value) => value !== "manual", "Template import must be markdown or docx"),
+  filename: z.string().optional(),
+  content: z.string().optional(),
+  content_base64: z.string().optional(),
+  extracted_text: z.string().optional(),
+  ai_parsed_format: weeklyTemplateFormatSchema.optional()
+});
+
+const weeklyTemplatePatchSchema = weeklyTemplateSchema.partial();
+
+const weeklyReportFiltersSchema = z.object({
+  weekStart: z.string().optional(),
+  status: z.enum(weeklyReportStatuses).optional(),
+  project: z.string().optional(),
+  template_id: z.string().optional(),
+  knowledgeFrom: z.string().optional(),
+  knowledgeTo: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(500).optional()
+});
+
+const weeklyReportPatchSchema = z.object({
+  title: z.string().optional(),
+  status: z.enum(weeklyReportStatuses).optional(),
+  draft_markdown: z.string().optional(),
+  content_markdown: z.string().optional(),
+  ai_review_markdown: z.string().optional(),
+  human_notes: z.string().optional()
+});
+
+const weeklyReportImportSchema = z.object({
+  format: z.enum(weeklyImportFormats),
+  filename: z.string().optional(),
+  content: z.string().optional(),
+  content_base64: z.string().optional(),
+  extracted_text: z.string().optional(),
+  weekStart: z.string().optional(),
+  projects: z.array(z.string()).optional(),
+  topics: z.array(z.string()).optional(),
+  template_id: z.string().optional(),
+  status: z.enum(weeklyReportStatuses).optional()
+});
+
+const weeklyReportExportQuerySchema = z.object({
+  format: z
+    .preprocess((value) => (value === "md" ? "markdown" : value), z.enum(weeklyImportFormats))
+    .optional()
+    .default("markdown")
+});
+
+const projectAccessTokenSchema = z.object({
+  name: z.string().optional(),
+  scopes: z.array(z.enum(projectAccessTokenScopes)).optional(),
+  expires_at: z.string().optional()
 });
 
 const projectStatusSchema = z.enum(["active", "paused", "archived"]);
@@ -77,7 +174,7 @@ const createLeadSchema = z.object({
   status: z.enum(leadStatuses).optional(),
   knowledge_tags: z.array(z.string()).optional(),
   classification_tags: z.array(z.string()).optional(),
-  project: z.string().optional(),
+  project: z.string().nullable().optional(),
   topics: z.array(z.string()).optional(),
   meta: z.record(z.string(), z.unknown()).optional()
 });
@@ -163,6 +260,7 @@ const brainPromptPatchValueSchema = z.union([
 
 const brainPromptMapPatchSchema = z
   .object({
+    chat_assistant: brainPromptPatchValueSchema.optional(),
     lead_triage: brainPromptPatchValueSchema.optional(),
     thread_proposal: brainPromptPatchValueSchema.optional(),
     gap_question: brainPromptPatchValueSchema.optional(),
@@ -190,11 +288,26 @@ const brainTestSchema = z
   .strict()
   .optional();
 
+const chatMessageSchema = z
+  .object({
+    role: z.enum(["user", "assistant"]),
+    content: z.string().min(1).max(12_000)
+  })
+  .strict();
+
+const chatRequestSchema = z
+  .object({
+    message: z.string().min(1).max(12_000),
+    mode: z.enum(chatModes).optional().default("ask"),
+    messages: z.array(chatMessageSchema).max(20).optional()
+  })
+  .strict();
+
 export function createServer(store = new MemoryStore()) {
   const app = express();
 
   app.use(cors({ origin: true }));
-  app.use(express.json({ limit: "3mb" }));
+  app.use(express.json({ limit: "15mb" }));
 
   app.get("/health", (_request, response) => {
     response.json({
@@ -281,12 +394,73 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.post("/chat", async (request, response, next) => {
+    try {
+      const input = chatRequestSchema.parse(request.body);
+      const selected = selectChatProvider(store);
+
+      if (!selected.configured) {
+        response.status(409).json({
+          error: "Brain provider is not configured for chat.",
+          reason: selected.reason,
+          provider: selected.provider
+        });
+        return;
+      }
+
+      const config = store.getBrainProviderConfig(selected.provider);
+      const now = new Date();
+      const from = new Date(now);
+      from.setDate(from.getDate() - 30);
+
+      const sources = collectChatSources(store, from, now, input.message);
+      const prompts = store.getBrainPrompts();
+      const result = await runOpenAICompatibleChatCompletion(
+        config,
+        [
+          { role: "system", content: prompts.prompts.chat_assistant.prompt },
+          { role: "system", content: formatChatKnowledgeContext(sources, from, now) },
+          ...normalizeChatMessages(input.messages ?? []),
+          { role: "user", content: formatChatUserMessage(input.message, input.mode) }
+        ],
+        { timeoutMs: 35_000 }
+      );
+
+      response.json({
+        reply: result.content,
+        provider: config.provider,
+        model: result.model,
+        mode: input.mode,
+        context: {
+          from: from.toISOString(),
+          to: now.toISOString(),
+          source_count: sources.length,
+          sources: sources.slice(0, 20).map((source) => ({
+            ...source,
+            excerpt: truncateForPrompt(source.excerpt, 360)
+          }))
+        }
+      });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/dashboard", (_request, response) => {
     response.json(store.getDashboard());
   });
 
   app.get("/projects", (_request, response) => {
     response.json(store.listProjects());
+  });
+
+  app.post("/capture", (request, response, next) => {
+    try {
+      const input = captureSchema.parse(request.body);
+      response.status(201).json(store.capture(input));
+    } catch (error) {
+      next(error);
+    }
   });
 
   app.get("/leads", (request, response, next) => {
@@ -378,6 +552,31 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.get("/projects/:id/access-tokens", (request, response, next) => {
+    try {
+      response.json(store.listProjectAccessTokens(request.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/projects/:id/access-tokens", (request, response, next) => {
+    try {
+      const input = projectAccessTokenSchema.parse(request.body);
+      response.status(201).json(store.createProjectAccessToken(request.params.id, input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/projects/:id/access-tokens/:tokenId/revoke", (request, response, next) => {
+    try {
+      response.json(store.revokeProjectAccessToken(request.params.id, request.params.tokenId));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/topics", (_request, response) => {
     response.json(store.listTopics());
   });
@@ -394,7 +593,7 @@ export function createServer(store = new MemoryStore()) {
   app.post("/entries", (request, response, next) => {
     try {
       const input = captureSchema.parse(request.body);
-      response.status(201).json(store.capture(input));
+      response.status(201).json(store.createEntry(input));
     } catch (error) {
       next(error);
     }
@@ -413,6 +612,99 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = weeklyDraftSchema.parse(request.body);
       response.status(201).json(store.createWeeklyDraft(input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/weekly/templates", (request, response, next) => {
+    try {
+      const query = z.object({ status: z.enum(weeklyTemplateStatuses).optional() }).parse(request.query);
+      response.json(store.listWeeklyTemplates(query.status));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/weekly/templates", (request, response, next) => {
+    try {
+      const input = weeklyTemplateSchema.parse(request.body);
+      response.status(201).json(store.createWeeklyTemplate(input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/weekly/templates/import", async (request, response, next) => {
+    try {
+      const input = weeklyTemplateImportSchema.parse(request.body);
+      response.status(201).json(store.importWeeklyTemplate(await normalizeTemplateImport(input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/weekly/templates/:id", (request, response, next) => {
+    try {
+      const patch = weeklyTemplatePatchSchema.parse(request.body);
+      response.json(store.updateWeeklyTemplate(request.params.id, patch));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/weekly/reports", (request, response, next) => {
+    try {
+      const filters = weeklyReportFiltersSchema.parse(request.query);
+      response.json(store.listWeeklyReports(filters));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/weekly/reports/import", async (request, response, next) => {
+    try {
+      const input = weeklyReportImportSchema.parse(request.body);
+      response.status(201).json(store.importWeeklyReport(await normalizeReportImport(input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/weekly/reports/:id", (request, response, next) => {
+    try {
+      const report = store.getWeeklyReport(request.params.id);
+      if (!report) {
+        response.status(404).json({ error: `weekly report not found: ${request.params.id}` });
+        return;
+      }
+      response.json(report);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/weekly/reports/:id", (request, response, next) => {
+    try {
+      const patch = weeklyReportPatchSchema.parse(request.body);
+      response.json(store.updateWeeklyReport(request.params.id, patch));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/weekly/reports/:id/review", (request, response, next) => {
+    try {
+      response.json(store.reviewWeeklyReport(request.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/weekly/reports/:id/export", async (request, response, next) => {
+    try {
+      const query = weeklyReportExportQuerySchema.parse(request.query);
+      response.json(await store.exportWeeklyReport(request.params.id, query.format));
     } catch (error) {
       next(error);
     }
@@ -455,6 +747,212 @@ function normalizeBrainPromptsPatch(input: z.infer<typeof brainPromptsPatchSchem
   }
 
   return patches;
+}
+
+function selectChatProvider(store: MemoryStore): { provider: BrainProvider; configured: boolean; reason?: string } {
+  const publicConfig = store.getBrainConfig();
+  const provider =
+    brainProviderTypes.find((item) => publicConfig.providers[item].enabled) ??
+    brainProviderTypes.find((item) => publicConfig.providers[item].configured) ??
+    "openai";
+  const config = store.getBrainProviderConfig(provider);
+
+  if (!config.api_key.trim()) return { provider, configured: false, reason: "missing_api_key" };
+  if (!config.base_url.trim()) return { provider, configured: false, reason: "missing_base_url" };
+  if (!config.model.trim()) return { provider, configured: false, reason: "missing_model" };
+  return { provider, configured: true };
+}
+
+function collectChatSources(store: MemoryStore, from: Date, to: Date, query: string): ChatKnowledgeSource[] {
+  const fromIso = from.toISOString();
+  const toIso = to.toISOString();
+  const fromTime = from.getTime();
+  const toTime = to.getTime();
+  const sources: ChatKnowledgeSource[] = [
+    ...store.listEntries({ occurred_from: fromIso, occurred_to: toIso, limit: 500 }).map((entry) => ({
+      id: entry.id,
+      kind: "memory" as const,
+      title: entry.summary || summarizeForTitle(entry.raw_content),
+      excerpt: entry.raw_content,
+      created_at: entry.created_at,
+      updated_at: entry.updated_at,
+      type: entry.type,
+      status: entry.status,
+      project: entry.project || undefined,
+      source: entry.source,
+      tags: entry.topics
+    })),
+    ...store
+      .listLeads({ limit: 500 })
+      .filter((lead) => isDateInRange(lead.created_at, fromTime, toTime) || isDateInRange(lead.updated_at, fromTime, toTime))
+      .map((lead) => ({
+        id: lead.id,
+        kind: "lead" as const,
+        title: lead.summary || summarizeForTitle(lead.raw_content),
+        excerpt: lead.raw_content,
+        created_at: lead.created_at,
+        updated_at: lead.updated_at,
+        status: lead.status,
+        source: lead.source,
+        tags: [...lead.knowledge_tags, ...lead.classification_tags]
+      })),
+    ...store
+      .listThreads({ limit: 500 })
+      .filter((thread) => isDateInRange(thread.created_at, fromTime, toTime) || isDateInRange(thread.updated_at, fromTime, toTime))
+      .map((thread) => ({
+        id: thread.id,
+        kind: "thread" as const,
+        title: thread.title,
+        excerpt: [thread.description, thread.problem, thread.question, thread.answer].filter(Boolean).join("\n"),
+        created_at: thread.created_at,
+        updated_at: thread.updated_at,
+        type: thread.type,
+        status: thread.status,
+        tags: [...thread.knowledge_tags, ...thread.classification_tags]
+      })),
+    ...store
+      .listWeeklyReports({ limit: 100 })
+      .filter((report) => isDateInRange(report.updated_at, fromTime, toTime) || isDateRangeOverlapping(report.knowledge_from, report.knowledge_to, from, to))
+      .map((report) => ({
+        id: report.id,
+        kind: "weekly_report" as const,
+        title: report.title,
+        excerpt: report.content_markdown || report.draft_markdown,
+        created_at: report.created_at,
+        updated_at: report.updated_at,
+        type: "weekly",
+        status: report.status,
+        tags: [...report.project_names, ...report.topic_names]
+      }))
+  ];
+
+  return sources
+    .sort((left, right) => {
+      const scoreDelta = scoreSource(right, query) - scoreSource(left, query);
+      if (scoreDelta !== 0) return scoreDelta;
+      return new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime();
+    })
+    .slice(0, 160);
+}
+
+function formatChatKnowledgeContext(sources: ChatKnowledgeSource[], from: Date, to: Date): string {
+  const lines = [
+    "本地知识上下文：最近 30 天 SPA 记录。",
+    `时间窗口：${from.toISOString()} 到 ${to.toISOString()}。`,
+    `可用知识条数：${sources.length}。`,
+    "使用规则：优先基于这些本地知识回答；需要推断时标注为推断；缺少证据时说明需要补充。",
+    "",
+    ...sources.map((source, index) =>
+      [
+        `[${index + 1}] ${chatSourceKindLabel(source.kind)} | ${source.title}`,
+        `id: ${source.id}`,
+        `time: ${source.created_at}${source.updated_at !== source.created_at ? ` / updated ${source.updated_at}` : ""}`,
+        `meta: ${[source.type, source.status, source.project, source.source].filter(Boolean).join(" · ") || "none"}`,
+        `tags: ${source.tags.slice(0, 12).join(", ") || "none"}`,
+        `content: ${truncateForPrompt(source.excerpt, 780)}`
+      ].join("\n")
+    )
+  ];
+  return truncateForPrompt(lines.join("\n\n"), 32_000);
+}
+
+function normalizeChatMessages(messages: ChatMessageInput[]): ChatMessageInput[] {
+  return messages
+    .slice(-8)
+    .map((message) => ({
+      role: message.role,
+      content: truncateForPrompt(message.content.trim(), 1_600)
+    }))
+    .filter((message) => message.content.length > 0);
+}
+
+function formatChatUserMessage(message: string, mode: ChatMode): string {
+  const modeInstructions: Record<ChatMode, string> = {
+    ask: "普通问答：结合本地知识直接回答，并在有用时提出下一步。",
+    search: "知识搜索：优先找出相关记录、线索、主题和可能的来源。",
+    summarize: "知识总结：把相关信息按主题、项目、时间和结论归纳。",
+    discover: "知识发现：基于已知事实发现关联、机会、风险和需要追问的问题。"
+  };
+  return [`当前 chat 能力模式：${modeInstructions[mode]}`, "", "用户消息：", message.trim()].join("\n");
+}
+
+function scoreSource(source: ChatKnowledgeSource, query: string): number {
+  const haystack = [source.title, source.excerpt, source.type, source.status, source.project, source.source, ...source.tags].join(" ").toLocaleLowerCase();
+  return normalizeSearchTerms(query).reduce((score, term) => score + (haystack.includes(term) ? Math.min(term.length, 10) : 0), 0);
+}
+
+function normalizeSearchTerms(query: string): string[] {
+  const normalized = query
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}\s]+/gu, " ")
+    .split(/\s+/)
+    .map((term) => term.trim())
+    .filter((term) => term.length > 1);
+  const fullQuery = query.trim().toLocaleLowerCase();
+  return [...new Set([...normalized, ...(fullQuery.length > 1 ? [fullQuery.slice(0, 48)] : [])])].slice(0, 24);
+}
+
+function isDateInRange(value: string, fromTime: number, toTime: number): boolean {
+  const time = new Date(value).getTime();
+  return Number.isFinite(time) && time >= fromTime && time <= toTime;
+}
+
+function isDateRangeOverlapping(fromValue: string, toValue: string, from: Date, to: Date): boolean {
+  const start = new Date(fromValue || from).getTime();
+  const end = new Date(toValue || to).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
+  return start <= to.getTime() && end >= from.getTime();
+}
+
+function chatSourceKindLabel(kind: ChatKnowledgeSource["kind"]): string {
+  if (kind === "weekly_report") return "weekly report";
+  if (kind === "memory") return "memory";
+  return kind;
+}
+
+function summarizeForTitle(value: string): string {
+  const firstLine = value.split(/\r?\n/).find((line) => line.trim())?.trim() ?? "Untitled";
+  return firstLine.length <= 96 ? firstLine : `${firstLine.slice(0, 93)}...`;
+}
+
+function truncateForPrompt(value: string, maxLength: number): string {
+  const normalized = value.replace(/\s+/g, " ").trim();
+  return normalized.length <= maxLength ? normalized : `${normalized.slice(0, maxLength - 3)}...`;
+}
+
+async function normalizeTemplateImport(input: z.infer<typeof weeklyTemplateImportSchema>) {
+  const extracted = await extractUploadText(input.source_type, input.content_base64);
+  const { content_base64: _contentBase64, ...rest } = input;
+  return {
+    ...rest,
+    source_type: input.source_type as "markdown" | "docx",
+    content: input.content ?? (input.source_type === "markdown" ? extracted : undefined),
+    extracted_text: input.extracted_text ?? (input.source_type === "docx" ? extracted : undefined)
+  };
+}
+
+async function normalizeReportImport(input: z.infer<typeof weeklyReportImportSchema>) {
+  const extracted = await extractUploadText(input.format, input.content_base64);
+  const { content_base64: _contentBase64, ...rest } = input;
+  return {
+    ...rest,
+    content: input.content ?? (input.format === "markdown" ? extracted : undefined),
+    extracted_text: input.extracted_text ?? (input.format === "docx" ? extracted : undefined)
+  };
+}
+
+async function extractUploadText(format: string, contentBase64?: string): Promise<string | undefined> {
+  if (!contentBase64) return undefined;
+  const buffer = Buffer.from(stripBase64Prefix(contentBase64), "base64");
+  if (format === "docx") {
+    const result = await mammoth.extractRawText({ buffer });
+    return result.value.trim();
+  }
+  return buffer.toString("utf8").trim();
+}
+
+function stripBase64Prefix(value: string): string {
+  return value.includes(",") ? value.slice(value.indexOf(",") + 1) : value;
 }
 
 function readArg(name: string): string | undefined {

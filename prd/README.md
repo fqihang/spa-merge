@@ -1,0 +1,21 @@
+# SPA PRD Directory
+
+This directory is the product requirements home for SPA.
+
+## Files
+
+- `requirements.md`: consolidated product requirements, workflows, user stories, and acceptance criteria.
+- `brain-prompts.md`: requirements derived from Brain prompts and prompt behavior.
+- `inbox.md`: raw incoming requirements or ambiguous notes waiting for consolidation.
+- `change-log.md`: dated requirement changes and product decisions.
+
+## Maintenance Rule
+
+When new requirements, prompt edits, workflow decisions, or acceptance criteria appear in future work, update these PRD files as part of the same change. Prefer consolidated, stable requirements over dumping raw chat text. Keep raw notes in `inbox.md` only when the intent is unclear.
+
+## Consolidation Flow
+
+1. Identify whether the new input is a product requirement, prompt requirement, workflow decision, data model change, or open question.
+2. Update the canonical section in `requirements.md` or `brain-prompts.md`.
+3. Add a short dated entry in `change-log.md`.
+4. Leave unresolved questions in `inbox.md` with an owner and next action.

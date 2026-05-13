@@ -9,13 +9,29 @@ import type {
   ProjectInput,
   Thread,
   ThreadInput,
+  ProjectAccessToken,
+  ProjectAccessTokenCreated,
+  ProjectAccessTokenInput,
   WeeklyDraft,
+  WeeklyReport,
+  WeeklyReportExport,
+  WeeklyReportFilters,
+  WeeklyReportPatch,
+  WeeklyReportStatus,
+  WeeklyTemplate,
+  WeeklyTemplateImportInput,
+  WeeklyTemplateInput,
   BrainConfigResponse,
   BrainLlmProviderPublicConfig,
   BrainPromptConfig,
   BrainPromptKey,
   BrainProvider,
-  BrainTestResult
+  BrainTestResult,
+  ChatKnowledgeSource,
+  ChatMessageInput,
+  ChatMode,
+  ChatRequest,
+  ChatResponse
 } from "../shared/types";
 
 export type {
@@ -29,13 +45,29 @@ export type {
   ProjectInput,
   Thread,
   ThreadInput,
+  ProjectAccessToken,
+  ProjectAccessTokenCreated,
+  ProjectAccessTokenInput,
   WeeklyDraft,
+  WeeklyReport,
+  WeeklyReportExport,
+  WeeklyReportFilters,
+  WeeklyReportPatch,
+  WeeklyReportStatus,
+  WeeklyTemplate,
+  WeeklyTemplateImportInput,
+  WeeklyTemplateInput,
   BrainConfigResponse,
   BrainLlmProviderPublicConfig,
   BrainPromptConfig,
   BrainPromptKey,
   BrainProvider,
-  BrainTestResult
+  BrainTestResult,
+  ChatKnowledgeSource,
+  ChatMessageInput,
+  ChatMode,
+  ChatRequest,
+  ChatResponse
 };
 
 export interface TopicSummary {

@@ -44,6 +44,16 @@ export const defaultBrainProviderConfigs: Record<BrainProvider, BrainLlmProvider
 };
 
 export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt: string }> = {
+  chat_assistant: {
+    label: "Chat assistant",
+    prompt: [
+      "你是 SPA 的本地知识聊天助手。",
+      "你会基于最近 30 天的本地知识上下文回答用户，包括 leads、threads、confirmed memory 和 weekly reports；可以帮用户搜索知识、总结知识、提示下一步需要补充的知识、发现潜在关联并引申更多思考。",
+      "回答时优先使用给定本地知识；如果上下文没有证据，要明确说明不知道或需要补充，不要编造事实。",
+      "当用户要找知识时，先给出最相关的结论和来源线索；当用户要总结时，按项目/主题/时间归纳；当用户要发现机会时，把已知事实、推断和建议分开表达。",
+      "语气像一个可靠的个人助手：简洁、具体、能推动下一步。"
+    ].join("\n")
+  },
   lead_triage: {
     label: "Lead triage",
     prompt: [

@@ -1,0 +1,21 @@
+# PRD Change Log
+
+## 2026-05-13
+
+- Created `prd/` as the canonical product requirements directory.
+- Consolidated existing SPA goals, workflows, API/MCP/CLI scope, Brain prompts, and data model into `prd/requirements.md`.
+- Split Brain prompt behavior into `prd/brain-prompts.md`.
+- Added `prd/inbox.md` for raw or ambiguous incoming requirements.
+- Added root `AGENTS.md` so future coding-agent sessions keep PRD files updated when requirements, prompts, or workflow decisions change.
+- Clarified that Inbox is a user-facing feature, not a project or data ownership value.
+- Reframed SPA from a generic local memory manager toward a lead-initiated, pipeline/agent-processed product that materializes reviewed artifacts.
+- Added page-level design requirements so capture and search controls appear only where they match the page scenario, not as a universal CRUD shell.
+- Clarified that triage/pipeline must produce eligible thread proposals; `triaged` cannot be only a cosmetic status when the lead contains an idea or gap signal.
+- Implemented the first SPA renderer IA pass: Today is a cockpit, Inbox owns New Lead capture and lead processing actions, Projects hides legacy Inbox project rows, and capture/search controls are page-scoped.
+- Updated core/API data-model requirements so default capture creates a Lead, confirmed memories remain explicit MemoryEntry writes, and legacy `Inbox` project assignments are normalized to an unassigned project value.
+- Fixed Brain provider config save semantics: saving an enabled provider from the UI now makes it the active provider, preserves existing API keys on blank or masked-key saves, and surfaces the saved/active state in the UI.
+- Updated Brain page layout: model/provider settings are now a standalone section, and prompt scenarios are displayed as skill-like rows with function descriptions beside editable prompt text.
+- Simplified Brain provider configuration to a single active config: the provider selection now activates on save, the enabled toggle is removed, and reopening Brain defaults to the saved or configured provider.
+- Added first-class Chat requirements and implementation: navigation now includes Chat, Brain has a Chat Assistant prompt, `/chat` packages recent local knowledge for the active model, and the UI supports ask/search/summarize/discover modes with local source context.
+- Changed Brain API key display so saved keys appear as masked field values instead of placeholder text, while replacement keys are only saved after the user edits the field.
+- Added Weekly workspace requirements: calendar/week selection, occurrence-time knowledge window, project-first generation, template import/management, persisted report states, human editing, Markdown/DOCX import/export, AI review suggestions, and Project access tokens for future external reads.

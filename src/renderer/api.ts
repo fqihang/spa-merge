@@ -4,17 +4,37 @@ import type {
   BrainPromptKey,
   BrainProvider,
   BrainTestResult,
+  ChatRequest,
+  ChatResponse,
   Dashboard,
   Lead,
   LeadInput,
   MemoryEntry,
   Project,
+  ProjectAccessToken,
+  ProjectAccessTokenCreated,
+  ProjectAccessTokenInput,
   ProjectInput,
   Thread,
   ThreadInput,
   TopicSummary,
-  WeeklyDraft
+  WeeklyReport,
+  WeeklyReportExport,
+  WeeklyReportFilters,
+  WeeklyReportPatch,
+  WeeklyTemplate,
+  WeeklyTemplateImportInput,
+  WeeklyTemplateInput
 } from "./types";
+
+type BrainProviderConfigPatchInput = {
+  base_url?: string;
+  api_key?: string;
+  model?: string;
+  temperature?: number;
+  max_tokens?: number;
+  enabled?: boolean;
+};
 
 let apiBasePromise: Promise<string> | undefined;
 
@@ -56,16 +76,15 @@ export async function loadBrainConfig(): Promise<BrainConfigResponse> {
 
 export async function updateBrainConfig(
   provider: BrainProvider,
-  input: {
-    base_url?: string;
-    api_key?: string;
-    model?: string;
-    temperature?: number;
-    max_tokens?: number;
-    enabled?: boolean;
-  }
+  input: BrainProviderConfigPatchInput
 ): Promise<BrainConfigResponse> {
   return apiSend("/brain/config", "PATCH", { provider, ...input });
+}
+
+export async function updateBrainConfigs(
+  providers: Partial<Record<BrainProvider, BrainProviderConfigPatchInput>>
+): Promise<BrainConfigResponse> {
+  return apiSend("/brain/config", "PATCH", { providers });
 }
 
 export async function loadBrainPrompts(): Promise<Record<BrainPromptKey, BrainPromptConfig>> {
@@ -82,15 +101,31 @@ export async function testBrain(provider: BrainProvider): Promise<BrainTestResul
   return apiSend("/brain/test", "POST", { provider, dry_run: true });
 }
 
+export async function sendChatMessage(input: ChatRequest): Promise<ChatResponse> {
+  return apiSend("/chat", "POST", input);
+}
+
 export async function captureEntry(input: {
   content: string;
   source?: string;
-  project?: string;
+  project?: string | null;
   topics?: string[];
   type?: string;
   status?: string;
 }): Promise<MemoryEntry> {
   return apiSend("/entries", "POST", input);
+}
+
+export async function captureLead(input: {
+  content: string;
+  source?: string;
+  occurred_at?: string;
+  project?: string | null;
+  topics?: string[];
+  type?: string;
+  status?: string;
+}): Promise<Lead> {
+  return apiSend("/capture", "POST", input);
 }
 
 export async function updateEntry(id: string, patch: Partial<MemoryEntry>): Promise<MemoryEntry> {
@@ -136,10 +171,87 @@ export async function deleteProject(id: string): Promise<void> {
 
 export async function createWeeklyDraft(input: {
   weekStart?: string;
+  knowledgeFrom?: string;
+  knowledgeTo?: string;
   projects?: string[];
   topics?: string[];
-}): Promise<WeeklyDraft> {
+  template_id?: string;
+}): Promise<WeeklyReport> {
   return apiSend("/reports/weekly", "POST", input);
+}
+
+export async function loadWeeklyTemplates(status = "active"): Promise<WeeklyTemplate[]> {
+  const query = status ? `?status=${encodeURIComponent(status)}` : "";
+  return apiGet(`/weekly/templates${query}`);
+}
+
+export async function createWeeklyTemplate(input: WeeklyTemplateInput): Promise<WeeklyTemplate> {
+  return apiSend("/weekly/templates", "POST", input);
+}
+
+export async function importWeeklyTemplate(
+  input: WeeklyTemplateImportInput & { content_base64?: string }
+): Promise<WeeklyTemplate> {
+  return apiSend("/weekly/templates/import", "POST", input);
+}
+
+export async function updateWeeklyTemplate(id: string, patch: Partial<WeeklyTemplateInput>): Promise<WeeklyTemplate> {
+  return apiSend(`/weekly/templates/${id}`, "PATCH", patch);
+}
+
+export async function loadWeeklyReports(filters: WeeklyReportFilters = {}): Promise<WeeklyReport[]> {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(filters)) {
+    if (value !== undefined && value !== "") query.set(key, String(value));
+  }
+  const suffix = query.toString() ? `?${query.toString()}` : "";
+  return apiGet(`/weekly/reports${suffix}`);
+}
+
+export async function loadWeeklyReport(id: string): Promise<WeeklyReport> {
+  return apiGet(`/weekly/reports/${id}`);
+}
+
+export async function updateWeeklyReport(id: string, patch: WeeklyReportPatch): Promise<WeeklyReport> {
+  return apiSend(`/weekly/reports/${id}`, "PATCH", patch);
+}
+
+export async function importWeeklyReport(input: {
+  format: "markdown" | "docx";
+  filename?: string;
+  content?: string;
+  content_base64?: string;
+  extracted_text?: string;
+  weekStart?: string;
+  projects?: string[];
+  topics?: string[];
+  template_id?: string;
+  status?: "draft" | "ready";
+}): Promise<WeeklyReport> {
+  return apiSend("/weekly/reports/import", "POST", input);
+}
+
+export async function reviewWeeklyReport(id: string): Promise<WeeklyReport> {
+  return apiSend(`/weekly/reports/${id}/review`, "POST", {});
+}
+
+export async function exportWeeklyReport(id: string, format: "markdown" | "docx"): Promise<WeeklyReportExport> {
+  return apiGet(`/weekly/reports/${id}/export?format=${encodeURIComponent(format)}`);
+}
+
+export async function loadProjectAccessTokens(projectId: string): Promise<ProjectAccessToken[]> {
+  return apiGet(`/projects/${projectId}/access-tokens`);
+}
+
+export async function createProjectAccessToken(
+  projectId: string,
+  input: ProjectAccessTokenInput
+): Promise<ProjectAccessTokenCreated> {
+  return apiSend(`/projects/${projectId}/access-tokens`, "POST", input);
+}
+
+export async function revokeProjectAccessToken(projectId: string, tokenId: string): Promise<ProjectAccessToken> {
+  return apiSend(`/projects/${projectId}/access-tokens/${tokenId}/revoke`, "POST", {});
 }
 
 async function apiGet<T>(path: string): Promise<T> {

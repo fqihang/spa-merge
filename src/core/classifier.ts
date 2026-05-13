@@ -2,7 +2,7 @@ import type { CaptureInput, EntryStatus, EntryType } from "../shared/types";
 import { entryStatuses, entryTypes } from "../shared/types";
 
 interface Classification {
-  project: string;
+  project?: string;
   topics: string[];
   type: EntryType;
   status: EntryStatus;
@@ -19,7 +19,7 @@ const keywordTypeMap: Array<[EntryType, RegExp]> = [
   ["decision", /(decision|决策|结论|确定|拍板|决定|aligned|agree|定下来)/i],
   ["todo", /(todo|待办|下一步|follow up|需要做|action item|计划)/i],
   ["gap", /(gap|知识缺口|不清楚|待确认|需要了解|补齐|unknown|open question)/i],
-  ["idea", /(idea|想法|灵感|可以尝试|maybe|proposal|建议|脑洞)/i],
+  ["idea", /(idea|想法|灵感|可以尝试|maybe|proposal|建议|脑洞|我觉得|应该|不应该|不需要|没必要|可以优化|优化|影响.*(?:留存|转化|体验)|用户.*(?:留存|体验))/i],
   ["progress", /(progress|进展|完成|推进|上线|交付|落地|实现|done|finished)/i]
 ];
 
@@ -35,12 +35,12 @@ const commonTopicKeywords: Array<[string, RegExp]> = [
 
 export function classifyEntry(input: CaptureInput): Classification {
   const content = normalizeContent(input.content);
-  const project = normalizeProject(input.project ?? inferProject(content));
+  const project = normalizeProject(input.project === undefined ? inferProject(content) : input.project);
   const topics = mergeTopics(input.topics, inferHashTopics(content), inferKeywordTopics(content));
   const type = normalizeType(input.type) ?? inferType(content);
   const summary = summarize(content);
   const confidence = scoreConfidence({ project, topics, type, hasExplicitProject: Boolean(input.project) });
-  const status = normalizeStatus(input.status) ?? (!isLegacyInboxProjectName(project) || topics.length > 0 ? "triaged" : "raw");
+  const status = normalizeStatus(input.status) ?? (project || topics.length > 0 ? "triaged" : "raw");
 
   return {
     project,
@@ -60,9 +60,12 @@ function normalizeContent(content: string): string {
   return content.trim().replace(/\r\n/g, "\n");
 }
 
-function normalizeProject(project?: string): string {
+function normalizeProject(project?: string | null): string | undefined {
   const normalized = project?.trim().replace(/^项目[:：]\s*/, "").replace(/\s+/g, " ").slice(0, 80);
-  return normalized || LEGACY_INBOX_PROJECT_NAME;
+  if (!normalized || isLegacyInboxProjectName(normalized)) {
+    return undefined;
+  }
+  return normalized;
 }
 
 function normalizeType(type?: string): EntryType | undefined {
@@ -73,7 +76,7 @@ function normalizeStatus(status?: string): EntryStatus | undefined {
   return entryStatuses.includes(status as EntryStatus) ? (status as EntryStatus) : undefined;
 }
 
-function inferProject(content: string): string {
+function inferProject(content: string): string | undefined {
   const patterns = [
     /(?:^|\n)\s*(?:project|proj|项目)\s*[:：]\s*([^\n,，;；#]{2,80})/i,
     /(?:^|\n)\s*\[([^\]\n]{2,80})\]/,
@@ -87,7 +90,7 @@ function inferProject(content: string): string {
     }
   }
 
-  return LEGACY_INBOX_PROJECT_NAME;
+  return undefined;
 }
 
 function inferHashTopics(content: string): string[] {
@@ -129,13 +132,13 @@ function summarize(content: string): string {
 }
 
 function scoreConfidence(input: {
-  project: string;
+  project?: string;
   topics: string[];
   type: EntryType;
   hasExplicitProject: boolean;
 }): number {
   let score = 0.38;
-  if (!isLegacyInboxProjectName(input.project)) score += input.hasExplicitProject ? 0.28 : 0.18;
+  if (input.project) score += input.hasExplicitProject ? 0.28 : 0.18;
   if (input.topics.length > 0) score += 0.16;
   if (input.type !== "note") score += 0.14;
   return Math.min(0.96, Number(score.toFixed(2)));

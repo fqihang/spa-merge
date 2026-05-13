@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import JSZip from "jszip";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -37,6 +38,7 @@ import type {
   ThreadType,
   WeeklyDraft,
   WeeklyDraftInput,
+  WeeklyImportFormat,
   WeeklyReport,
   WeeklyReportExport,
   WeeklyReportFilters,
@@ -50,9 +52,9 @@ import type {
 import { brainPromptKeys, brainProviderTypes, projectAccessTokenScopes } from "../shared/types";
 import { defaultBrainPrompts, defaultBrainProviderConfigs, maskApiKey } from "./brain";
 import { classifyEntry, normalizeTopic } from "./classifier";
-import { addDays, fromDateInputValue, startOfLocalDay, startOfLocalWeek, toIsoBoundary } from "./date";
+import { addDays, fromDateInputValue, startOfLocalDay, startOfLocalWeek, toDateInputValue, toIsoBoundary } from "./date";
 import { buildWeeklyDraft } from "./reports";
-import { normalizeWeeklyTemplateFormat, parseWeeklyTemplateImport } from "./weekly";
+import { createDefaultWeeklyTemplateFormat, normalizeWeeklyTemplateFormat, parseWeeklyTemplateImport } from "./weekly";
 
 const LEGACY_INBOX_PROJECT_NAME = "Inbox";
 
@@ -82,6 +84,7 @@ type WeeklyReportRow = Omit<
   project_names: string;
   topic_names: string;
   source_entry_ids: string;
+  content_markdown: string;
 };
 type ProjectAccessTokenRow = Omit<
   ProjectAccessToken,
@@ -98,7 +101,7 @@ type ProjectAccessTokenRow = Omit<
 interface EntryPatch {
   raw_content?: string;
   summary?: string;
-  project?: string;
+  project?: string | null;
   occurred_at?: string;
   type?: EntryType;
   status?: EntryStatus;
@@ -143,16 +146,15 @@ export class MemoryStore {
     this.db.close();
   }
 
-  capture(input: CaptureInput): MemoryEntry {
+  capture(input: CaptureInput): Lead {
     if (!input.content?.trim()) {
       throw new Error("content is required");
     }
 
     const now = new Date().toISOString();
     const occurredAt = normalizeOccurredAt(input.occurred_at, now);
-    const id = randomUUID();
     const classification = classifyEntry(input);
-    this.createLead({
+    return this.createLead({
       content: input.content,
       source: input.source ?? "manual",
       summary: classification.summary,
@@ -163,10 +165,23 @@ export class MemoryStore {
       topics: classification.topics,
       meta: {
         capture_type: classification.type,
+        occurred_at: occurredAt,
+        entry_status: classification.status,
         confidence: classification.confidence,
-        compatibility_entry: true
+        capture_default: "lead"
       }
     });
+  }
+
+  createEntry(input: CaptureInput): MemoryEntry {
+    if (!input.content?.trim()) {
+      throw new Error("content is required");
+    }
+
+    const now = new Date().toISOString();
+    const occurredAt = normalizeOccurredAt(input.occurred_at, now);
+    const id = randomUUID();
+    const classification = classifyEntry(input);
     const entry: MemoryEntry = {
       id,
       created_at: now,
@@ -175,7 +190,7 @@ export class MemoryStore {
       source: input.source?.trim() || "manual",
       raw_content: input.content.trim(),
       summary: classification.summary,
-      project: classification.project,
+      project: normalizeProjectAssignment(classification.project),
       type: classification.type,
       status: classification.status,
       confidence: classification.confidence,
@@ -319,43 +334,31 @@ export class MemoryStore {
       throw new Error(`lead not found: ${id}`);
     }
 
-    const threads: Thread[] = [];
-    const lower = lead.raw_content.toLocaleLowerCase();
-    const shouldCreateIdea = lead.knowledge_tags.includes("idea") || /idea|想法|可以尝试|建议|proposal/i.test(lower);
-    const shouldCreateGap =
-      lead.knowledge_tags.includes("gap") || /gap|知识缺口|不清楚|待确认|需要澄清|unknown|\?/i.test(lead.raw_content);
+    const existingThreads = this.listThreads({ lead_id: lead.id, limit: 100 }).filter((thread) => thread.status !== "archived");
+    const existingTypes = new Set(existingThreads.map((thread) => thread.type));
+    const proposals = inferThreadProposals(lead).filter((proposal) => !existingTypes.has(proposal.type));
+    const createdThreads = proposals.map((proposal) =>
+      this.createThread({
+        lead_id: lead.id,
+        type: proposal.type,
+        title: proposal.title,
+        description: lead.raw_content,
+        problem: proposal.type === "idea" ? proposal.problem : "",
+        question: proposal.type === "gap" ? proposal.question : "",
+        knowledge_tags: normalizeTagList([...lead.knowledge_tags, proposal.type]),
+        classification_tags: lead.classification_tags,
+        meta: {
+          generated_from: "lead_process",
+          proposal_reason: proposal.reason
+        }
+      })
+    );
 
-    if (shouldCreateIdea) {
-      threads.push(
-        this.createThread({
-          lead_id: lead.id,
-          type: "idea",
-          title: lead.summary,
-          description: lead.raw_content,
-          problem: inferProblemText(lead.raw_content),
-          knowledge_tags: lead.knowledge_tags,
-          classification_tags: lead.classification_tags,
-          meta: { generated_from: "lead_process" }
-        })
-      );
-    }
-
-    if (shouldCreateGap) {
-      threads.push(
-        this.createThread({
-          lead_id: lead.id,
-          type: "gap",
-          title: lead.summary,
-          description: lead.raw_content,
-          question: inferQuestionText(lead.raw_content),
-          knowledge_tags: lead.knowledge_tags,
-          classification_tags: lead.classification_tags,
-          meta: { generated_from: "lead_process" }
-        })
-      );
-    }
-
-    const updatedLead = this.updateLead(lead.id, { status: threads.length > 0 ? "threaded" : "triaged" });
+    const threads = [...existingThreads, ...createdThreads];
+    const updatedLead = this.updateLead(lead.id, {
+      status: threads.length > 0 ? "threaded" : "triaged",
+      knowledge_tags: normalizeTagList([...lead.knowledge_tags, ...proposals.map((proposal) => proposal.type)])
+    });
     return { lead: updatedLead, threads };
   }
 
@@ -485,9 +488,14 @@ export class MemoryStore {
       limit: Math.min(Math.max(filters.limit ?? 100, 1), 500)
     };
 
-    if (filters.project) {
-      clauses.push("e.project = @project");
-      params.project = filters.project;
+    if (filters.project !== undefined) {
+      const project = normalizeProjectAssignment(filters.project);
+      if (project) {
+        clauses.push("e.project = @project");
+        params.project = project;
+      } else {
+        clauses.push("(e.project = '' OR e.project IS NULL OR lower(trim(e.project)) = 'inbox')");
+      }
     }
     if (filters.type) {
       clauses.push("e.type = @type");
@@ -543,7 +551,7 @@ export class MemoryStore {
       source: patch.source?.trim() || existing.source,
       raw_content: patch.raw_content?.trim() || existing.raw_content,
       summary: patch.summary?.trim() || existing.summary,
-      project: patch.project?.trim() || existing.project,
+      project: patch.project === undefined ? existing.project : normalizeProjectAssignment(patch.project),
       type: patch.type ?? existing.type,
       status: patch.status ?? existing.status,
       topics: patch.topics?.map(normalizeTopic).filter(Boolean) ?? existing.topics
@@ -580,7 +588,7 @@ export class MemoryStore {
     return {
       todayCount: this.countLeads("created_at >= ?", today),
       inboxCount: this.countLeads("status = ?", "inbox"),
-      weekCount: this.countLeads("created_at >= ?", week),
+      weekCount: this.count("COALESCE(occurred_at, created_at) >= ?", week),
       projectCount: this.countProjects(),
       openGaps: this.countThreads("type = ? AND status != ?", "gap", "archived"),
       casesCount: this.count("type IN ('badcase', 'goodcase')")
@@ -616,7 +624,7 @@ export class MemoryStore {
       throw new Error("project name is required");
     }
     if (isLegacyInboxProjectName(name)) {
-      throw new Error("Inbox is a workflow state, not a project");
+      throw new Error("Inbox is a feature surface, not a project");
     }
     if (this.getProjectByName(name)) {
       throw new Error(`project already exists: ${name}`);
@@ -654,7 +662,7 @@ export class MemoryStore {
       throw new Error("project name is required");
     }
     if (isLegacyInboxProjectName(nextName)) {
-      throw new Error("Inbox is a workflow state, not a project");
+      throw new Error("Inbox is a feature surface, not a project");
     }
     const duplicate = this.getProjectByName(nextName);
     if (duplicate && duplicate.id !== id) {
@@ -701,9 +709,9 @@ export class MemoryStore {
 
     const now = new Date().toISOString();
     const transaction = this.db.transaction(() => {
-      this.db.prepare("UPDATE entries SET project = ?, updated_at = ? WHERE project = ?").run(LEGACY_INBOX_PROJECT_NAME, now, existing.name);
+      this.db.prepare("UPDATE entries SET project = '', updated_at = ? WHERE project = ?").run(now, existing.name);
       this.db.prepare("DELETE FROM projects WHERE id = ?").run(id);
-      this.rebuildFtsForProject(LEGACY_INBOX_PROJECT_NAME);
+      this.rebuildFtsForProject("");
     });
 
     transaction();
@@ -729,12 +737,14 @@ export class MemoryStore {
       .all() as Array<{ name: string; count: number }>;
   }
 
-  createWeeklyDraft(input: WeeklyDraftInput): WeeklyDraft {
+  createWeeklyDraft(input: WeeklyDraftInput): WeeklyReport {
     const weekStart = fromDateInputValue(input.weekStart);
-    const weekEndExclusive = addDays(weekStart, 7);
+    const weekEnd = addDays(weekStart, 6);
+    const knowledgeFromDate = fromDateInputValue(input.knowledgeFrom ?? input.weekStart);
+    const knowledgeToDate = input.knowledgeTo ? fromDateInputValue(input.knowledgeTo) : weekEnd;
     const entries = this.listEntries({
-      from: toIsoBoundary(weekStart),
-      to: toIsoBoundary(weekEndExclusive),
+      occurred_from: toIsoBoundary(knowledgeFromDate),
+      occurred_to: toIsoBoundary(addDays(knowledgeToDate, 1)),
       limit: 500
     }).filter((entry) => {
       const projectMatch = !input.projects?.length || input.projects.includes(entry.project);
@@ -742,26 +752,354 @@ export class MemoryStore {
       return projectMatch && topicMatch;
     });
 
-    const draft = buildWeeklyDraft(input, entries);
+    const template = input.template_id ? this.getWeeklyTemplate(input.template_id) : undefined;
+    const draft = buildWeeklyDraft(input, entries, template);
     const id = randomUUID();
+    const now = new Date().toISOString();
 
     this.db
       .prepare(
         `INSERT INTO weekly_reports (
-          id, week_start, week_end, title, draft_markdown, status, source_entry_ids, created_at, updated_at
+          id, created_at, updated_at, template_id, week_start, week_end, title, draft_markdown, status,
+          project_names, topic_names, knowledge_from, knowledge_to, source_entry_ids, content_markdown,
+          ai_review_markdown, human_notes
         ) VALUES (
-          @id, @week_start, @week_end, @title, @draft_markdown, @status, @source_entry_ids, @created_at, @updated_at
+          @id, @created_at, @updated_at, @template_id, @week_start, @week_end, @title, @draft_markdown, @status,
+          @project_names, @topic_names, @knowledge_from, @knowledge_to, @source_entry_ids, @content_markdown,
+          @ai_review_markdown, @human_notes
         )`
       )
       .run({
         ...draft,
         id,
+        created_at: now,
+        updated_at: now,
+        template_id: input.template_id ?? null,
+        project_names: JSON.stringify(input.projects ?? []),
+        topic_names: JSON.stringify(input.topics ?? []),
+        knowledge_from: toDateInputValue(knowledgeFromDate),
+        knowledge_to: toDateInputValue(knowledgeToDate),
         source_entry_ids: JSON.stringify(draft.source_entry_ids),
-        created_at: new Date().toISOString(),
-        updated_at: new Date().toISOString()
+        content_markdown: draft.draft_markdown,
+        ai_review_markdown: "",
+        human_notes: ""
       });
 
-    return { ...draft, id };
+    return this.getWeeklyReport(id) as WeeklyReport;
+  }
+
+  listWeeklyTemplates(status?: WeeklyTemplate["status"]): WeeklyTemplate[] {
+    const rows = status
+      ? (this.db.prepare("SELECT * FROM weekly_templates WHERE status = ? ORDER BY updated_at DESC").all(status) as WeeklyTemplateRow[])
+      : (this.db.prepare("SELECT * FROM weekly_templates ORDER BY status ASC, updated_at DESC").all() as WeeklyTemplateRow[]);
+    return rows.map(hydrateWeeklyTemplate);
+  }
+
+  getWeeklyTemplate(id: string): WeeklyTemplate | undefined {
+    const row = this.db.prepare("SELECT * FROM weekly_templates WHERE id = ?").get(id) as WeeklyTemplateRow | undefined;
+    return row ? hydrateWeeklyTemplate(row) : undefined;
+  }
+
+  createWeeklyTemplate(input: WeeklyTemplateInput): WeeklyTemplate {
+    const now = new Date().toISOString();
+    const id = randomUUID();
+    const name = input.name.trim();
+    if (!name) throw new Error("template name is required");
+    const spaFormat = input.spa_format
+      ? normalizeWeeklyTemplateFormat(input.spa_format, name)
+      : createDefaultWeeklyTemplateFormat(name);
+
+    this.db
+      .prepare(
+        `INSERT INTO weekly_templates (
+          id, created_at, updated_at, name, description, source_type, source_filename, raw_content,
+          spa_format_json, parse_status, parse_notes, status
+        ) VALUES (
+          @id, @created_at, @updated_at, @name, @description, @source_type, @source_filename, @raw_content,
+          @spa_format_json, @parse_status, @parse_notes, @status
+        )`
+      )
+      .run({
+        id,
+        created_at: now,
+        updated_at: now,
+        name,
+        description: input.description?.trim() ?? "",
+        source_type: input.source_type ?? "manual",
+        source_filename: input.source_filename ?? null,
+        raw_content: input.raw_content ?? "",
+        spa_format_json: JSON.stringify(spaFormat),
+        parse_status: input.parse_status ?? "parsed",
+        parse_notes: input.parse_notes ?? "",
+        status: input.status ?? "active"
+      });
+
+    return this.getWeeklyTemplate(id) as WeeklyTemplate;
+  }
+
+  importWeeklyTemplate(input: WeeklyTemplateImportInput): WeeklyTemplate {
+    const parsed = parseWeeklyTemplateImport(input);
+    return this.createWeeklyTemplate({
+      name: parsed.name,
+      description: parsed.description,
+      source_type: input.source_type,
+      source_filename: parsed.source_filename,
+      raw_content: parsed.raw_content,
+      spa_format: parsed.spa_format,
+      parse_status: parsed.parse_status,
+      parse_notes: parsed.parse_notes,
+      status: "active"
+    });
+  }
+
+  updateWeeklyTemplate(id: string, patch: Partial<WeeklyTemplateInput>): WeeklyTemplate {
+    const existing = this.getWeeklyTemplate(id);
+    if (!existing) throw new Error(`weekly template not found: ${id}`);
+
+    const name = patch.name?.trim() || existing.name;
+    const spaFormat = patch.spa_format
+      ? normalizeWeeklyTemplateFormat(patch.spa_format, name)
+      : existing.spa_format;
+    const updated = {
+      id,
+      updated_at: new Date().toISOString(),
+      name,
+      description: patch.description?.trim() ?? existing.description,
+      source_type: patch.source_type ?? existing.source_type,
+      source_filename: patch.source_filename ?? existing.source_filename ?? null,
+      raw_content: patch.raw_content ?? existing.raw_content,
+      spa_format_json: JSON.stringify(spaFormat),
+      parse_status: patch.parse_status ?? existing.parse_status,
+      parse_notes: patch.parse_notes ?? existing.parse_notes,
+      status: patch.status ?? existing.status
+    };
+
+    this.db
+      .prepare(
+        `UPDATE weekly_templates
+          SET updated_at = @updated_at,
+              name = @name,
+              description = @description,
+              source_type = @source_type,
+              source_filename = @source_filename,
+              raw_content = @raw_content,
+              spa_format_json = @spa_format_json,
+              parse_status = @parse_status,
+              parse_notes = @parse_notes,
+              status = @status
+          WHERE id = @id`
+      )
+      .run(updated);
+
+    return this.getWeeklyTemplate(id) as WeeklyTemplate;
+  }
+
+  listWeeklyReports(filters: WeeklyReportFilters = {}): WeeklyReport[] {
+    const clauses: string[] = [];
+    const params: Record<string, unknown> = {
+      limit: Math.min(Math.max(filters.limit ?? 100, 1), 500)
+    };
+
+    if (filters.weekStart) {
+      clauses.push("week_start = @weekStart");
+      params.weekStart = filters.weekStart;
+    }
+    if (filters.status) {
+      clauses.push("status = @status");
+      params.status = filters.status;
+    }
+    if (filters.template_id) {
+      clauses.push("template_id = @template_id");
+      params.template_id = filters.template_id;
+    }
+    if (filters.project) {
+      clauses.push("project_names LIKE @project");
+      params.project = `%${filters.project}%`;
+    }
+    if (filters.knowledgeFrom) {
+      clauses.push("knowledge_to >= @knowledgeFrom");
+      params.knowledgeFrom = filters.knowledgeFrom;
+    }
+    if (filters.knowledgeTo) {
+      clauses.push("knowledge_from <= @knowledgeTo");
+      params.knowledgeTo = filters.knowledgeTo;
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = this.db
+      .prepare(`SELECT * FROM weekly_reports ${where} ORDER BY week_start DESC, updated_at DESC LIMIT @limit`)
+      .all(params) as WeeklyReportRow[];
+    return rows.map(hydrateWeeklyReport);
+  }
+
+  getWeeklyReport(id: string): WeeklyReport | undefined {
+    const row = this.db.prepare("SELECT * FROM weekly_reports WHERE id = ?").get(id) as WeeklyReportRow | undefined;
+    return row ? hydrateWeeklyReport(row) : undefined;
+  }
+
+  updateWeeklyReport(id: string, patch: WeeklyReportPatch): WeeklyReport {
+    const existing = this.getWeeklyReport(id);
+    if (!existing) throw new Error(`weekly report not found: ${id}`);
+
+    const updated: WeeklyReport = {
+      ...existing,
+      updated_at: new Date().toISOString(),
+      title: patch.title?.trim() || existing.title,
+      status: patch.status ?? existing.status,
+      draft_markdown: patch.draft_markdown ?? existing.draft_markdown,
+      content_markdown: patch.content_markdown ?? patch.draft_markdown ?? existing.content_markdown,
+      ai_review_markdown: patch.ai_review_markdown ?? existing.ai_review_markdown,
+      human_notes: patch.human_notes ?? existing.human_notes
+    };
+
+    this.db
+      .prepare(
+        `UPDATE weekly_reports
+          SET updated_at = @updated_at,
+              title = @title,
+              status = @status,
+              draft_markdown = @draft_markdown,
+              content_markdown = @content_markdown,
+              ai_review_markdown = @ai_review_markdown,
+              human_notes = @human_notes
+          WHERE id = @id`
+      )
+      .run(updated);
+
+    return this.getWeeklyReport(id) as WeeklyReport;
+  }
+
+  importWeeklyReport(input: WeeklyReportImportInput): WeeklyReport {
+    const now = new Date().toISOString();
+    const weekStartDate = fromDateInputValue(input.weekStart) || startOfLocalWeek();
+    const weekStart = toDateInputValue(weekStartDate);
+    const weekEnd = toDateInputValue(addDays(weekStartDate, 6));
+    const title = input.filename?.replace(/\.[^.]+$/, "").trim() || `Imported weekly ${weekStart}`;
+    const content = (input.content ?? input.extracted_text ?? "").trim();
+    if (!content) throw new Error("weekly report import content is required");
+    const id = randomUUID();
+
+    this.db
+      .prepare(
+        `INSERT INTO weekly_reports (
+          id, created_at, updated_at, template_id, week_start, week_end, title, draft_markdown, status,
+          project_names, topic_names, knowledge_from, knowledge_to, source_entry_ids, content_markdown,
+          ai_review_markdown, human_notes
+        ) VALUES (
+          @id, @created_at, @updated_at, @template_id, @week_start, @week_end, @title, @draft_markdown, @status,
+          @project_names, @topic_names, @week_start, @week_end, '[]', @content_markdown, '', @human_notes
+        )`
+      )
+      .run({
+        id,
+        created_at: now,
+        updated_at: now,
+        template_id: input.template_id ?? null,
+        week_start: weekStart,
+        week_end: weekEnd,
+        title,
+        draft_markdown: content,
+        status: input.status ?? "draft",
+        project_names: JSON.stringify(input.projects ?? []),
+        topic_names: JSON.stringify(input.topics ?? []),
+        content_markdown: content,
+        human_notes: `Imported from ${input.filename ?? input.format}.`
+      });
+
+    return this.getWeeklyReport(id) as WeeklyReport;
+  }
+
+  reviewWeeklyReport(id: string): WeeklyReport {
+    const report = this.getWeeklyReport(id);
+    if (!report) throw new Error(`weekly report not found: ${id}`);
+    const review = buildWeeklyReview(report);
+    return this.updateWeeklyReport(id, { ai_review_markdown: review });
+  }
+
+  async exportWeeklyReport(id: string, format: WeeklyImportFormat): Promise<WeeklyReportExport> {
+    const report = this.getWeeklyReport(id);
+    if (!report) throw new Error(`weekly report not found: ${id}`);
+    const content = report.content_markdown || report.draft_markdown;
+    const baseName = slugify(report.title || `weekly-${report.week_start}`);
+
+    if (format === "docx") {
+      return {
+        filename: `${baseName}.docx`,
+        mime_type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        content: await createDocxBase64(report.title, content),
+        encoding: "base64"
+      };
+    }
+
+    return {
+      filename: `${baseName}.md`,
+      mime_type: "text/markdown;charset=utf-8",
+      content,
+      encoding: "utf8"
+    };
+  }
+
+  listProjectAccessTokens(projectId: string): ProjectAccessToken[] {
+    const rows = this.db
+      .prepare(
+        `SELECT pat.*, p.name AS project_name
+          FROM project_access_tokens pat
+          JOIN projects p ON p.id = pat.project_id
+          WHERE pat.project_id = ?
+          ORDER BY pat.created_at DESC`
+      )
+      .all(projectId) as ProjectAccessTokenRow[];
+    return rows.map(hydrateProjectAccessToken);
+  }
+
+  createProjectAccessToken(projectId: string, input: ProjectAccessTokenInput = {}): ProjectAccessTokenCreated {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error(`project not found: ${projectId}`);
+    const now = new Date().toISOString();
+    const token = `spa_${randomBytes(32).toString("hex")}`;
+    const scopes = normalizeProjectAccessScopes(input.scopes);
+    const accessToken: ProjectAccessToken = {
+      id: randomUUID(),
+      created_at: now,
+      updated_at: now,
+      project_id: project.id,
+      project_name: project.name,
+      name: input.name?.trim() || "Project access token",
+      token_prefix: token.slice(0, 12),
+      scopes,
+      expires_at: input.expires_at?.trim() || undefined
+    };
+
+    this.db
+      .prepare(
+        `INSERT INTO project_access_tokens (
+          id, created_at, updated_at, project_id, name, token_hash, token_prefix, scopes_json,
+          expires_at, last_used_at, revoked_at
+        ) VALUES (
+          @id, @created_at, @updated_at, @project_id, @name, @token_hash, @token_prefix, @scopes_json,
+          @expires_at, NULL, NULL
+        )`
+      )
+      .run({
+        ...accessToken,
+        token_hash: hashToken(token),
+        scopes_json: JSON.stringify(scopes),
+        expires_at: accessToken.expires_at ?? null
+      });
+
+    return {
+      access_token: accessToken,
+      token
+    };
+  }
+
+  revokeProjectAccessToken(projectId: string, tokenId: string): ProjectAccessToken {
+    const token = this.listProjectAccessTokens(projectId).find((item) => item.id === tokenId);
+    if (!token) throw new Error(`project access token not found: ${tokenId}`);
+    this.db
+      .prepare("UPDATE project_access_tokens SET revoked_at = ?, updated_at = ? WHERE id = ? AND project_id = ?")
+      .run(new Date().toISOString(), new Date().toISOString(), tokenId, projectId);
+    return this.listProjectAccessTokens(projectId).find((item) => item.id === tokenId) as ProjectAccessToken;
   }
 
   getBrainConfig(): BrainConfigResponse {
@@ -794,11 +1132,10 @@ export class MemoryStore {
         if (!patch) continue;
 
         const existing = this.getBrainProviderConfig(provider);
-        const apiKey = patch.api_key?.trim() ? patch.api_key.trim() : existing.api_key;
         const next: BrainLlmProviderConfig = {
           provider,
           base_url: patch.base_url === undefined ? existing.base_url : patch.base_url.trim(),
-          api_key: apiKey,
+          api_key: normalizeBrainApiKeyPatch(patch.api_key, existing.api_key),
           model: patch.model === undefined ? existing.model : patch.model.trim(),
           temperature: patch.temperature ?? existing.temperature,
           max_tokens: patch.max_tokens ?? existing.max_tokens,
@@ -891,7 +1228,7 @@ export class MemoryStore {
         source TEXT NOT NULL DEFAULT 'manual',
         raw_content TEXT NOT NULL,
         summary TEXT NOT NULL,
-        project TEXT NOT NULL DEFAULT 'Inbox',
+        project TEXT NOT NULL DEFAULT '',
         type TEXT NOT NULL DEFAULT 'note',
         status TEXT NOT NULL DEFAULT 'raw',
         confidence REAL NOT NULL DEFAULT 0.4
@@ -905,6 +1242,11 @@ export class MemoryStore {
         description TEXT NOT NULL DEFAULT '',
         kind TEXT NOT NULL DEFAULT 'project',
         status TEXT NOT NULL DEFAULT 'active'
+      );
+
+      CREATE TABLE IF NOT EXISTS store_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
       );
 
       CREATE TABLE IF NOT EXISTS knowledge_tags (
@@ -984,16 +1326,39 @@ export class MemoryStore {
         tokenize = 'unicode61'
       );
 
+      CREATE TABLE IF NOT EXISTS weekly_templates (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        source_type TEXT NOT NULL DEFAULT 'manual',
+        source_filename TEXT,
+        raw_content TEXT NOT NULL DEFAULT '',
+        spa_format_json TEXT NOT NULL DEFAULT '{}',
+        parse_status TEXT NOT NULL DEFAULT 'parsed',
+        parse_notes TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active'
+      );
+
       CREATE TABLE IF NOT EXISTS weekly_reports (
         id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        template_id TEXT REFERENCES weekly_templates(id) ON DELETE SET NULL,
         week_start TEXT NOT NULL,
         week_end TEXT NOT NULL,
         title TEXT NOT NULL,
         draft_markdown TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT 'draft',
+        project_names TEXT NOT NULL DEFAULT '[]',
+        topic_names TEXT NOT NULL DEFAULT '[]',
+        knowledge_from TEXT NOT NULL DEFAULT '',
+        knowledge_to TEXT NOT NULL DEFAULT '',
         source_entry_ids TEXT NOT NULL DEFAULT '[]',
-        created_at TEXT NOT NULL,
-        updated_at TEXT NOT NULL
+        content_markdown TEXT NOT NULL DEFAULT '',
+        ai_review_markdown TEXT NOT NULL DEFAULT '',
+        human_notes TEXT NOT NULL DEFAULT ''
       );
 
       CREATE TABLE IF NOT EXISTS brain_llm_providers (
@@ -1017,6 +1382,20 @@ export class MemoryStore {
         updated_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS project_access_tokens (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        token_hash TEXT NOT NULL UNIQUE,
+        token_prefix TEXT NOT NULL,
+        scopes_json TEXT NOT NULL DEFAULT '[]',
+        expires_at TEXT,
+        last_used_at TEXT,
+        revoked_at TEXT
+      );
+
       CREATE INDEX IF NOT EXISTS idx_entries_created_at ON entries(created_at);
       CREATE INDEX IF NOT EXISTS idx_entries_project ON entries(project);
       CREATE INDEX IF NOT EXISTS idx_entries_status ON entries(status);
@@ -1031,11 +1410,28 @@ export class MemoryStore {
 
     this.ensureColumn("projects", "kind", "TEXT NOT NULL DEFAULT 'project'");
     this.ensureColumn("entries", "occurred_at", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("weekly_reports", "template_id", "TEXT");
+    this.ensureColumn("weekly_reports", "project_names", "TEXT NOT NULL DEFAULT '[]'");
+    this.ensureColumn("weekly_reports", "topic_names", "TEXT NOT NULL DEFAULT '[]'");
+    this.ensureColumn("weekly_reports", "knowledge_from", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("weekly_reports", "knowledge_to", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("weekly_reports", "content_markdown", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("weekly_reports", "ai_review_markdown", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("weekly_reports", "human_notes", "TEXT NOT NULL DEFAULT ''");
+    this.backfillWeeklyReportColumns();
     this.backfillEntryOccurredAt();
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_weekly_templates_status ON weekly_templates(status);
+      CREATE INDEX IF NOT EXISTS idx_weekly_reports_week_start ON weekly_reports(week_start);
+      CREATE INDEX IF NOT EXISTS idx_weekly_reports_status ON weekly_reports(status);
+      CREATE INDEX IF NOT EXISTS idx_project_access_tokens_project ON project_access_tokens(project_id);
+      CREATE INDEX IF NOT EXISTS idx_project_access_tokens_hash ON project_access_tokens(token_hash);
+    `);
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_projects_kind ON projects(kind)");
-    this.removeLegacyInboxProject();
+    this.migrateLegacyInboxProjectOnce();
     this.seedProjectsFromEntries();
     this.seedConfiguredKnowledgeTags();
+    this.seedWeeklyDefaultTemplate();
     this.seedBrainDefaults();
   }
 
@@ -1113,7 +1509,7 @@ export class MemoryStore {
     this.db.prepare("DELETE FROM entries_fts WHERE id = ?").run(entry.id);
     this.db
       .prepare("INSERT INTO entries_fts (id, raw_content, summary, project, topics) VALUES (?, ?, ?, ?, ?)")
-      .run(entry.id, entry.raw_content, entry.summary, entry.project, entry.topics.join(" "));
+      .run(entry.id, entry.raw_content, entry.summary, normalizeProjectAssignment(entry.project), entry.topics.join(" "));
   }
 
   private rebuildFtsForProject(project: string): void {
@@ -1176,6 +1572,7 @@ export class MemoryStore {
       .all(row.id) as Array<{ topic: string }>;
     return {
       ...row,
+      project: normalizeProjectAssignment(row.project),
       topics: topics.map((topic) => topic.topic)
     };
   }
@@ -1263,6 +1660,34 @@ export class MemoryStore {
     }
   }
 
+  private seedWeeklyDefaultTemplate(): void {
+    const row = this.db.prepare("SELECT id FROM weekly_templates WHERE name = ?").get("SPA Default Weekly") as
+      | { id: string }
+      | undefined;
+    if (row) return;
+
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO weekly_templates (
+          id, created_at, updated_at, name, description, source_type, source_filename, raw_content,
+          spa_format_json, parse_status, parse_notes, status
+        ) VALUES (
+          @id, @created_at, @updated_at, @name, @description, 'manual', NULL, '',
+          @spa_format_json, 'parsed', @parse_notes, 'active'
+        )`
+      )
+      .run({
+        id: randomUUID(),
+        created_at: now,
+        updated_at: now,
+        name: "SPA Default Weekly",
+        description: "Default SPA weekly template with highlights, project progress, risks, and next plan.",
+        spa_format_json: JSON.stringify(createDefaultWeeklyTemplateFormat("SPA Default Weekly")),
+        parse_notes: "Seeded default template."
+      });
+  }
+
   private seedBrainDefaults(): void {
     const now = new Date().toISOString();
     const insertProvider = this.db.prepare(
@@ -1315,13 +1740,59 @@ export class MemoryStore {
     this.db.prepare("UPDATE entries SET occurred_at = created_at WHERE occurred_at = ''").run();
   }
 
+  private backfillWeeklyReportColumns(): void {
+    this.db.prepare("UPDATE weekly_reports SET knowledge_from = week_start WHERE knowledge_from = ''").run();
+    this.db.prepare("UPDATE weekly_reports SET knowledge_to = week_end WHERE knowledge_to = ''").run();
+    this.db.prepare("UPDATE weekly_reports SET content_markdown = draft_markdown WHERE content_markdown = ''").run();
+  }
+
+  private migrateLegacyInboxProjectOnce(): void {
+    if (this.readStoreMeta("legacy_inbox_project_migrated") === "1") return;
+
+    this.clearLegacyInboxEntryAssignments();
+    this.removeLegacyInboxProject();
+    this.writeStoreMeta("legacy_inbox_project_migrated", "1");
+  }
+
+  private clearLegacyInboxEntryAssignments(): void {
+    const rows = this.db
+      .prepare("SELECT id FROM entries WHERE lower(trim(project)) = 'inbox'")
+      .all() as Array<{ id: string }>;
+    if (rows.length === 0) return;
+
+    const now = new Date().toISOString();
+    const transaction = this.db.transaction(() => {
+      this.db.prepare("UPDATE entries SET project = '', updated_at = ? WHERE lower(trim(project)) = 'inbox'").run(now);
+      for (const row of rows) {
+        const entry = this.getEntry(row.id);
+        if (entry) this.saveFts(entry);
+      }
+    });
+
+    transaction();
+  }
+
   private removeLegacyInboxProject(): void {
     this.db.prepare("DELETE FROM projects WHERE lower(trim(name)) = 'inbox'").run();
   }
+
+  private readStoreMeta(key: string): string | undefined {
+    const row = this.db.prepare("SELECT value FROM store_meta WHERE key = ?").get(key) as { value: string } | undefined;
+    return row?.value;
+  }
+
+  private writeStoreMeta(key: string, value: string): void {
+    this.db.prepare("INSERT OR REPLACE INTO store_meta (key, value) VALUES (?, ?)").run(key, value);
+  }
 }
 
-function normalizeProjectName(name: string): string {
-  return name.trim().replace(/\s+/g, " ").slice(0, 80);
+function normalizeProjectName(name: string | null | undefined): string {
+  return name?.trim().replace(/\s+/g, " ").slice(0, 80) ?? "";
+}
+
+function normalizeProjectAssignment(name: string | null | undefined): string {
+  const normalized = normalizeProjectName(name);
+  return normalized && !isLegacyInboxProjectName(normalized) ? normalized : "";
 }
 
 function isLegacyInboxProjectName(name: string): boolean {
@@ -1353,8 +1824,8 @@ function buildKnowledgeTags(type: EntryType, topics: string[]): string[] {
   return normalizeTagList([type, ...topics.filter((topic) => !isClassificationLike(topic))]);
 }
 
-function buildClassificationTags(project: string, topics: string[]): string[] {
-  return normalizeClassificationTags([project, ...topics].filter(Boolean));
+function buildClassificationTags(project: string | null | undefined, topics: string[]): string[] {
+  return normalizeClassificationTags([project ?? "", ...topics]);
 }
 
 function isClassificationLike(topic: string): boolean {
@@ -1374,6 +1845,188 @@ function parseJsonObject(value: string): Record<string, unknown> {
   }
 }
 
+function parseJsonArray(value: string): unknown[] {
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseStringArray(value: string): string[] {
+  return parseJsonArray(value)
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter(Boolean);
+}
+
+function hydrateWeeklyTemplate(row: WeeklyTemplateRow): WeeklyTemplate {
+  const { source_filename, spa_format_json, ...rest } = row;
+  const parsedFormat = parseJsonObject(spa_format_json) as unknown as WeeklyTemplateSpaFormat;
+  return {
+    ...rest,
+    source_filename: source_filename ?? undefined,
+    spa_format: normalizeWeeklyTemplateFormat(parsedFormat, row.name)
+  };
+}
+
+function hydrateWeeklyReport(row: WeeklyReportRow): WeeklyReport {
+  const { template_id, project_names, topic_names, source_entry_ids, ...rest } = row;
+  return {
+    ...rest,
+    template_id: template_id ?? undefined,
+    project_names: parseStringArray(project_names),
+    topic_names: parseStringArray(topic_names),
+    source_entry_ids: parseStringArray(source_entry_ids),
+    content_markdown: row.content_markdown || row.draft_markdown,
+    ai_review_markdown: row.ai_review_markdown ?? "",
+    human_notes: row.human_notes ?? ""
+  };
+}
+
+function buildWeeklyReview(report: WeeklyReport): string {
+  const content = (report.content_markdown || report.draft_markdown).trim();
+  const suggestions: string[] = [];
+  const unresolved = /待补充|暂无|待生成|TODO|TBD/i.test(content);
+
+  if (content.length < 260) {
+    suggestions.push("周报内容偏短，建议补充关键结果、影响范围和可验证的数据。");
+  }
+  if (unresolved) {
+    suggestions.push("仍有占位或未完成表达，标记 ready 前建议逐项处理。");
+  }
+  if (report.project_names.length === 0) {
+    suggestions.push("当前周报没有绑定 project，后续按项目授权访问时会难以定位归属。");
+  }
+  if (!/下周|next|计划|todo|follow/i.test(content)) {
+    suggestions.push("建议补充下周计划或明确 follow-up，让周报成为 pipeline 的下一步输入。");
+  }
+  if (!/风险|阻塞|risk|block|decision|决策/i.test(content)) {
+    suggestions.push("建议确认是否存在风险、阻塞或需要协同/决策的事项。");
+  }
+  if (!/数据|指标|影响|结果|增长|留存|转化|完成|上线|交付/i.test(content)) {
+    suggestions.push("建议把描述从事件推进到结果表达，例如影响了哪个指标、范围或用户群。");
+  }
+
+  const score = Math.max(1, 6 - suggestions.length);
+  const lines = [
+    `# Review: ${report.title}`,
+    "",
+    `结论：当前可读性评分 ${score}/5。AI 只提供修改建议，是否编辑或标记 ready 由人类决定。`,
+    "",
+    "## 建议",
+    ...(suggestions.length > 0 ? suggestions.map((item) => `- ${item}`) : ["- 结构完整，可以进入人工精修或标记 ready。"]),
+    "",
+    "## 检查点",
+    `- 周期：${report.week_start} - ${report.week_end}`,
+    `- 素材窗口：${report.knowledge_from || report.week_start} - ${report.knowledge_to || report.week_end}`,
+    `- Project：${report.project_names.length > 0 ? report.project_names.join(", ") : "未选择"}`,
+    `- 来源素材数：${report.source_entry_ids.length}`
+  ];
+  return `${lines.join("\n")}\n`;
+}
+
+async function createDocxBase64(title: string, markdown: string): Promise<string> {
+  const zip = new JSZip();
+  zip.file("[Content_Types].xml", docxContentTypesXml());
+  zip.folder("_rels")?.file(".rels", docxRelsXml());
+  zip.folder("word")?.file("document.xml", markdownDocumentXml(title, markdown));
+  zip.folder("word")?.folder("_rels")?.file("document.xml.rels", emptyRelsXml());
+  const buffer = await zip.generateAsync({ type: "nodebuffer" });
+  return Buffer.from(buffer).toString("base64");
+}
+
+function markdownDocumentXml(title: string, markdown: string): string {
+  const lines = [title ? `# ${title}` : "", ...markdown.split(/\r?\n/)].filter((line, index) => index === 0 || line.trim() !== title.trim());
+  const paragraphs = lines.slice(0, 1200).map(markdownLineToParagraph).join("");
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${paragraphs}
+    <w:sectPr>
+      <w:pgSz w:w="12240" w:h="15840"/>
+      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+}
+
+function markdownLineToParagraph(line: string): string {
+  const trimmed = line.trim();
+  if (!trimmed) return "<w:p/>";
+
+  const heading = trimmed.match(/^(#{1,3})\s+(.+)$/);
+  const bullet = trimmed.match(/^[-*]\s+(.+)$/);
+  const text = heading?.[2] ?? (bullet ? `• ${bullet[1]}` : trimmed.replace(/\*\*(.*?)\*\*/g, "$1"));
+  const size = heading ? (heading[1].length === 1 ? 32 : heading[1].length === 2 ? 26 : 22) : 21;
+  const bold = heading ? "<w:b/>" : "";
+  return `<w:p><w:r><w:rPr>${bold}<w:sz w:val="${size}"/></w:rPr><w:t xml:space="preserve">${escapeXml(text)}</w:t></w:r></w:p>`;
+}
+
+function docxContentTypesXml(): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+}
+
+function docxRelsXml(): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+}
+
+function emptyRelsXml(): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>`;
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function slugify(value: string): string {
+  const slug = value
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/[^a-z0-9\u4e00-\u9fa5]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 72);
+  return slug || "weekly";
+}
+
+function normalizeProjectAccessScopes(scopes?: Array<ProjectAccessTokenScope | string>): ProjectAccessTokenScope[] {
+  const valid = new Set<ProjectAccessTokenScope>(projectAccessTokenScopes);
+  const normalized = new Set<ProjectAccessTokenScope>();
+  for (const scope of scopes ?? ["knowledge:read", "weekly:read"]) {
+    if (valid.has(scope as ProjectAccessTokenScope)) normalized.add(scope as ProjectAccessTokenScope);
+  }
+  return normalized.size > 0 ? [...normalized] : ["knowledge:read", "weekly:read"];
+}
+
+function hashToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function hydrateProjectAccessToken(row: ProjectAccessTokenRow): ProjectAccessToken {
+  const { token_hash: _tokenHash, scopes_json, expires_at, last_used_at, revoked_at, ...rest } = row;
+  return {
+    ...rest,
+    scopes: normalizeProjectAccessScopes(parseStringArray(scopes_json)),
+    expires_at: expires_at ?? undefined,
+    last_used_at: last_used_at ?? undefined,
+    revoked_at: revoked_at ?? undefined
+  };
+}
+
 function hydrateBrainProvider(row: BrainProviderRow): BrainLlmProviderConfig {
   return {
     provider: row.provider,
@@ -1386,6 +2039,14 @@ function hydrateBrainProvider(row: BrainProviderRow): BrainLlmProviderConfig {
   };
 }
 
+function normalizeBrainApiKeyPatch(input: string | undefined, existingApiKey: string): string {
+  const value = input?.trim();
+  if (!value || value === maskApiKey(existingApiKey)) {
+    return existingApiKey;
+  }
+  return value;
+}
+
 function hydrateBrainPrompt(row: BrainPromptRow): BrainPromptConfig {
   return {
     key: row.key,
@@ -1394,6 +2055,56 @@ function hydrateBrainPrompt(row: BrainPromptRow): BrainPromptConfig {
     default_prompt: row.default_prompt,
     updated_at: row.updated_at
   };
+}
+
+interface ThreadProposal {
+  type: ThreadType;
+  title: string;
+  problem: string;
+  question: string;
+  reason: string;
+}
+
+function inferThreadProposals(lead: Lead): ThreadProposal[] {
+  const content = lead.raw_content.trim();
+  const tagSet = new Set(lead.knowledge_tags.map((tag) => tag.toLocaleLowerCase()));
+  const proposals: ThreadProposal[] = [];
+
+  const looksLikeGap =
+    tagSet.has("gap") ||
+    /gap|知识缺口|不清楚|待确认|需要澄清|unknown|open question|\?|？|是否|如何|怎么|为什么|有没有|能不能/i.test(content);
+  const looksLikeIdea =
+    tagSet.has("idea") ||
+    /idea|想法|灵感|可以尝试|建议|proposal|maybe|我觉得|应该|不应该|不需要|没必要|可以优化|优化|影响.*(?:留存|转化|体验)|用户.*(?:留存|体验)/i.test(
+      content
+    );
+
+  if (looksLikeIdea) {
+    proposals.push({
+      type: "idea",
+      title: lead.summary || summarizeLead(content),
+      problem: inferProblemText(content),
+      question: "",
+      reason: "lead_matches_idea_signal"
+    });
+  }
+
+  if (looksLikeGap && !looksLikeIdea) {
+    proposals.push({
+      type: "gap",
+      title: lead.summary || summarizeLead(content),
+      problem: "",
+      question: inferQuestionText(content),
+      reason: "lead_matches_gap_signal"
+    });
+  }
+
+  return proposals;
+}
+
+function summarizeLead(content: string): string {
+  const firstLine = content.split("\n").find((line) => line.trim().length > 0)?.trim() ?? "";
+  return firstLine.length <= 96 ? firstLine : `${firstLine.slice(0, 94)}...`;
 }
 
 function inferProblemText(content: string): string {

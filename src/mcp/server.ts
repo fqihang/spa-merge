@@ -28,7 +28,7 @@ async function main() {
     }
   },
   async (input) => {
-    const entry = store.capture({
+    const entry = store.createEntry({
       content: input.content,
       source: input.source ?? "mcp",
       occurred_at: input.occurred_at,

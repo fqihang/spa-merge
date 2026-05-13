@@ -13,7 +13,7 @@ if (!content) {
 const store = new MemoryStore();
 
 try {
-  const entry = store.capture({
+  const lead = store.capture({
     content,
     source: option(args, "source") ?? "cli",
     project: option(args, "project"),
@@ -22,7 +22,7 @@ try {
     status: option(args, "status") as EntryStatus | undefined
   });
 
-  console.log(JSON.stringify(entry, null, 2));
+  console.log(JSON.stringify(lead, null, 2));
 } finally {
   store.close();
 }
