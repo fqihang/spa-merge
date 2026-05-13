@@ -95,6 +95,7 @@ button {
 .mini-button,
 .primary-button,
 .danger-button,
+.weekly-project-tab,
 .entry-row {
   border: 0;
 }
@@ -1090,6 +1091,66 @@ label span {
   gap: 12px;
   flex: 1;
   min-height: 0;
+}
+
+.weekly-project-tabs-panel {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: #fbfaf4;
+  border: 1px solid #e7e1d5;
+  border-radius: 8px;
+}
+
+.weekly-project-tabs {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 8px;
+}
+
+.weekly-project-tab {
+  width: 100%;
+  appearance: none;
+  -webkit-appearance: none;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  min-height: 72px;
+  padding: 10px;
+  color: #26332f;
+  background: #fffef9;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+  text-align: left;
+}
+
+.weekly-project-tab:hover,
+.weekly-project-tab.active {
+  border-color: #83aa9d;
+  background: #eef6f0;
+}
+
+.weekly-project-tab strong,
+.weekly-project-tab span,
+.weekly-project-tab small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.weekly-project-tab span {
+  color: #69756f;
+  font-size: 12px;
+}
+
+.weekly-project-tab small {
+  width: fit-content;
+  padding: 2px 7px;
+  color: #4f625d;
+  background: #edf4ed;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .weekly-info-column {

@@ -229,7 +229,7 @@ The Weekly page should include:
 - Previous week, next week, and current week controls.
 - Day shortcuts for the selected week.
 - Knowledge occurrence-time window fields.
-- Active Project cards selected by default.
+- Active Project tabs selected by default for generation, with one Project as the currently open tab.
 - Per-Project knowledge previews for the selected week/window.
 - Per-Project template selector and template import action.
 - Optional topic filter field.
@@ -242,8 +242,8 @@ UI principles:
 
 - Do not show a generic capture textbox on Weekly.
 - Do not show a global search box unless it directly searches weekly source knowledge or reports.
-- The page should make the reporting workflow obvious: Week -> Active Projects -> Project Knowledge/Template -> Generate Project Reports -> Edit/Review/Export.
-- Below the top calendar, use a two-column workspace: left side for weekly scope, active Project cards, project-level template/knowledge management, and report list; right side for the selected report for that week.
+- The page should make the reporting workflow obvious: Week -> Project Tab -> Project Knowledge/Template -> Generate Project Report -> Edit/Review/Export.
+- Below the top calendar, use a Project tab set as the main organizer. Inside the selected Project tab, show the project's knowledge, template management, project report list, and report operations; the right side shows the selected report for that Project and week.
 
 ## API Requirements
 

@@ -2091,6 +2091,7 @@ function WeeklyPanel({
   const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
   const [knowledgeTo, setKnowledgeTo] = useState(addInputDays(currentWeekStart(), 6));
   const [selectedProjectNames, setSelectedProjectNames] = useState<string[]>([]);
+  const [activeWeeklyProjectName, setActiveWeeklyProjectName] = useState("");
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [projectTemplateIds, setProjectTemplateIds] = useState<Record<string, string>>({});
   const [topicText, setTopicText] = useState("");
@@ -2112,6 +2113,7 @@ function WeeklyPanel({
   const [reportsLoading, setReportsLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [templateImportProjectName, setTemplateImportProjectName] = useState<string | undefined>();
+  const [reportImportProjectName, setReportImportProjectName] = useState<string | undefined>();
   const templateImportRef = useRef<HTMLInputElement>(null);
   const reportImportRef = useRef<HTMLInputElement>(null);
 
@@ -2120,6 +2122,7 @@ function WeeklyPanel({
   const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
   const selectedTopicNames = splitTopics(topicText);
   const activeProjects = useMemo(() => projects.filter((project) => project.status === "active"), [projects]);
+  const activeWeeklyProject = activeProjects.find((project) => project.name === activeWeeklyProjectName);
   const projectKnowledge = useMemo(
     () =>
       new Map(
@@ -2133,6 +2136,13 @@ function WeeklyPanel({
       ),
     [activeProjects, entries, knowledgeFrom, knowledgeTo, selectedTopicNames]
   );
+  const activeProjectKnowledge = activeWeeklyProjectName ? projectKnowledge.get(activeWeeklyProjectName) ?? [] : [];
+  const activeProjectReports = activeWeeklyProjectName
+    ? reports.filter((report) => report.project_names.includes(activeWeeklyProjectName))
+    : reports;
+  const activeProjectTemplateId = activeWeeklyProjectName ? projectTemplateIds[activeWeeklyProjectName] || selectedTemplateId : selectedTemplateId;
+  const activeProjectTemplate = templates.find((template) => template.id === activeProjectTemplateId);
+  const activeProjectSelected = activeWeeklyProjectName ? selectedProjectNames.includes(activeWeeklyProjectName) : false;
   const selectedSourceCount = selectedProjectNames.reduce((count, name) => count + (projectKnowledge.get(name)?.length ?? 0), 0);
   const canGenerate =
     !busy && selectedProjectNames.length > 0 && selectedProjectNames.every((projectName) => Boolean(projectTemplateIds[projectName] || selectedTemplateId));
@@ -2175,8 +2185,22 @@ function WeeklyPanel({
   }, [activeProjects, selectedTemplateId, templates]);
 
   useEffect(() => {
+    setActiveWeeklyProjectName((current) =>
+      current && activeProjects.some((project) => project.name === current) ? current : activeProjects[0]?.name ?? ""
+    );
+  }, [activeProjects]);
+
+  useEffect(() => {
     void reloadReports();
   }, [weekStart]);
+
+  useEffect(() => {
+    if (!activeWeeklyProjectName) return;
+    setSelectedReportId((current) => {
+      if (current && activeProjectReports.some((report) => report.id === current)) return current;
+      return activeProjectReports[0]?.id;
+    });
+  }, [activeWeeklyProjectName, reports]);
 
   useEffect(() => {
     if (!selectedReport) {
@@ -2229,23 +2253,34 @@ function WeeklyPanel({
       setMessage("Choose at least one project and one template first.");
       return;
     }
+    await generateProjectReports(selectedProjectNames);
+  }
+
+  async function generateProjectReports(projectNames: string[]) {
+    if (projectNames.length === 0) {
+      setMessage("Choose at least one project first.");
+      return;
+    }
     setBusy("generate");
     setMessage("");
     try {
       const generated: WeeklyReport[] = [];
-      for (const projectName of selectedProjectNames) {
+      for (const projectName of projectNames) {
+        const templateId = projectTemplateIds[projectName] || selectedTemplateId;
+        if (!templateId) continue;
         const report = await createWeeklyDraft({
           weekStart,
           knowledgeFrom,
           knowledgeTo,
           projects: [projectName],
           topics: selectedTopicNames,
-          template_id: projectTemplateIds[projectName] || selectedTemplateId
+          template_id: templateId
         });
         generated.push(report);
       }
       setReports((current) => generated.reduce((next, report) => upsertWeeklyReport(next, report), current));
       setSelectedReportId(generated[0]?.id);
+      if (generated[0]?.project_names[0]) setActiveWeeklyProjectName(generated[0].project_names[0]);
       await onDraft();
       setMessage(`Generated ${generated.length} project weekly report${generated.length === 1 ? "" : "s"}.`);
     } catch (error) {
@@ -2335,29 +2370,32 @@ function WeeklyPanel({
     }
   }
 
-  async function importReportFile(file?: File) {
+  async function importReportFile(file?: File, projectName?: string) {
     if (!file) return;
     setBusy("report-import");
     setMessage("");
     try {
       const format = inferWeeklyFileFormat(file);
+      const reportProjects = projectName ? [projectName] : selectedProjectNames;
       const report = await importWeeklyReport({
         format,
         filename: file.name,
         weekStart,
-        projects: selectedProjectNames,
+        projects: reportProjects,
         topics: selectedTopicNames,
-        template_id: selectedProjectNames.length === 1 ? projectTemplateIds[selectedProjectNames[0]] || selectedTemplateId || undefined : undefined,
+        template_id: reportProjects.length === 1 ? projectTemplateIds[reportProjects[0]] || selectedTemplateId || undefined : undefined,
         status: "draft",
         ...(format === "docx" ? { content_base64: await readFileAsBase64(file) } : { content: await file.text() })
       });
       setReports((current) => upsertWeeklyReport(current, report));
       setSelectedReportId(report.id);
+      if (projectName) setActiveWeeklyProjectName(projectName);
       await onDraft();
       setMessage("Report imported.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Failed to import report.");
     } finally {
+      setReportImportProjectName(undefined);
       setBusy(undefined);
     }
   }
@@ -2380,7 +2418,7 @@ function WeeklyPanel({
         type="file"
         accept=".md,.markdown,.docx"
         onChange={(event) => {
-          void importReportFile(event.currentTarget.files?.[0]);
+          void importReportFile(event.currentTarget.files?.[0], reportImportProjectName);
           event.currentTarget.value = "";
         }}
       />
@@ -2445,144 +2483,190 @@ function WeeklyPanel({
         </div>
       </section>
 
+      <section className="weekly-project-tabs-panel">
+        <div className="section-head-row">
+          <div>
+            <span className="type-pill type-decision">Active Projects</span>
+            <h3>{selectedProjectNames.length} of {activeProjects.length} selected</h3>
+          </div>
+          <div className="project-selection-actions">
+            <button className="mini-button" type="button" onClick={() => setSelectedProjectNames(activeProjects.map((project) => project.name))}>
+              All
+            </button>
+            <button className="mini-button" type="button" onClick={() => setSelectedProjectNames([])}>
+              Clear
+            </button>
+          </div>
+        </div>
+        <div className="weekly-project-tabs" role="tablist" aria-label="Weekly projects">
+          {activeProjects.map((project) => {
+            const knowledgeCount = projectKnowledge.get(project.name)?.length ?? 0;
+            const projectReportCount = reports.filter((report) => report.project_names.includes(project.name)).length;
+            const isActive = activeWeeklyProjectName === project.name;
+            const isSelected = selectedProjectNames.includes(project.name);
+            return (
+              <button
+                className={isActive ? "weekly-project-tab active" : "weekly-project-tab"}
+                key={project.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveWeeklyProjectName(project.name)}
+              >
+                <strong>{project.name}</strong>
+                <span>{knowledgeCount} knowledge · {projectReportCount} reports</span>
+                <small>{isSelected ? "selected" : "excluded"}</small>
+              </button>
+            );
+          })}
+          {activeProjects.length === 0 ? <div className="compact-empty">No active projects</div> : null}
+        </div>
+      </section>
+
       <div className="weekly-layout">
         <aside className="weekly-info-column">
-          <section className="weekly-section">
-            <div className="section-head-row">
-              <div>
-                <span className="type-pill type-progress">Week Scope</span>
-                <h3>{selectedSourceCount} selected knowledge items</h3>
-              </div>
-            </div>
-            <div className="weekly-scope-grid">
-              <Metric label="Active projects" value={activeProjects.length} />
-              <Metric label="Selected" value={selectedProjectNames.length} />
-              <Metric label="Reports" value={reports.length} />
-              <Metric label="Open gaps" value={threads.filter((thread) => thread.type === "gap" && thread.status !== "archived").length} />
-            </div>
-            <div className="field-grid compact-fields">
-              <label>
-                <span>Topics</span>
-                <input
-                  value={topicText}
-                  onChange={(event) => setTopicText(event.target.value)}
-                  placeholder={topics.slice(0, 3).map((topic) => topic.name).join(", ")}
-                />
-              </label>
-              <label>
-                <span>Knowledge from</span>
-                <input type="date" value={knowledgeFrom} onChange={(event) => setKnowledgeFrom(event.target.value)} />
-              </label>
-              <label>
-                <span>Knowledge to</span>
-                <input type="date" value={knowledgeTo} onChange={(event) => setKnowledgeTo(event.target.value)} />
-              </label>
-            </div>
-          </section>
-
-          <section className="weekly-section">
-            <div className="section-head-row">
-              <div>
-                <span className="type-pill type-decision">Active Projects</span>
-                <h3>{selectedProjectNames.length} selected by default</h3>
-              </div>
-              <div className="project-selection-actions">
-                <button className="mini-button" type="button" onClick={() => setSelectedProjectNames(activeProjects.map((project) => project.name))}>
-                  All
-                </button>
-                <button className="mini-button" type="button" onClick={() => setSelectedProjectNames([])}>
-                  Clear
-                </button>
-              </div>
-            </div>
-            <div className="weekly-project-list">
-              {activeProjects.map((project) => {
-                const knowledge = projectKnowledge.get(project.name) ?? [];
-                const isSelected = selectedProjectNames.includes(project.name);
-                const templateId = projectTemplateIds[project.name] || selectedTemplateId;
-                return (
-                  <article className={isSelected ? "weekly-project-card active" : "weekly-project-card"} key={project.id}>
-                    <div className="weekly-project-card-head">
-                      <button className={isSelected ? "selection-chip active" : "selection-chip"} type="button" onClick={() => toggleProject(project.name)}>
-                        {isSelected ? "Selected" : "Include"}
-                      </button>
-                      <div>
-                        <strong>{project.name}</strong>
-                        <span>{knowledge.length} knowledge items this window</span>
-                      </div>
-                    </div>
-                    <div className="project-template-row">
-                      <label>
-                        <span>Weekly template</span>
-                        <select
-                          value={templateId}
-                          onChange={(event) =>
-                            setProjectTemplateIds((current) => ({
-                              ...current,
-                              [project.name]: event.target.value
-                            }))
-                          }
-                        >
-                          {templates.map((template) => (
-                            <option value={template.id} key={template.id}>
-                              {template.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        className="mini-button"
-                        type="button"
-                        onClick={() => {
-                          setTemplateImportProjectName(project.name);
-                          templateImportRef.current?.click();
-                        }}
-                      >
-                        <FileUp size={15} />
-                        <span>Import</span>
-                      </button>
-                    </div>
-                    <div className="project-knowledge-list">
-                      {knowledge.slice(0, 3).map((entry) => (
-                        <span key={entry.id}>{entry.summary}</span>
-                      ))}
-                      {knowledge.length === 0 ? <span>No confirmed knowledge in this window</span> : null}
-                    </div>
-                  </article>
-                );
-              })}
-              {activeProjects.length === 0 ? <div className="compact-empty">No active projects</div> : null}
-            </div>
-          </section>
-
-          <section className="weekly-report-list">
-            <div className="section-head-row">
-              <div>
-                <span className="type-pill type-progress">Reports</span>
-                <h3>{reportsLoading ? "Loading" : reports.length}</h3>
-              </div>
-              <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => reportImportRef.current?.click()}>
-                <FileUp size={15} />
-                <span>Import</span>
-              </button>
-            </div>
-
-            <div className="report-list-scroll">
-              {reports.map((report) => (
+          {activeWeeklyProject ? (
+            <>
+              <section className="weekly-section">
+                <div className="section-head-row">
+                  <div>
+                    <span className="type-pill type-progress">Project</span>
+                    <h3>{activeWeeklyProject.name}</h3>
+                  </div>
+                  <button className={activeProjectSelected ? "selection-chip active" : "selection-chip"} type="button" onClick={() => toggleProject(activeWeeklyProject.name)}>
+                    {activeProjectSelected ? "Selected" : "Include"}
+                  </button>
+                </div>
+                <div className="weekly-scope-grid">
+                  <Metric label="Knowledge" value={activeProjectKnowledge.length} />
+                  <Metric label="Reports" value={activeProjectReports.length} />
+                  <Metric label="Selected total" value={selectedSourceCount} />
+                </div>
                 <button
-                  className={report.id === selectedReportId ? "report-row active" : "report-row"}
-                  key={report.id}
+                  className="primary-button"
+                  disabled={Boolean(busy) || !activeProjectTemplateId}
                   type="button"
-                  onClick={() => setSelectedReportId(report.id)}
+                  onClick={() => void generateProjectReports([activeWeeklyProject.name])}
                 >
-                  <strong>{report.title}</strong>
-                  <span>{report.project_names.join(", ") || "No project"}</span>
-                  <span className={`status-dot status-${report.status}`}>{report.status}</span>
+                  {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
+                  <span>Generate Project Report</span>
                 </button>
-              ))}
-              {!reportsLoading && reports.length === 0 ? <div className="compact-empty">No reports for this week</div> : null}
+              </section>
+
+              <section className="weekly-section">
+                <div className="section-head-row">
+                  <div>
+                    <span className="type-pill type-idea">Knowledge</span>
+                    <h3>{activeProjectKnowledge.length} items in window</h3>
+                  </div>
+                </div>
+                <div className="field-grid compact-fields">
+                  <label>
+                    <span>Topics</span>
+                    <input
+                      value={topicText}
+                      onChange={(event) => setTopicText(event.target.value)}
+                      placeholder={topics.slice(0, 3).map((topic) => topic.name).join(", ")}
+                    />
+                  </label>
+                  <label>
+                    <span>Knowledge from</span>
+                    <input type="date" value={knowledgeFrom} onChange={(event) => setKnowledgeFrom(event.target.value)} />
+                  </label>
+                  <label>
+                    <span>Knowledge to</span>
+                    <input type="date" value={knowledgeTo} onChange={(event) => setKnowledgeTo(event.target.value)} />
+                  </label>
+                </div>
+                <div className="project-knowledge-list">
+                  {activeProjectKnowledge.slice(0, 8).map((entry) => (
+                    <span key={entry.id}>{entry.summary}</span>
+                  ))}
+                  {activeProjectKnowledge.length === 0 ? <span>No confirmed knowledge in this window</span> : null}
+                </div>
+              </section>
+
+              <section className="weekly-section">
+                <div className="section-head-row">
+                  <div>
+                    <span className="type-pill type-decision">Template</span>
+                    <h3>{activeProjectTemplate?.name ?? selectedTemplate?.name ?? "None"}</h3>
+                  </div>
+                  <button
+                    className="mini-button"
+                    type="button"
+                    onClick={() => {
+                      setTemplateImportProjectName(activeWeeklyProject.name);
+                      templateImportRef.current?.click();
+                    }}
+                  >
+                    <FileUp size={15} />
+                    <span>Import</span>
+                  </button>
+                </div>
+                <label>
+                  <span>Weekly template</span>
+                  <select
+                    value={activeProjectTemplateId}
+                    onChange={(event) =>
+                      setProjectTemplateIds((current) => ({
+                        ...current,
+                        [activeWeeklyProject.name]: event.target.value
+                      }))
+                    }
+                  >
+                    {templates.map((template) => (
+                      <option value={template.id} key={template.id}>
+                        {template.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </section>
+
+              <section className="weekly-report-list">
+                <div className="section-head-row">
+                  <div>
+                    <span className="type-pill type-progress">Reports</span>
+                    <h3>{reportsLoading ? "Loading" : activeProjectReports.length}</h3>
+                  </div>
+                  <button
+                    className="mini-button"
+                    disabled={Boolean(busy)}
+                    type="button"
+                    onClick={() => {
+                      setReportImportProjectName(activeWeeklyProject.name);
+                      reportImportRef.current?.click();
+                    }}
+                  >
+                    <FileUp size={15} />
+                    <span>Import</span>
+                  </button>
+                </div>
+
+                <div className="report-list-scroll">
+                  {activeProjectReports.map((report) => (
+                    <button
+                      className={report.id === selectedReportId ? "report-row active" : "report-row"}
+                      key={report.id}
+                      type="button"
+                      onClick={() => setSelectedReportId(report.id)}
+                    >
+                      <strong>{report.title}</strong>
+                      <span>{report.project_names.join(", ") || "No project"}</span>
+                      <span className={`status-dot status-${report.status}`}>{report.status}</span>
+                    </button>
+                  ))}
+                  {!reportsLoading && activeProjectReports.length === 0 ? <div className="compact-empty">No reports for this project/week</div> : null}
+                </div>
+              </section>
+            </>
+          ) : (
+            <div className="empty-detail">
+              <ClipboardList size={28} />
+              <span>No active projects</span>
             </div>
-          </section>
+          )}
         </aside>
 
         <section className="weekly-editor">
