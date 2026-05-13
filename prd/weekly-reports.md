@@ -244,6 +244,7 @@ UI principles:
 - Do not show a global search box unless it directly searches weekly source knowledge or reports.
 - The page should make the reporting workflow obvious: Week -> Project Tab -> Project Knowledge/Template -> Generate Project Report -> Edit/Review/Export.
 - Below the top calendar, use a Project tab set as the main organizer. Inside the selected Project tab, show the project's knowledge, template management, project report list, and report operations; the right side shows the selected report for that Project and week.
+- Project tabs should be compact navigation tabs, not stretched cards. A single Project must keep an intrinsic tab width; many Projects should scroll horizontally without changing the page structure.
 
 ## API Requirements
 

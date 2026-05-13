@@ -3,6 +3,7 @@ import {
   BookOpen,
   BrainCircuit,
   CalendarDays,
+  ChevronDown,
   CheckCircle2,
   CircleAlert,
   ClipboardList,
@@ -311,6 +312,7 @@ export default function App() {
   }, []);
 
   const realProjects = useMemo(() => projects.filter((project) => project.name !== "Inbox"), [projects]);
+  const activeSidebarProjects = useMemo(() => realProjects.filter((project) => project.status === "active"), [realProjects]);
   const searchPlaceholder = searchPlaceholders[activeView];
   const pageCopy = viewCopy[activeView];
 
@@ -559,6 +561,48 @@ export default function App() {
         <nav className="nav-list">
           {views.map((view) => {
             const Icon = view.icon;
+            if (view.key === "projects") {
+              const projectsOpen = activeView === "projects";
+              return (
+                <div className="nav-project-group" key={view.key}>
+                  <button
+                    className={projectsOpen ? "nav-item active" : "nav-item"}
+                    type="button"
+                    onClick={() => {
+                      setActiveView("projects");
+                      setQuery("");
+                    }}
+                    title={view.label}
+                  >
+                    <Icon size={17} />
+                    <span>{view.label}</span>
+                    <ChevronDown className={projectsOpen ? "nav-caret open" : "nav-caret"} size={15} />
+                  </button>
+
+                  {projectsOpen ? (
+                    <div className="nav-project-list">
+                      <button className={!activeProject ? "project-chip active" : "project-chip"} onClick={() => selectProject(undefined)} type="button">
+                        <span>All</span>
+                        <b>{realProjects.length}</b>
+                      </button>
+                      {activeSidebarProjects.map((project) => (
+                        <button
+                          className={activeProject === project.name ? "project-chip active" : "project-chip"}
+                          key={project.id}
+                          onClick={() => selectProject(project)}
+                          title={project.name}
+                          type="button"
+                        >
+                          <span>{project.name}</span>
+                          <b>{project.entry_count}</b>
+                        </button>
+                      ))}
+                      {activeSidebarProjects.length === 0 ? <div className="nav-project-empty">No active projects</div> : null}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            }
             return (
               <button
                 key={view.key}
@@ -577,25 +621,6 @@ export default function App() {
             );
           })}
         </nav>
-
-        <div className="sidebar-section">
-          <div className="section-title">Projects</div>
-          <button className={!activeProject && activeView === "projects" ? "project-chip active" : "project-chip"} onClick={() => selectProject(undefined)}>
-            <span>All</span>
-            <b>{realProjects.length}</b>
-          </button>
-          {realProjects.slice(0, 8).map((project) => (
-            <button
-              className={activeProject === project.name ? "project-chip active" : "project-chip"}
-              key={project.name}
-              onClick={() => selectProject(project)}
-              title={project.name}
-            >
-              <span>{project.name}</span>
-              <b>{project.entry_count}</b>
-            </button>
-          ))}
-        </div>
       </aside>
 
       <main className="workspace">
@@ -2484,19 +2509,9 @@ function WeeklyPanel({
       </section>
 
       <section className="weekly-project-tabs-panel">
-        <div className="section-head-row">
-          <div>
-            <span className="type-pill type-decision">Active Projects</span>
-            <h3>{selectedProjectNames.length} of {activeProjects.length} selected</h3>
-          </div>
-          <div className="project-selection-actions">
-            <button className="mini-button" type="button" onClick={() => setSelectedProjectNames(activeProjects.map((project) => project.name))}>
-              All
-            </button>
-            <button className="mini-button" type="button" onClick={() => setSelectedProjectNames([])}>
-              Clear
-            </button>
-          </div>
+        <div className="weekly-project-tabs-title">
+          <span className="type-pill type-decision">Active Projects</span>
+          <strong>{selectedProjectNames.length}/{activeProjects.length} selected</strong>
         </div>
         <div className="weekly-project-tabs" role="tablist" aria-label="Weekly projects">
           {activeProjects.map((project) => {
@@ -2513,13 +2528,23 @@ function WeeklyPanel({
                 aria-selected={isActive}
                 onClick={() => setActiveWeeklyProjectName(project.name)}
               >
-                <strong>{project.name}</strong>
-                <span>{knowledgeCount} knowledge · {projectReportCount} reports</span>
-                <small>{isSelected ? "selected" : "excluded"}</small>
+                <span className="weekly-project-tab-main">
+                  <strong>{project.name}</strong>
+                  <small>{isSelected ? "selected" : "excluded"}</small>
+                </span>
+                <span className="weekly-project-tab-meta">{knowledgeCount} knowledge · {projectReportCount} reports</span>
               </button>
             );
           })}
           {activeProjects.length === 0 ? <div className="compact-empty">No active projects</div> : null}
+        </div>
+        <div className="project-selection-actions weekly-project-actions">
+          <button className="mini-button" type="button" onClick={() => setSelectedProjectNames(activeProjects.map((project) => project.name))}>
+            All
+          </button>
+          <button className="mini-button" type="button" onClick={() => setSelectedProjectNames([])}>
+            Clear
+          </button>
         </div>
       </section>
 
