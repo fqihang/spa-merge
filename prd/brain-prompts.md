@@ -81,6 +81,22 @@ Behavior requirements:
 - Produce a restrained one-sentence summary.
 - Avoid exaggeration and fabrication.
 
+### IM Lead Normalization
+
+Goal:
+
+- Turn short, mobile-origin IM messages into clean Lead inputs without losing provenance.
+
+Behavior requirements:
+
+- Treat the IM message text as raw lead content and preserve original channel metadata separately.
+- Infer whether the message appears to be progress, risk, idea, case, decision, todo, knowledge gap, or note.
+- Extract lightweight sender, project, topic, urgency, and follow-up signals only when they are present or strongly implied.
+- Do not assume that a sender, chat name, or group name is the project name unless the message content supports that classification.
+- For terse mobile messages, prefer a concise summary plus one clarification question over over-classification.
+- Keep privacy-sensitive identifiers in metadata rather than assistant-facing summaries unless needed for traceability.
+- For Telegram command messages such as `/lead <text>`, classify only the user's content after the command wrapper while preserving the command in metadata.
+
 ### Thread Proposal
 
 Goal:

@@ -15,6 +15,12 @@ import type {
   ProjectAccessTokenCreated,
   ProjectAccessTokenInput,
   ProjectInput,
+  TelegramIntegrationPatch,
+  TelegramIntegrationPublicConfig,
+  TelegramIntegrationStatus,
+  TelegramIntegrationTestResult,
+  TelegramPairingCode,
+  TelegramSyncResult,
   Thread,
   ThreadInput,
   TopicSummary,
@@ -103,6 +109,30 @@ export async function testBrain(provider: BrainProvider): Promise<BrainTestResul
 
 export async function sendChatMessage(input: ChatRequest): Promise<ChatResponse> {
   return apiSend("/chat", "POST", input);
+}
+
+export async function loadTelegramConfig(): Promise<TelegramIntegrationPublicConfig> {
+  return apiGet("/integrations/telegram/config");
+}
+
+export async function updateTelegramConfig(input: TelegramIntegrationPatch): Promise<TelegramIntegrationPublicConfig> {
+  return apiSend("/integrations/telegram/config", "PATCH", input);
+}
+
+export async function loadTelegramStatus(): Promise<TelegramIntegrationStatus> {
+  return apiGet("/integrations/telegram/status");
+}
+
+export async function testTelegramConfig(botToken?: string): Promise<TelegramIntegrationTestResult> {
+  return apiSend("/integrations/telegram/test", "POST", botToken ? { bot_token: botToken } : {});
+}
+
+export async function createTelegramPairingCode(): Promise<TelegramPairingCode> {
+  return apiSend("/integrations/telegram/pairing-code", "POST", {});
+}
+
+export async function syncTelegramNow(): Promise<TelegramSyncResult> {
+  return apiSend("/integrations/telegram/sync", "POST", {});
 }
 
 export async function captureEntry(input: {

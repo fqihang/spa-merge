@@ -31,7 +31,13 @@ import type {
   ChatMessageInput,
   ChatMode,
   ChatRequest,
-  ChatResponse
+  ChatResponse,
+  TelegramIntegrationPatch,
+  TelegramIntegrationPublicConfig,
+  TelegramIntegrationStatus,
+  TelegramIntegrationTestResult,
+  TelegramPairingCode,
+  TelegramSyncResult
 } from "../shared/types";
 
 export type {
@@ -67,7 +73,13 @@ export type {
   ChatMessageInput,
   ChatMode,
   ChatRequest,
-  ChatResponse
+  ChatResponse,
+  TelegramIntegrationPatch,
+  TelegramIntegrationPublicConfig,
+  TelegramIntegrationStatus,
+  TelegramIntegrationTestResult,
+  TelegramPairingCode,
+  TelegramSyncResult
 };
 
 export interface TopicSummary {

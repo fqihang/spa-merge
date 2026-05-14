@@ -16,6 +16,7 @@ import type {
 } from "../shared/types";
 import { runOpenAICompatibleChatCompletion } from "./brain";
 import { MemoryStore, resolveDbPath } from "./db";
+import { TelegramIntegrationWorker } from "./telegram";
 import {
   brainPromptKeys,
   brainProviderTypes,
@@ -303,8 +304,26 @@ const chatRequestSchema = z
   })
   .strict();
 
+const telegramConfigPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    bot_token: z.string().optional(),
+    poll_interval_ms: z.coerce.number().int().min(1_000).max(60_000).optional(),
+    long_poll_timeout_sec: z.coerce.number().int().min(1).max(50).optional(),
+    auto_ack: z.boolean().optional()
+  })
+  .strict();
+
+const telegramTestSchema = z
+  .object({
+    bot_token: z.string().optional()
+  })
+  .strict()
+  .optional();
+
 export function createServer(store = new MemoryStore()) {
   const app = express();
+  const telegram = new TelegramIntegrationWorker(store);
 
   app.use(cors({ origin: true }));
   app.use(express.json({ limit: "15mb" }));
@@ -337,6 +356,46 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = brainPromptsPatchSchema.parse(request.body);
       response.json(store.updateBrainPrompts(normalizeBrainPromptsPatch(input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/integrations/telegram/config", (_request, response) => {
+    response.json(store.getTelegramIntegrationConfig());
+  });
+
+  app.patch("/integrations/telegram/config", (request, response, next) => {
+    try {
+      const input = telegramConfigPatchSchema.parse(request.body);
+      const config = store.updateTelegramIntegrationConfig(input);
+      telegram.refresh();
+      response.json(config);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/integrations/telegram/status", (_request, response) => {
+    response.json(telegram.getStatus());
+  });
+
+  app.post("/integrations/telegram/test", async (request, response, next) => {
+    try {
+      const input = telegramTestSchema.parse(request.body) ?? {};
+      response.json(await telegram.testConnection(input.bot_token));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/telegram/pairing-code", (_request, response) => {
+    response.status(201).json(store.createTelegramPairingCode());
+  });
+
+  app.post("/integrations/telegram/sync", async (_request, response, next) => {
+    try {
+      response.json(await telegram.syncOnce());
     } catch (error) {
       next(error);
     }
@@ -719,7 +778,8 @@ export function createServer(store = new MemoryStore()) {
     });
   });
 
-  return { app, store };
+  telegram.refresh();
+  return { app, store, telegram };
 }
 
 function normalizeBrainConfigPatch(input: z.infer<typeof brainConfigPatchSchema>): Partial<Record<BrainProvider, BrainLlmProviderPatch>> {
@@ -963,13 +1023,14 @@ function readArg(name: string): string | undefined {
 if (path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1] ?? "")) {
   const port = Number(readArg("--port") ?? process.env.SPA_API_PORT ?? process.env.POA_API_PORT ?? 37621);
   const host = process.env.SPA_API_HOST ?? process.env.POA_API_HOST ?? "127.0.0.1";
-  const { app, store } = createServer();
+  const { app, store, telegram } = createServer();
   const server = app.listen(port, host, () => {
     console.log(`SPA core listening on http://${host}:${port}`);
     console.log(`SQLite: ${resolveDbPath()}`);
   });
 
   const shutdown = () => {
+    telegram.stop();
     server.close(() => {
       store.close();
       process.exit(0);

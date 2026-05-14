@@ -33,6 +33,7 @@ import spaDoctorIcon from "../assets/spa-doctor-icon.png";
 import {
   createLead,
   createProject,
+  createTelegramPairingCode,
   createWeeklyDraft,
   createProjectAccessToken,
   deleteProject,
@@ -46,6 +47,8 @@ import {
   loadLeads,
   loadProjectAccessTokens,
   loadProjects,
+  loadTelegramConfig,
+  loadTelegramStatus,
   loadThreads,
   loadTopics,
   loadWeeklyReports,
@@ -54,12 +57,15 @@ import {
   reviewWeeklyReport,
   revokeProjectAccessToken,
   sendChatMessage,
+  syncTelegramNow,
   testBrain,
+  testTelegramConfig,
   updateBrainConfigs,
   updateBrainPrompt,
   updateEntry,
   updateLead,
   updateProject,
+  updateTelegramConfig,
   updateThread,
   updateWeeklyReport
 } from "./api";
@@ -80,6 +86,9 @@ import type {
   ProjectAccessToken,
   ProjectAccessTokenCreated,
   ProjectInput,
+  TelegramIntegrationPublicConfig,
+  TelegramIntegrationStatus,
+  TelegramPairingCode,
   Thread,
   TopicSummary,
   WeeklyReport,
@@ -111,17 +120,32 @@ const statusLabels: Record<EntryStatus, string> = {
   archived: "Archived"
 };
 
-const views: Array<{ key: ViewKey; label: string; icon: typeof Inbox }> = [
-  { key: "today", label: "Today", icon: CalendarDays },
-  { key: "chat", label: "Chat", icon: MessageSquare },
-  { key: "inbox", label: "Inbox", icon: Inbox },
-  { key: "projects", label: "Projects", icon: ClipboardList },
-  { key: "cases", label: "Cases", icon: BookOpen },
-  { key: "ideas", label: "Ideas", icon: Lightbulb },
-  { key: "gaps", label: "Gaps", icon: CircleAlert },
-  { key: "weekly", label: "Weekly", icon: FileText },
-  { key: "brain", label: "Brain", icon: BrainCircuit },
-  { key: "archive", label: "Archive", icon: Archive }
+type NavItem = { key: ViewKey; label: string; icon: typeof Inbox };
+
+const navSections: Array<{ key: string; title: string; className?: string; items: NavItem[] }> = [
+  {
+    key: "knowledge",
+    title: "Daily Knowledge",
+    items: [
+      { key: "today", label: "Today", icon: CalendarDays },
+      { key: "inbox", label: "Inbox", icon: Inbox },
+      { key: "projects", label: "Projects", icon: ClipboardList },
+      { key: "cases", label: "Cases", icon: BookOpen },
+      { key: "ideas", label: "Ideas", icon: Lightbulb },
+      { key: "gaps", label: "Gaps", icon: CircleAlert },
+      { key: "weekly", label: "Weekly", icon: FileText },
+      { key: "archive", label: "Archive", icon: Archive }
+    ]
+  },
+  {
+    key: "agent",
+    title: "Agent Tools",
+    className: "agent-tools",
+    items: [
+      { key: "chat", label: "Chat", icon: MessageSquare },
+      { key: "brain", label: "Brain", icon: BrainCircuit }
+    ]
+  }
 ];
 
 const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
@@ -131,7 +155,7 @@ const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
   },
   chat: {
     title: "Chat",
-    subtitle: "Assistant conversation over local knowledge, Brain prompts, and recent context."
+    subtitle: "Assistant conversation over local knowledge and recent context."
   },
   inbox: {
     title: "Inbox",
@@ -559,67 +583,72 @@ export default function App() {
         </div>
 
         <nav className="nav-list">
-          {views.map((view) => {
-            const Icon = view.icon;
-            if (view.key === "projects") {
-              const projectsOpen = activeView === "projects";
-              return (
-                <div className="nav-project-group" key={view.key}>
+          {navSections.map((section) => (
+            <div className={section.className ? `nav-section ${section.className}` : "nav-section"} key={section.key}>
+              <div className="nav-section-title">{section.title}</div>
+              {section.items.map((view) => {
+                const Icon = view.icon;
+                if (view.key === "projects") {
+                  const projectsOpen = activeView === "projects";
+                  return (
+                    <div className="nav-project-group" key={view.key}>
+                      <button
+                        className={projectsOpen ? "nav-item active" : "nav-item"}
+                        type="button"
+                        onClick={() => {
+                          setActiveView("projects");
+                          setQuery("");
+                        }}
+                        title={view.label}
+                      >
+                        <Icon size={17} />
+                        <span>{view.label}</span>
+                        <ChevronDown className={projectsOpen ? "nav-caret open" : "nav-caret"} size={15} />
+                      </button>
+
+                      {projectsOpen ? (
+                        <div className="nav-project-list">
+                          <button className={!activeProject ? "project-chip active" : "project-chip"} onClick={() => selectProject(undefined)} type="button">
+                            <span>All</span>
+                            <b>{realProjects.length}</b>
+                          </button>
+                          {activeSidebarProjects.map((project) => (
+                            <button
+                              className={activeProject === project.name ? "project-chip active" : "project-chip"}
+                              key={project.id}
+                              onClick={() => selectProject(project)}
+                              title={project.name}
+                              type="button"
+                            >
+                              <span>{project.name}</span>
+                              <b>{project.entry_count}</b>
+                            </button>
+                          ))}
+                          {activeSidebarProjects.length === 0 ? <div className="nav-project-empty">No active projects</div> : null}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                }
+                return (
                   <button
-                    className={projectsOpen ? "nav-item active" : "nav-item"}
+                    key={view.key}
+                    className={activeView === view.key ? "nav-item active" : "nav-item"}
                     type="button"
                     onClick={() => {
-                      setActiveView("projects");
+                      setActiveView(view.key);
+                      if (view.key !== "projects") setActiveProject(undefined);
                       setQuery("");
                     }}
                     title={view.label}
                   >
                     <Icon size={17} />
                     <span>{view.label}</span>
-                    <ChevronDown className={projectsOpen ? "nav-caret open" : "nav-caret"} size={15} />
                   </button>
-
-                  {projectsOpen ? (
-                    <div className="nav-project-list">
-                      <button className={!activeProject ? "project-chip active" : "project-chip"} onClick={() => selectProject(undefined)} type="button">
-                        <span>All</span>
-                        <b>{realProjects.length}</b>
-                      </button>
-                      {activeSidebarProjects.map((project) => (
-                        <button
-                          className={activeProject === project.name ? "project-chip active" : "project-chip"}
-                          key={project.id}
-                          onClick={() => selectProject(project)}
-                          title={project.name}
-                          type="button"
-                        >
-                          <span>{project.name}</span>
-                          <b>{project.entry_count}</b>
-                        </button>
-                      ))}
-                      {activeSidebarProjects.length === 0 ? <div className="nav-project-empty">No active projects</div> : null}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            }
-            return (
-              <button
-                key={view.key}
-                className={activeView === view.key ? "nav-item active" : "nav-item"}
-                type="button"
-                onClick={() => {
-                  setActiveView(view.key);
-                  if (view.key !== "projects") setActiveProject(undefined);
-                  setQuery("");
-                }}
-                title={view.label}
-              >
-                <Icon size={17} />
-                <span>{view.label}</span>
-              </button>
-            );
-          })}
+                );
+              })}
+            </div>
+          ))}
         </nav>
       </aside>
 
@@ -1506,6 +1535,11 @@ function BrainPanel() {
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [apiKeyEditing, setApiKeyEditing] = useState(false);
   const [prompts, setPrompts] = useState<Record<BrainPromptKey, BrainPromptConfig> | undefined>();
+  const [telegramConfig, setTelegramConfig] = useState<TelegramIntegrationPublicConfig | undefined>();
+  const [telegramStatus, setTelegramStatus] = useState<TelegramIntegrationStatus | undefined>();
+  const [telegramTokenInput, setTelegramTokenInput] = useState("");
+  const [telegramTokenEditing, setTelegramTokenEditing] = useState(false);
+  const [pairingCode, setPairingCode] = useState<TelegramPairingCode | undefined>();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | undefined>();
 
@@ -1513,13 +1547,22 @@ function BrainPanel() {
     let mounted = true;
     async function load() {
       try {
-        const [nextConfig, nextPrompts] = await Promise.all([loadBrainConfig(), loadBrainPrompts()]);
+        const [nextConfig, nextPrompts, nextTelegramConfig, nextTelegramStatus] = await Promise.all([
+          loadBrainConfig(),
+          loadBrainPrompts(),
+          loadTelegramConfig(),
+          loadTelegramStatus()
+        ]);
         if (!mounted) return;
         setConfig(nextConfig);
         setPrompts(nextPrompts);
+        setTelegramConfig(nextTelegramConfig);
+        setTelegramStatus(nextTelegramStatus);
         setProvider(selectInitialBrainProvider(nextConfig));
         setApiKeyInput("");
         setApiKeyEditing(false);
+        setTelegramTokenInput("");
+        setTelegramTokenEditing(false);
       } catch (error) {
         if (!mounted) return;
         setMessage(error instanceof Error ? error.message : "Failed to load brain settings.");
@@ -1532,6 +1575,10 @@ function BrainPanel() {
   }, []);
 
   const providerConfig = config?.providers[provider];
+
+  function patchTelegramConfig(patch: Partial<TelegramIntegrationPublicConfig>) {
+    setTelegramConfig((current) => (current ? { ...current, ...patch } : current));
+  }
 
   function patchProviderConfig(patch: Partial<BrainLlmProviderPublicConfig>) {
     setConfig((current) => {
@@ -1642,6 +1689,103 @@ function BrainPanel() {
     }
   }
 
+  function changeTelegramTokenInput(value: string) {
+    const maskedToken = telegramConfig?.bot_token ?? "";
+    setTelegramTokenEditing(true);
+
+    if (maskedToken && value.startsWith(maskedToken)) {
+      setTelegramTokenInput(value.slice(maskedToken.length));
+      return;
+    }
+    if (maskedToken && maskedToken.startsWith(value)) {
+      setTelegramTokenInput("");
+      return;
+    }
+    setTelegramTokenInput(value);
+  }
+
+  async function saveTelegram() {
+    if (!telegramConfig) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const updated = await updateTelegramConfig({
+        enabled: telegramConfig.enabled,
+        poll_interval_ms: telegramConfig.poll_interval_ms,
+        long_poll_timeout_sec: telegramConfig.long_poll_timeout_sec,
+        auto_ack: telegramConfig.auto_ack,
+        ...(telegramTokenEditing && telegramTokenInput.trim() ? { bot_token: telegramTokenInput } : {})
+      });
+      const status = await loadTelegramStatus();
+      setTelegramConfig(updated);
+      setTelegramStatus(status);
+      setTelegramTokenInput("");
+      setTelegramTokenEditing(false);
+      setMessage(updated.enabled ? "Telegram capture saved and polling." : "Telegram capture saved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Telegram save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function testTelegram() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const result = await testTelegramConfig(telegramTokenEditing && telegramTokenInput.trim() ? telegramTokenInput : undefined);
+      const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
+      setTelegramConfig(nextConfig);
+      setTelegramStatus(nextStatus);
+      setMessage(
+        result.ok
+          ? result.webhook_conflict
+            ? "Telegram token works, but webhook mode is active for this bot."
+            : `Telegram token works${result.bot?.username ? ` for @${result.bot.username}` : ""}.`
+          : `Telegram is not ready: ${result.error ?? "unknown"}`
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Telegram test failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createPairing() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const code = await createTelegramPairingCode();
+      setPairingCode(code);
+      await navigator.clipboard?.writeText(code.code);
+      setMessage("Telegram pairing code generated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Pairing code failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function syncTelegram() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const result = await syncTelegramNow();
+      const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
+      setTelegramConfig(nextConfig);
+      setTelegramStatus(nextStatus);
+      setMessage(
+        result.ok
+          ? `Telegram sync complete: ${result.updates_seen} updates, ${result.leads_created} Leads.`
+          : `Telegram sync failed: ${result.error ?? "unknown"}`
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Telegram sync failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (!config || !providerConfig) {
     return (
       <div className="empty-detail">
@@ -1741,6 +1885,130 @@ function BrainPanel() {
             />
           </label>
         </div>
+      </section>
+
+      <section className="brain-section integration-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-note">Integration</span>
+            <h2>Telegram</h2>
+          </div>
+          <div className="detail-actions">
+            <button className="mini-button" disabled={saving} type="button" onClick={() => void testTelegram()}>
+              <KeyRound size={16} />
+              <span>Test</span>
+            </button>
+            <button className="mini-button" disabled={saving} type="button" onClick={() => void createPairing()}>
+              <Copy size={16} />
+              <span>Pair Code</span>
+            </button>
+            <button className="mini-button" disabled={saving} type="button" onClick={() => void syncTelegram()}>
+              <RefreshCw size={16} />
+              <span>Sync</span>
+            </button>
+            <button className="primary-button" disabled={saving || !telegramConfig} type="button" onClick={() => void saveTelegram()}>
+              {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+              <span>Save Telegram</span>
+            </button>
+          </div>
+        </div>
+
+        {telegramConfig ? (
+          <>
+            <div className="field-grid telegram-config-grid">
+              <label>
+                <span>Bot Token</span>
+                <input
+                  className={telegramConfig.configured && !telegramTokenEditing ? "api-key-masked" : undefined}
+                  type={telegramTokenEditing ? "password" : "text"}
+                  value={telegramTokenEditing ? telegramTokenInput : telegramConfig.bot_token}
+                  onFocus={(event) => {
+                    if (!telegramTokenEditing && telegramConfig.bot_token) event.currentTarget.select();
+                  }}
+                  onBlur={() => {
+                    if (telegramTokenEditing && !telegramTokenInput.trim()) setTelegramTokenEditing(false);
+                  }}
+                  onChange={(event) => changeTelegramTokenInput(event.target.value)}
+                  placeholder={telegramConfig.configured ? "Saved bot token" : "Paste BotFather token"}
+                />
+              </label>
+              <label>
+                <span>Poll Interval</span>
+                <input
+                  type="number"
+                  min="1000"
+                  step="500"
+                  value={telegramConfig.poll_interval_ms}
+                  onChange={(event) => patchTelegramConfig({ poll_interval_ms: Number(event.target.value) })}
+                />
+              </label>
+              <label>
+                <span>Long Poll Timeout</span>
+                <input
+                  type="number"
+                  min="1"
+                  max="50"
+                  step="1"
+                  value={telegramConfig.long_poll_timeout_sec}
+                  onChange={(event) => patchTelegramConfig({ long_poll_timeout_sec: Number(event.target.value) })}
+                />
+              </label>
+              <div className="telegram-toggle-row">
+                <label className="checkbox-field">
+                  <input
+                    type="checkbox"
+                    checked={telegramConfig.enabled}
+                    onChange={(event) => patchTelegramConfig({ enabled: event.target.checked })}
+                  />
+                  <span>Enabled</span>
+                </label>
+                <label className="checkbox-field">
+                  <input
+                    type="checkbox"
+                    checked={telegramConfig.auto_ack}
+                    onChange={(event) => patchTelegramConfig({ auto_ack: event.target.checked })}
+                  />
+                  <span>Auto Ack</span>
+                </label>
+              </div>
+            </div>
+
+            <div className="telegram-status-grid">
+              <span>{telegramStatus?.running ? "Polling" : "Stopped"}</span>
+              <span>{telegramConfig.configured || telegramTokenInput.trim() ? "Token configured" : "Token missing"}</span>
+              <span>{telegramConfig.bot_username ? `@${telegramConfig.bot_username}` : "Bot untested"}</span>
+              <span>{telegramStatus?.paired_chat_count ?? telegramConfig.paired_chats.length} paired chats</span>
+              <span>{telegramStatus?.last_sync_at ? `Last sync ${formatShortDate(telegramStatus.last_sync_at)}` : "No sync yet"}</span>
+              {telegramStatus?.last_error ? <span className="status-warning">{telegramStatus.last_error}</span> : null}
+              {telegramStatus?.webhook_url ? <span className="status-warning">Webhook active</span> : null}
+            </div>
+
+            {pairingCode ? (
+              <div className="pairing-code-panel">
+                <span>Pairing Code</span>
+                <strong>{pairingCode.code}</strong>
+                <small>Expires {formatShortDate(pairingCode.expires_at)}</small>
+              </div>
+            ) : null}
+
+            <div className="paired-chat-list">
+              {telegramConfig.paired_chats.length > 0 ? (
+                telegramConfig.paired_chats.map((chat) => (
+                  <div className="paired-chat-row" key={chat.chat_id}>
+                    <MessageSquare size={16} />
+                    <strong>{chat.display_name || chat.username || chat.chat_id}</strong>
+                    <span>{chat.chat_type}</span>
+                    <span>{chat.enabled ? "Enabled" : "Disabled"}</span>
+                  </div>
+                ))
+              ) : (
+                <div className="empty-inline">No paired Telegram chats</div>
+              )}
+            </div>
+          </>
+        ) : (
+          <div className="empty-inline">Loading Telegram integration</div>
+        )}
       </section>
 
       <section className="brain-section prompt-skill-section">

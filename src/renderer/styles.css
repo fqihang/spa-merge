@@ -86,7 +86,27 @@ button {
 
 .nav-list {
   display: grid;
+  gap: 12px;
+}
+
+.nav-section {
+  display: grid;
   gap: 4px;
+}
+
+.nav-section.agent-tools {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #dfe2d7;
+}
+
+.nav-section-title {
+  margin: 0 8px 5px;
+  color: #7b827d;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: uppercase;
 }
 
 .nav-item,
@@ -1611,6 +1631,131 @@ label span {
   max-width: 980px;
 }
 
+.telegram-config-grid {
+  max-width: 980px;
+}
+
+.telegram-toggle-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-height: 36px;
+}
+
+.checkbox-field {
+  display: inline-flex;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 10px;
+  color: #30423d;
+  background: #edf4ed;
+  border: 1px solid #d7e2d8;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.checkbox-field input {
+  width: 14px;
+  height: 14px;
+  accent-color: #244b45;
+}
+
+.telegram-status-grid {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.telegram-status-grid span {
+  padding: 6px 8px;
+  color: #40534d;
+  background: #edf4ed;
+  border: 1px solid #d7e2d8;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.telegram-status-grid .status-warning {
+  color: #7c4520;
+  background: #fff1d4;
+  border-color: #ead3a3;
+}
+
+.pairing-code-panel {
+  display: grid;
+  grid-template-columns: auto auto 1fr;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: 100%;
+  padding: 10px 12px;
+  background: #fbfaf4;
+  border: 1px solid #e7e1d5;
+  border-radius: 8px;
+}
+
+.pairing-code-panel span,
+.pairing-code-panel small {
+  color: #68736e;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pairing-code-panel strong {
+  color: #18211f;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 16px;
+}
+
+.paired-chat-list {
+  display: grid;
+  gap: 8px;
+}
+
+.paired-chat-row {
+  display: grid;
+  grid-template-columns: auto minmax(140px, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 10px;
+  color: #40534d;
+  background: #fbfaf4;
+  border: 1px solid #e7e1d5;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+.paired-chat-row strong {
+  overflow: hidden;
+  color: #18211f;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.paired-chat-row span {
+  color: #68736e;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.empty-inline {
+  min-height: 38px;
+  padding: 10px 12px;
+  color: #68736e;
+  background: #fbfaf4;
+  border: 1px dashed #d8d1c2;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
 .prompt-skill-section {
   flex: 1;
 }
@@ -1720,6 +1865,7 @@ label span {
 
   .brand div:not(.brand-mark),
   .nav-item span,
+  .nav-section-title,
   .nav-caret,
   .nav-project-list {
     display: none;
@@ -1750,6 +1896,9 @@ label span {
   .action-grid,
   .prompt-skill-row,
   .model-config-grid,
+  .telegram-config-grid,
+  .pairing-code-panel,
+  .paired-chat-row,
   .week-day-grid,
   .weekly-layout,
   .weekly-editor-head,

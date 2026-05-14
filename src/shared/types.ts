@@ -350,6 +350,90 @@ export interface ProjectAccessGrant {
   scopes: ProjectAccessTokenScope[];
 }
 
+export interface TelegramPairedChat {
+  chat_id: string;
+  chat_type: string;
+  user_id?: string;
+  username?: string;
+  display_name?: string;
+  paired_at: string;
+  last_seen_at?: string;
+  enabled: boolean;
+}
+
+export interface TelegramIntegrationConfig {
+  enabled: boolean;
+  bot_token: string;
+  bot_id?: number;
+  bot_username?: string;
+  bot_first_name?: string;
+  poll_interval_ms: number;
+  long_poll_timeout_sec: number;
+  auto_ack: boolean;
+  last_update_id?: number;
+  last_sync_at?: string;
+  last_received_at?: string;
+  last_error?: string;
+  webhook_url?: string;
+  paired_chats: TelegramPairedChat[];
+}
+
+export interface TelegramIntegrationPublicConfig extends Omit<TelegramIntegrationConfig, "bot_token"> {
+  bot_token: string;
+  configured: boolean;
+}
+
+export interface TelegramIntegrationPatch {
+  enabled?: boolean;
+  bot_token?: string;
+  poll_interval_ms?: number;
+  long_poll_timeout_sec?: number;
+  auto_ack?: boolean;
+}
+
+export interface TelegramIntegrationStatus {
+  enabled: boolean;
+  configured: boolean;
+  running: boolean;
+  polling: boolean;
+  bot_username?: string;
+  paired_chat_count: number;
+  last_update_id?: number;
+  last_sync_at?: string;
+  last_received_at?: string;
+  last_error?: string;
+  webhook_url?: string;
+}
+
+export interface TelegramBotIdentity {
+  id: number;
+  username?: string;
+  first_name?: string;
+}
+
+export interface TelegramIntegrationTestResult {
+  ok: boolean;
+  configured: boolean;
+  bot?: TelegramBotIdentity;
+  webhook_url?: string;
+  webhook_conflict?: boolean;
+  error?: string;
+}
+
+export interface TelegramPairingCode {
+  code: string;
+  expires_at: string;
+}
+
+export interface TelegramSyncResult {
+  ok: boolean;
+  updates_seen: number;
+  leads_created: number;
+  paired_chats: number;
+  last_update_id?: number;
+  error?: string;
+}
+
 export const brainProviderTypes = ["openai", "deepseek", "glm", "custom"] as const;
 
 export const brainPromptKeys = [

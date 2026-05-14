@@ -31,6 +31,12 @@ import type {
   ProjectAccessTokenScope,
   ProjectInput,
   ProjectKind,
+  TelegramBotIdentity,
+  TelegramIntegrationConfig,
+  TelegramIntegrationPatch,
+  TelegramIntegrationPublicConfig,
+  TelegramPairedChat,
+  TelegramPairingCode,
   Thread,
   ThreadFilters,
   ThreadInput,
@@ -96,6 +102,31 @@ type ProjectAccessTokenRow = Omit<
   expires_at: string | null;
   last_used_at: string | null;
   revoked_at: string | null;
+};
+type TelegramConfigRow = {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  enabled: 0 | 1;
+  bot_token: string;
+  bot_id: number | null;
+  bot_username: string | null;
+  bot_first_name: string | null;
+  poll_interval_ms: number;
+  long_poll_timeout_sec: number;
+  auto_ack: 0 | 1;
+  last_update_id: number | null;
+  last_sync_at: string | null;
+  last_received_at: string | null;
+  last_error: string | null;
+  webhook_url: string | null;
+};
+type TelegramPairedChatRow = Omit<TelegramPairedChat, "enabled" | "user_id" | "username" | "display_name" | "last_seen_at"> & {
+  user_id: string | null;
+  username: string | null;
+  display_name: string | null;
+  last_seen_at: string | null;
+  enabled: 0 | 1;
 };
 
 interface EntryPatch {
@@ -1102,6 +1133,204 @@ export class MemoryStore {
     return this.listProjectAccessTokens(projectId).find((item) => item.id === tokenId) as ProjectAccessToken;
   }
 
+  getTelegramIntegrationConfig(): TelegramIntegrationPublicConfig {
+    const config = this.getTelegramIntegrationInternalConfig();
+    return {
+      ...config,
+      bot_token: maskApiKey(config.bot_token),
+      configured: Boolean(config.bot_token.trim())
+    };
+  }
+
+  getTelegramIntegrationInternalConfig(): TelegramIntegrationConfig {
+    const row = this.db.prepare("SELECT * FROM telegram_config WHERE id = 'default'").get() as TelegramConfigRow | undefined;
+    return hydrateTelegramConfig(row, this.listTelegramPairedChats());
+  }
+
+  updateTelegramIntegrationConfig(patch: TelegramIntegrationPatch): TelegramIntegrationPublicConfig {
+    const existing = this.getTelegramIntegrationInternalConfig();
+    const now = new Date().toISOString();
+    const nextToken = normalizeSecretPatch(patch.bot_token, existing.bot_token);
+    const tokenChanged = nextToken !== existing.bot_token;
+    const next: TelegramIntegrationConfig = {
+      ...existing,
+      enabled: patch.enabled ?? existing.enabled,
+      bot_token: nextToken,
+      bot_id: tokenChanged ? undefined : existing.bot_id,
+      bot_username: tokenChanged ? undefined : existing.bot_username,
+      bot_first_name: tokenChanged ? undefined : existing.bot_first_name,
+      poll_interval_ms: clampInteger(patch.poll_interval_ms ?? existing.poll_interval_ms, 1_000, 60_000),
+      long_poll_timeout_sec: clampInteger(patch.long_poll_timeout_sec ?? existing.long_poll_timeout_sec, 1, 50),
+      auto_ack: patch.auto_ack ?? existing.auto_ack,
+      last_error: tokenChanged ? undefined : existing.last_error,
+      webhook_url: tokenChanged ? undefined : existing.webhook_url
+    };
+
+    this.saveTelegramConfig(next, now);
+    return this.getTelegramIntegrationConfig();
+  }
+
+  setTelegramBotIdentity(identity: TelegramBotIdentity, webhookUrl?: string): TelegramIntegrationPublicConfig {
+    const config = this.getTelegramIntegrationInternalConfig();
+    this.saveTelegramConfig(
+      {
+        ...config,
+        bot_id: identity.id,
+        bot_username: identity.username,
+        bot_first_name: identity.first_name,
+        webhook_url: webhookUrl?.trim() || undefined,
+        last_error: undefined
+      },
+      new Date().toISOString()
+    );
+    return this.getTelegramIntegrationConfig();
+  }
+
+  updateTelegramSyncState(patch: {
+    last_update_id?: number;
+    last_sync_at?: string;
+    last_received_at?: string;
+    last_error?: string;
+    webhook_url?: string;
+  }): TelegramIntegrationPublicConfig {
+    const config = this.getTelegramIntegrationInternalConfig();
+    this.saveTelegramConfig(
+      {
+        ...config,
+        last_update_id: patch.last_update_id ?? config.last_update_id,
+        last_sync_at: patch.last_sync_at ?? config.last_sync_at,
+        last_received_at: patch.last_received_at ?? config.last_received_at,
+        last_error: patch.last_error,
+        webhook_url: patch.webhook_url ?? config.webhook_url
+      },
+      new Date().toISOString()
+    );
+    return this.getTelegramIntegrationConfig();
+  }
+
+  createTelegramPairingCode(ttlMs = 10 * 60 * 1000): TelegramPairingCode {
+    const now = new Date();
+    const code = randomBytes(3).toString("hex").toUpperCase();
+    const pairing: TelegramPairingCode = {
+      code,
+      expires_at: new Date(now.getTime() + ttlMs).toISOString()
+    };
+    this.db
+      .prepare(
+        `INSERT INTO telegram_pairing_codes (code, created_at, expires_at, used_at)
+          VALUES (@code, @created_at, @expires_at, NULL)`
+      )
+      .run({ ...pairing, created_at: now.toISOString() });
+    return pairing;
+  }
+
+  consumeTelegramPairingCode(code: string): boolean {
+    const normalized = code.trim().toUpperCase();
+    if (!normalized) return false;
+    const now = new Date().toISOString();
+    const row = this.db
+      .prepare("SELECT code FROM telegram_pairing_codes WHERE code = ? AND used_at IS NULL AND expires_at > ?")
+      .get(normalized, now) as { code: string } | undefined;
+    if (!row) return false;
+    this.db.prepare("UPDATE telegram_pairing_codes SET used_at = ? WHERE code = ?").run(now, normalized);
+    return true;
+  }
+
+  pairTelegramChat(input: {
+    chat_id: string;
+    chat_type: string;
+    user_id?: string;
+    username?: string;
+    display_name?: string;
+  }): TelegramPairedChat {
+    const now = new Date().toISOString();
+    const chat: TelegramPairedChat = {
+      chat_id: input.chat_id,
+      chat_type: input.chat_type,
+      user_id: input.user_id,
+      username: input.username,
+      display_name: input.display_name,
+      paired_at: now,
+      last_seen_at: now,
+      enabled: true
+    };
+    this.db
+      .prepare(
+        `INSERT INTO telegram_paired_chats (
+          chat_id, chat_type, user_id, username, display_name, paired_at, last_seen_at, enabled
+        ) VALUES (
+          @chat_id, @chat_type, @user_id, @username, @display_name, @paired_at, @last_seen_at, @enabled
+        )
+        ON CONFLICT(chat_id) DO UPDATE SET
+          chat_type = excluded.chat_type,
+          user_id = excluded.user_id,
+          username = excluded.username,
+          display_name = excluded.display_name,
+          last_seen_at = excluded.last_seen_at,
+          enabled = excluded.enabled`
+      )
+      .run({
+        ...chat,
+        user_id: chat.user_id ?? null,
+        username: chat.username ?? null,
+        display_name: chat.display_name ?? null,
+        last_seen_at: chat.last_seen_at ?? null,
+        enabled: chat.enabled ? 1 : 0
+      });
+    return chat;
+  }
+
+  listTelegramPairedChats(): TelegramPairedChat[] {
+    const rows = this.db.prepare("SELECT * FROM telegram_paired_chats ORDER BY paired_at DESC").all() as TelegramPairedChatRow[];
+    return rows.map(hydrateTelegramPairedChat);
+  }
+
+  isTelegramChatAllowed(chatId: string): boolean {
+    const row = this.db
+      .prepare("SELECT chat_id FROM telegram_paired_chats WHERE chat_id = ? AND enabled = 1")
+      .get(chatId) as { chat_id: string } | undefined;
+    return Boolean(row);
+  }
+
+  hasProcessedTelegramMessage(updateId: number, chatId?: string, messageId?: number): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT update_id FROM telegram_processed_updates
+          WHERE update_id = @update_id
+            OR (@chat_id IS NOT NULL AND @message_id IS NOT NULL AND chat_id = @chat_id AND message_id = @message_id)
+          LIMIT 1`
+      )
+      .get({
+        update_id: updateId,
+        chat_id: chatId ?? null,
+        message_id: messageId ?? null
+      }) as { update_id: number } | undefined;
+    return Boolean(row);
+  }
+
+  recordTelegramProcessedMessage(input: {
+    update_id: number;
+    chat_id?: string;
+    message_id?: number;
+    lead_id?: string;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO telegram_processed_updates (
+          update_id, chat_id, message_id, lead_id, processed_at
+        ) VALUES (
+          @update_id, @chat_id, @message_id, @lead_id, @processed_at
+        )`
+      )
+      .run({
+        update_id: input.update_id,
+        chat_id: input.chat_id ?? null,
+        message_id: input.message_id ?? null,
+        lead_id: input.lead_id ?? null,
+        processed_at: new Date().toISOString()
+      });
+  }
+
   getBrainConfig(): BrainConfigResponse {
     return {
       providers: this.readBrainProviders(true)
@@ -1396,6 +1625,52 @@ export class MemoryStore {
         revoked_at TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS telegram_config (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        bot_token TEXT NOT NULL DEFAULT '',
+        bot_id INTEGER,
+        bot_username TEXT,
+        bot_first_name TEXT,
+        poll_interval_ms INTEGER NOT NULL DEFAULT 2500,
+        long_poll_timeout_sec INTEGER NOT NULL DEFAULT 25,
+        auto_ack INTEGER NOT NULL DEFAULT 1,
+        last_update_id INTEGER,
+        last_sync_at TEXT,
+        last_received_at TEXT,
+        last_error TEXT,
+        webhook_url TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS telegram_paired_chats (
+        chat_id TEXT PRIMARY KEY,
+        chat_type TEXT NOT NULL,
+        user_id TEXT,
+        username TEXT,
+        display_name TEXT,
+        paired_at TEXT NOT NULL,
+        last_seen_at TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS telegram_pairing_codes (
+        code TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS telegram_processed_updates (
+        update_id INTEGER PRIMARY KEY,
+        chat_id TEXT,
+        message_id INTEGER,
+        lead_id TEXT REFERENCES leads(id) ON DELETE SET NULL,
+        processed_at TEXT NOT NULL,
+        UNIQUE(chat_id, message_id)
+      );
+
       CREATE INDEX IF NOT EXISTS idx_entries_created_at ON entries(created_at);
       CREATE INDEX IF NOT EXISTS idx_entries_project ON entries(project);
       CREATE INDEX IF NOT EXISTS idx_entries_status ON entries(status);
@@ -1426,6 +1701,8 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_weekly_reports_status ON weekly_reports(status);
       CREATE INDEX IF NOT EXISTS idx_project_access_tokens_project ON project_access_tokens(project_id);
       CREATE INDEX IF NOT EXISTS idx_project_access_tokens_hash ON project_access_tokens(token_hash);
+      CREATE INDEX IF NOT EXISTS idx_telegram_paired_chats_enabled ON telegram_paired_chats(enabled);
+      CREATE INDEX IF NOT EXISTS idx_telegram_processed_updates_message ON telegram_processed_updates(chat_id, message_id);
     `);
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_projects_kind ON projects(kind)");
     this.migrateLegacyInboxProjectOnce();
@@ -1455,6 +1732,56 @@ export class MemoryStore {
     }
 
     return providers;
+  }
+
+  private saveTelegramConfig(config: TelegramIntegrationConfig, updatedAt: string): void {
+    const createdAt = this.db
+      .prepare("SELECT created_at FROM telegram_config WHERE id = 'default'")
+      .get() as { created_at: string } | undefined;
+    this.db
+      .prepare(
+        `INSERT INTO telegram_config (
+          id, created_at, updated_at, enabled, bot_token, bot_id, bot_username, bot_first_name,
+          poll_interval_ms, long_poll_timeout_sec, auto_ack, last_update_id, last_sync_at,
+          last_received_at, last_error, webhook_url
+        ) VALUES (
+          'default', @created_at, @updated_at, @enabled, @bot_token, @bot_id, @bot_username, @bot_first_name,
+          @poll_interval_ms, @long_poll_timeout_sec, @auto_ack, @last_update_id, @last_sync_at,
+          @last_received_at, @last_error, @webhook_url
+        )
+        ON CONFLICT(id) DO UPDATE SET
+          updated_at = excluded.updated_at,
+          enabled = excluded.enabled,
+          bot_token = excluded.bot_token,
+          bot_id = excluded.bot_id,
+          bot_username = excluded.bot_username,
+          bot_first_name = excluded.bot_first_name,
+          poll_interval_ms = excluded.poll_interval_ms,
+          long_poll_timeout_sec = excluded.long_poll_timeout_sec,
+          auto_ack = excluded.auto_ack,
+          last_update_id = excluded.last_update_id,
+          last_sync_at = excluded.last_sync_at,
+          last_received_at = excluded.last_received_at,
+          last_error = excluded.last_error,
+          webhook_url = excluded.webhook_url`
+      )
+      .run({
+        created_at: createdAt?.created_at ?? updatedAt,
+        updated_at: updatedAt,
+        enabled: config.enabled ? 1 : 0,
+        bot_token: config.bot_token,
+        bot_id: config.bot_id ?? null,
+        bot_username: config.bot_username ?? null,
+        bot_first_name: config.bot_first_name ?? null,
+        poll_interval_ms: config.poll_interval_ms,
+        long_poll_timeout_sec: config.long_poll_timeout_sec,
+        auto_ack: config.auto_ack ? 1 : 0,
+        last_update_id: config.last_update_id ?? null,
+        last_sync_at: config.last_sync_at ?? null,
+        last_received_at: config.last_received_at ?? null,
+        last_error: config.last_error ?? null,
+        webhook_url: config.webhook_url ?? null
+      });
   }
 
   private replaceTopics(entryId: string, topics: string[]): void {
@@ -2040,11 +2367,52 @@ function hydrateBrainProvider(row: BrainProviderRow): BrainLlmProviderConfig {
 }
 
 function normalizeBrainApiKeyPatch(input: string | undefined, existingApiKey: string): string {
+  return normalizeSecretPatch(input, existingApiKey);
+}
+
+function normalizeSecretPatch(input: string | undefined, existingSecret: string): string {
   const value = input?.trim();
-  if (!value || value === maskApiKey(existingApiKey)) {
-    return existingApiKey;
+  if (!value || value === maskApiKey(existingSecret)) {
+    return existingSecret;
   }
   return value;
+}
+
+function clampInteger(value: number, min: number, max: number): number {
+  const normalized = Number.isFinite(value) ? Math.trunc(value) : min;
+  return Math.min(Math.max(normalized, min), max);
+}
+
+function hydrateTelegramConfig(row: TelegramConfigRow | undefined, pairedChats: TelegramPairedChat[]): TelegramIntegrationConfig {
+  return {
+    enabled: Boolean(row?.enabled),
+    bot_token: row?.bot_token ?? "",
+    bot_id: row?.bot_id ?? undefined,
+    bot_username: row?.bot_username ?? undefined,
+    bot_first_name: row?.bot_first_name ?? undefined,
+    poll_interval_ms: clampInteger(row?.poll_interval_ms ?? 2500, 1_000, 60_000),
+    long_poll_timeout_sec: clampInteger(row?.long_poll_timeout_sec ?? 25, 1, 50),
+    auto_ack: row?.auto_ack === undefined ? true : Boolean(row.auto_ack),
+    last_update_id: row?.last_update_id ?? undefined,
+    last_sync_at: row?.last_sync_at ?? undefined,
+    last_received_at: row?.last_received_at ?? undefined,
+    last_error: row?.last_error ?? undefined,
+    webhook_url: row?.webhook_url ?? undefined,
+    paired_chats: pairedChats
+  };
+}
+
+function hydrateTelegramPairedChat(row: TelegramPairedChatRow): TelegramPairedChat {
+  return {
+    chat_id: row.chat_id,
+    chat_type: row.chat_type,
+    user_id: row.user_id ?? undefined,
+    username: row.username ?? undefined,
+    display_name: row.display_name ?? undefined,
+    paired_at: row.paired_at,
+    last_seen_at: row.last_seen_at ?? undefined,
+    enabled: Boolean(row.enabled)
+  };
 }
 
 function hydrateBrainPrompt(row: BrainPromptRow): BrainPromptConfig {

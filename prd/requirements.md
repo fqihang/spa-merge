@@ -138,6 +138,70 @@ Acceptance criteria:
 - `PATCH /entries/:id` updates mutable entry fields.
 - CLI capture can save a lead or confirmed memory entry depending on command semantics.
 
+### Mobile IM Lead Capture
+
+2026-05-13 requirement:
+
+- SPA should support mobile-office capture from one or more IM channels so the user can send a message from a phone and have SPA create a Lead.
+- IM capture should be channel-agnostic: each connector must normalize incoming messages into the existing `POST /leads` model instead of creating a separate IM-specific object.
+- Recommended first connector is Feishu/Lark when the user's work context already uses Feishu/Lark, because it supports mobile chat, bot conversations, message receive events, and enterprise identity.
+- Recommended solo/personal fallback is Telegram Bot when network access allows it, because the desktop SPA can poll bot updates without requiring a public inbound URL.
+- WeCom, Slack, DingTalk, and WhatsApp Business should be treated as later connectors for specific ecosystems rather than the default first integration.
+- Each inbound IM lead should preserve channel, sender identity when available, conversation or chat id, message id, timestamp, text, attachment metadata, and original payload reference in Lead metadata.
+- Duplicate delivery from IM platforms must be deduplicated by channel plus message id before creating a lead.
+- SPA should acknowledge successful capture back to the originating IM channel when the channel supports replies.
+- IM connectors must not require users to manually classify project, topic, or entry type at capture time; Brain triage should infer these later and preserve uncertainty as gaps.
+- Local-first deployments should prefer connector modes that do not require exposing the user's Mac on a public HTTPS endpoint when a platform supports long polling or outbound long connections.
+
+Acceptance criteria:
+
+- Sending a text message to a configured IM bot creates one Lead in Inbox with source `im:<channel>`.
+- Re-sending or re-delivering the same IM event does not create duplicate leads.
+- Lead metadata stores enough source information to trace the Lead back to the IM message.
+- SPA can run the existing lead processing pipeline on IM-created leads without a separate workflow.
+- If the IM connector is disconnected or credentials are incomplete, SPA shows a clear setup or sync error and does not silently drop messages.
+
+### Telegram Bot Lead Capture
+
+2026-05-13 requirement:
+
+- Telegram should be the first mobile IM connector implemented for SPA.
+- Telegram capture should use Bot API long polling through `getUpdates` for the first version so a local-first desktop SPA does not need a public HTTPS webhook endpoint.
+- Telegram webhook mode may be added later for always-on server deployments, but it is not required for the first desktop version.
+- Telegram connector configuration should live in the Brain page under a new Integrations section until a dedicated Agents or Integrations page exists.
+- Telegram connector settings must include enabled state, bot token, bot username or identity from `getMe`, allowed users or chats, poll interval, long-poll timeout, auto-acknowledgement toggle, last sync status, and last error.
+- Bot token must be stored as a secret and masked in public API/UI responses. It must never be written into Lead metadata, logs, or chat replies.
+- The setup UI should support testing the bot token, generating a one-time pairing code, and binding the first Telegram private chat that sends `/start <pairing_code>`.
+- Default access policy should accept messages only from paired private chats. Group chat capture should be disabled by default and, if enabled later, should require explicit allowlisting and either `/lead` command usage or bot mention.
+- Incoming text messages and captions should create Leads with source `im:telegram`.
+- The connector should support basic commands:
+  - `/start <pairing_code>` to pair the chat.
+  - `/help` to explain capture behavior.
+  - `/status` to confirm whether SPA is connected.
+  - `/lead <text>` as an explicit capture form, while ordinary direct messages should also capture by default.
+- Lead metadata for Telegram messages should include update id, message id, message date, chat id, chat type, sender id, sender username or display name when available, command used, media type, caption presence, and connector version.
+- Telegram events must be deduplicated by `update_id` and by chat id plus message id before creating a Lead.
+- The connector should persist the last processed `update_id` so restarts continue from the correct offset.
+- SPA should send a short acknowledgement via `sendMessage` after successful capture when auto-acknowledgement is enabled.
+- If a Telegram webhook is already configured for the bot, SPA should detect this during setup and explain that long polling cannot run until the webhook is cleared or a different bot token is used.
+- If SPA has been offline long enough that Telegram may no longer retain updates, the UI should show a stale-sync warning rather than implying all mobile messages were captured.
+
+Acceptance criteria:
+
+- User can open Brain > Integrations > Telegram, paste a BotFather token, test it, pair a private chat, and enable capture.
+- Sending a Telegram direct message to the paired bot creates exactly one Inbox Lead with source `im:telegram`.
+- Sending `/lead follow up with buyer about renewal risk` creates a Lead whose raw content is `follow up with buyer about renewal risk`, not the command wrapper.
+- Acknowledgement message confirms capture without exposing internal IDs unless the UI design intentionally includes a short trace id.
+- Duplicate Telegram update delivery does not create duplicate Leads.
+- Disabling the Telegram connector stops polling without deleting existing Leads or pairing configuration.
+
+2026-05-13 implementation:
+
+- SPA exposes Telegram integration APIs at `/integrations/telegram/config`, `/integrations/telegram/status`, `/integrations/telegram/test`, `/integrations/telegram/pairing-code`, and `/integrations/telegram/sync`.
+- Telegram configuration, paired chats, pairing codes, and processed update ids are persisted in SQLite.
+- The core service starts or stops a Telegram long-poll worker according to saved connector configuration.
+- Brain includes an Integration section for Telegram token setup, pairing code generation, manual sync, status, and paired chat visibility.
+
 ### Inbox Feature And Lead Processing
 
 Requirements:
@@ -171,15 +235,18 @@ Acceptance criteria:
 - Chat should support knowledge search, knowledge summary, knowledge prompting, knowledge discovery, and follow-up thinking.
 - Chat responses should combine local knowledge plus Brain reasoning, while keeping missing evidence and speculation visible.
 - Chat should help the user manage knowledge, find knowledge, discover connections, and extend thinking into next questions or actions.
+- 2026-05-13 update: Chat must be a pure conversation interface, not a list/detail knowledge browser. Internal data model terms such as `entry` or `MemoryEntry` must not appear in the Chat page UI.
 
 Acceptance criteria:
 
 - The primary navigation includes a Chat page.
+- Chat page uses a full conversation layout with message history, empty-state suggestions, mode shortcuts, and a bottom composer.
+- Chat page does not show dashboard metrics, object lists, object detail panes, or `Select an entry` fallbacks.
 - `POST /chat` accepts a user message and optional conversation history.
 - `POST /chat` selects the active or configured Brain provider and fails clearly if provider settings are incomplete.
 - `POST /chat` sends a chat assistant prompt plus recent local knowledge context to the LLM.
 - Chat UI exposes modes for ask, search, summarize, and discover.
-- The UI shows the latest local context sources considered by the model.
+- The UI may show lightweight source counts or citations within assistant replies, but must not use a persistent right-side context panel by default.
 
 ### Threads
 
@@ -234,7 +301,7 @@ Requirements:
 Page requirements:
 
 - Today: current-work cockpit with lead activity, review needs, failed or waiting agent steps, recent project activity, and weekly readiness. No large capture box and no generic search.
-- Chat: dedicated conversational workspace backed by Brain model configuration and recent local knowledge. It should not be a generic object editor.
+- Chat: pure conversational workspace backed by Brain model configuration and recent local knowledge. It should not be a generic object editor, object browser, or split list/detail page.
 - Inbox: lead queue and processing workbench with New Lead capture, lead statuses, pipeline/agent summaries, and human checkpoint actions.
 - Projects: real project/topic/area management and project knowledge context. No Inbox project and no large capture box.
 - Weekly: report builder with week/project/topic selection, source quality, unconfirmed lead warnings, draft editing, and export/save actions. No generic capture.
@@ -248,6 +315,8 @@ Current frontend IA implementation decision, 2026-05-13:
 - Inbox is the only page with the large New Lead capture form. Quick capture should open Inbox/New Lead rather than Today.
 - Today should present a cockpit/overview of leads, agent work, project context, and artifacts, with no generic capture or generic search.
 - Projects should hide any legacy `Inbox` project returned by older APIs while core/API cleanup is in progress.
+- 2026-05-13 update: The left navigation should not duplicate Projects as a separate lower sidebar section. The primary `Projects` nav item should expand when active to show `All` plus active projects as child choices.
+- 2026-05-13 update: The left navigation must visually separate daily knowledge/product functions from agent-experience tools. Daily Knowledge appears first; Agent Tools appears later as its own section and includes Chat and Brain.
 - Brain remains the current agent/prompt configuration surface until a future rename or dedicated Agents page is implemented.
 
 Acceptance criteria:
@@ -255,6 +324,7 @@ Acceptance criteria:
 - Today, Projects, Weekly, and Agents do not show the global capture form.
 - Search/filter controls are page-specific and labeled according to the object they filter.
 - Inbox remains understandable as a feature while its data model remains lead-based.
+- Chat and Brain appear in the lower Agent Tools navigation section, not mixed into the daily knowledge/function list.
 
 ### Brain Configuration
 
