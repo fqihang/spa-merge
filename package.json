@@ -9,7 +9,9 @@
     "core": "tsx src/core/server.ts",
     "mcp": "tsx src/mcp/server.ts",
     "capture": "tsx src/cli/capture.ts",
+    "capture:image": "tsx src/cli/capture-image.ts",
     "weekly": "tsx src/cli/weekly.ts",
+    "install:macos-image-service": "node scripts/install-macos-image-service.cjs",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build"
   },

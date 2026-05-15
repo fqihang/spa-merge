@@ -16,6 +16,7 @@ import type {
 } from "../shared/types";
 import { runOpenAICompatibleChatCompletion } from "./brain";
 import { MemoryStore, resolveDbPath } from "./db";
+import { captureImageLead, resolveLeadImageDir } from "./lead-assets";
 import { TelegramIntegrationWorker } from "./telegram";
 import {
   brainPromptKeys,
@@ -190,6 +191,23 @@ const createLeadSchema = z.object({
   meta: z.record(z.string(), z.unknown()).optional()
 });
 
+const createImageLeadSchema = z
+  .object({
+    image_url: z.string().min(1).optional(),
+    file_path: z.string().min(1).optional(),
+    content_base64: z.string().min(1).optional(),
+    filename: z.string().optional(),
+    caption: z.string().optional(),
+    source: z.string().optional(),
+    project: z.string().nullable().optional(),
+    topics: z.array(z.string()).optional(),
+    meta: z.record(z.string(), z.unknown()).optional()
+  })
+  .refine(
+    (value) => [value.image_url, value.file_path, value.content_base64].filter((item) => Boolean(item?.trim())).length === 1,
+    "Provide exactly one image_url, file_path, or content_base64."
+  );
+
 const listLeadsSchema = z.object({
   status: z.enum(leadStatuses).optional(),
   source: z.string().optional(),
@@ -339,6 +357,7 @@ export function createServer(store = new MemoryStore()) {
 
   app.use(cors({ origin: true }));
   app.use(express.json({ limit: "15mb" }));
+  app.use("/lead-assets/images", express.static(resolveLeadImageDir(), { fallthrough: false }));
 
   app.get("/health", (_request, response) => {
     response.json({
@@ -547,6 +566,15 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = createLeadSchema.parse(request.body);
       response.status(201).json(store.createLead(input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/leads/image", async (request, response, next) => {
+    try {
+      const input = createImageLeadSchema.parse(request.body);
+      response.status(201).json(await captureImageLead(store, input));
     } catch (error) {
       next(error);
     }

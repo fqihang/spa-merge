@@ -81,6 +81,7 @@ Behavior requirements:
 - Extract project/topic classification tags.
 - Produce a restrained one-sentence summary.
 - Avoid exaggeration and fabrication.
+- 2026-05-15 image lead update: when the Lead modality is `image`, use only provided caption, source URL/filename, OCR, or explicit extracted visual description as evidence. If no visual extraction exists yet, do not infer image contents from the filename alone; tag it as an image/visual signal and ask for context or queue future vision/OCR processing.
 
 ### IM Lead Normalization
 

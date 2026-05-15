@@ -8,6 +8,7 @@ import type {
   ChatResponse,
   Dashboard,
   EntryFilters,
+  ImageLeadInput,
   Lead,
   LeadFilters,
   LeadInput,
@@ -171,6 +172,10 @@ export async function updateEntry(id: string, patch: Partial<MemoryEntry>): Prom
 
 export async function createLead(input: LeadInput): Promise<Lead> {
   return apiSend("/leads", "POST", input);
+}
+
+export async function createImageLead(input: ImageLeadInput): Promise<Lead> {
+  return apiSend("/leads/image", "POST", input);
 }
 
 export async function updateLead(id: string, patch: Partial<Lead>): Promise<Lead> {

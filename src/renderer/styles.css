@@ -787,6 +787,16 @@ select:focus {
   background: #f2f0e7;
 }
 
+.lead-row-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  background: #f3f1e8;
+  border: 1px solid #e6dfd2;
+  border-radius: 8px;
+}
+
 .entry-row-top,
 .entry-row-bottom {
   display: flex;
@@ -981,6 +991,34 @@ select:focus {
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.lead-image-preview {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px;
+  background: #fbfaf4;
+  border: 1px solid #e7e1d5;
+  border-radius: 8px;
+}
+
+.lead-image-preview img {
+  width: 100%;
+  max-height: 420px;
+  object-fit: contain;
+  background: #f3f1e8;
+  border: 1px solid #ebe6da;
+  border-radius: 8px;
+}
+
+.lead-image-preview figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  color: #69756f;
+  font-size: 12px;
 }
 
 .action-grid {

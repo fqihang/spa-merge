@@ -8,6 +8,7 @@ Build a desktop companion that is always present on macOS:
 
 - Dock app and menu bar entry for a visible work-memory presence.
 - Quick capture for project updates, ideas, cases, risks, todos, and knowledge gaps.
+- Image lead capture from macOS Services/Quick Actions, with files stored under `~/Library/Application Support/SPA/lead-assets/images/`.
 - Project CRUD with descriptions that act as future classification context.
 - Lead-first flow: raw signals enter the Inbox feature as Leads, receive knowledge tags and project/topic classification tags, then move through pipeline/agent processing into typed threads and durable memory artifacts.
 - Thread types currently include ideas and gaps; the table uses plain text plus JSON metadata so future plugins can add more thread types.
@@ -35,10 +36,27 @@ http://127.0.0.1:37621
 
 ```bash
 npm run capture -- --project "SPA" --type progress --topic "MCP,周报" "完成了本地记忆核心和桌面工作台原型"
+npm run capture:image -- --caption "Competitor checkout screenshot" /path/to/image.png
 npm run weekly -- --week 2026-05-11 --project "SPA"
 ```
 
 `capture` creates a Lead for the Inbox processing flow. Confirmed durable memory can still be written through the memory APIs.
+`capture:image` copies or downloads an image into the SPA lead asset directory and creates an image Lead in Inbox.
+
+## macOS Image Services
+
+Install the right-click Services/Quick Actions:
+
+```bash
+npm run install:macos-image-service
+```
+
+This installs:
+
+- `Send Image URL to SPA` for browser image URLs or selected image links.
+- `Send Image File to SPA` for local image files.
+
+If the Services menu does not refresh immediately, reopen the browser or log out and back in.
 
 ## MCP
 
@@ -68,6 +86,7 @@ GET /entries
 PATCH /entries/:id
 GET /leads
 POST /leads
+POST /leads/image
 PATCH /leads/:id
 POST /leads/:id/process
 GET /threads

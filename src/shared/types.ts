@@ -115,6 +115,31 @@ export interface LeadInput {
   meta?: Record<string, unknown>;
 }
 
+export interface ImageLeadInput {
+  image_url?: string;
+  file_path?: string;
+  content_base64?: string;
+  filename?: string;
+  caption?: string;
+  source?: string;
+  project?: string | null;
+  topics?: string[];
+  meta?: Record<string, unknown>;
+}
+
+export interface LeadImageAsset {
+  kind: "image";
+  stored_filename: string;
+  relative_path: string;
+  path: string;
+  mime_type: string;
+  byte_size: number;
+  sha256: string;
+  original_url?: string;
+  original_filename?: string;
+  captured_at: string;
+}
+
 export interface Lead {
   id: string;
   created_at: string;

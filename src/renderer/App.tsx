@@ -41,6 +41,7 @@ import {
   deleteProject,
   exportProjectWeeklyReports,
   exportWeeklyReport,
+  getApiBase,
   importWeeklyReport,
   importWeeklyTemplate,
   loadBrainConfig,
@@ -300,6 +301,7 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [activeProject, setActiveProject] = useState<string | undefined>();
   const [activeAgentTab, setActiveAgentTab] = useState<AgentWorkspaceTab>("chat");
+  const [apiBase, setApiBase] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -340,6 +342,23 @@ export default function App() {
 
   useEffect(() => {
     void refresh();
+  }, []);
+
+  useEffect(() => {
+    const refreshOnFocus = () => {
+      if (!document.hidden) void refresh();
+    };
+
+    window.addEventListener("focus", refreshOnFocus);
+    document.addEventListener("visibilitychange", refreshOnFocus);
+    return () => {
+      window.removeEventListener("focus", refreshOnFocus);
+      document.removeEventListener("visibilitychange", refreshOnFocus);
+    };
+  }, []);
+
+  useEffect(() => {
+    void getApiBase().then(setApiBase).catch(() => setApiBase("http://127.0.0.1:37621"));
   }, []);
 
   useEffect(() => {
@@ -811,6 +830,7 @@ export default function App() {
                         <time>{formatShortDate(lead.created_at)}</time>
                       </div>
                       <strong>{lead.summary}</strong>
+                      <LeadImagePreview apiBase={apiBase} lead={lead} mode="thumbnail" />
                       <div className="tag-strip">
                         {lead.knowledge_tags.slice(0, 3).map((tag) => (
                           <span key={tag}>{tag}</span>
@@ -918,6 +938,7 @@ export default function App() {
                   disabled={saving}
                   onSave={handleSaveLead}
                   onProcess={handleProcessLead}
+                  apiBase={apiBase}
                 />
               ) : (
                 <div className="empty-detail">
@@ -1039,6 +1060,26 @@ function InboxPipelineSummary({ leads, threads }: { leads: Lead[]; threads: Thre
         <Metric label="No artifact yet" value={noArtifactCount} />
       </div>
     </section>
+  );
+}
+
+function LeadImagePreview({ lead, apiBase, mode }: { lead: Lead; apiBase: string; mode: "thumbnail" | "detail" }) {
+  const asset = getLeadImageAsset(lead);
+  if (!asset || !apiBase) return null;
+
+  const src = buildLeadImageUrl(apiBase, asset.relativePath);
+  if (mode === "thumbnail") {
+    return <img className="lead-row-image" src={src} alt={asset.label} loading="lazy" />;
+  }
+
+  return (
+    <figure className="lead-image-preview">
+      <img src={src} alt={asset.label} />
+      <figcaption>
+        <span>{asset.label}</span>
+        {asset.byteSize ? <span>{formatBytes(asset.byteSize)}</span> : null}
+      </figcaption>
+    </figure>
   );
 }
 
@@ -1359,13 +1400,15 @@ function LeadPanel({
   threads,
   disabled,
   onSave,
-  onProcess
+  onProcess,
+  apiBase
 }: {
   lead: Lead;
   threads: Thread[];
   disabled: boolean;
   onSave: (lead: Lead) => Promise<void>;
   onProcess: (lead: Lead) => Promise<void>;
+  apiBase: string;
 }) {
   const [draft, setDraft] = useState(lead);
 
@@ -1415,6 +1458,8 @@ function LeadPanel({
           <strong>{draft.status === "threaded" || draft.status === "merged" ? "proposed" : "pending"}</strong>
         </div>
       </div>
+
+      <LeadImagePreview apiBase={apiBase} lead={draft} mode="detail" />
 
       <section className="pipeline-visibility-panel" aria-label="Inbox pipeline visibility">
         <div className="section-head-row">
@@ -4227,6 +4272,36 @@ function currentWeekStart(): string {
   const month = String(monday.getMonth() + 1).padStart(2, "0");
   const date = String(monday.getDate()).padStart(2, "0");
   return `${year}-${month}-${date}`;
+}
+
+function getLeadImageAsset(lead: Lead): { relativePath: string; label: string; byteSize?: number } | undefined {
+  const asset = lead.meta.asset;
+  if (!asset || typeof asset !== "object" || Array.isArray(asset)) return undefined;
+  const record = asset as Record<string, unknown>;
+  if (record.kind !== "image" || typeof record.relative_path !== "string") return undefined;
+
+  const originalFilename = typeof record.original_filename === "string" ? record.original_filename : undefined;
+  const storedFilename = typeof record.stored_filename === "string" ? record.stored_filename : undefined;
+  const byteSize = typeof record.byte_size === "number" ? record.byte_size : undefined;
+  return {
+    relativePath: record.relative_path,
+    label: originalFilename || storedFilename || "Image lead",
+    byteSize
+  };
+}
+
+function buildLeadImageUrl(apiBase: string, relativePath: string): string {
+  const encoded = relativePath
+    .split("/")
+    .map((part) => encodeURIComponent(part))
+    .join("/");
+  return `${apiBase}/lead-assets/images/${encoded}`;
+}
+
+function formatBytes(value: number): string {
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${Math.round(value / 1024)} KB`;
+  return `${(value / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function startOfWeekInput(value: string): string {
