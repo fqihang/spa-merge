@@ -607,6 +607,8 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setActiveView("projects");
+                          setSelectedProjectId(undefined);
+                          setActiveProject(undefined);
                           setQuery("");
                         }}
                         title={view.label}
@@ -618,10 +620,6 @@ export default function App() {
 
                       {projectsOpen ? (
                         <div className="nav-project-list">
-                          <button className={!activeProject ? "project-chip active" : "project-chip"} onClick={() => selectProject(undefined)} type="button">
-                            <span>All</span>
-                            <b>{realProjects.length}</b>
-                          </button>
                           {activeSidebarProjects.map((project) => (
                             <button
                               className={activeProject === project.name ? "project-chip active" : "project-chip"}
