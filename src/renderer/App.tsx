@@ -30,7 +30,7 @@ import {
   Wand2
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import spaDoctorIcon from "../assets/spa-doctor-icon.png";
 import {
   createLead,
@@ -129,16 +129,22 @@ type NavItem = { key: ViewKey; label: string; icon: typeof Inbox };
 
 const navSections: Array<{ key: string; title: string; className?: string; items: NavItem[] }> = [
   {
-    key: "knowledge",
-    title: "Daily Knowledge",
+    key: "workflows",
+    title: "Workflows",
     items: [
       { key: "today", label: "Today", icon: CalendarDays },
       { key: "inbox", label: "Inbox", icon: Inbox },
       { key: "projects", label: "Projects", icon: ClipboardList },
+      { key: "weekly", label: "Weekly", icon: FileText }
+    ]
+  },
+  {
+    key: "artifact-lenses",
+    title: "Artifact Lenses",
+    items: [
       { key: "cases", label: "Cases", icon: BookOpen },
       { key: "ideas", label: "Ideas", icon: Lightbulb },
       { key: "gaps", label: "Gaps", icon: CircleAlert },
-      { key: "weekly", label: "Weekly", icon: FileText },
       { key: "archive", label: "Archive", icon: Archive }
     ]
   },
@@ -348,6 +354,7 @@ export default function App() {
   const activeSidebarProjects = useMemo(() => realProjects.filter((project) => project.status === "active"), [realProjects]);
   const searchPlaceholder = searchPlaceholders[activeView];
   const pageCopy = viewCopy[activeView];
+  const showSearch = Boolean(searchPlaceholder) && !(activeView === "projects" && activeProject);
 
   const filteredEntries = useMemo(() => {
     const now = new Date();
@@ -665,18 +672,9 @@ export default function App() {
           <div>
             <h1>{activeProject ?? pageCopy.title}</h1>
             <p className="view-subtitle">{activeProject ? "Project context for classification and artifact ownership." : pageCopy.subtitle}</p>
-            {activeView === "agent" ? null : (
-              <div className="metrics">
-                <Metric label="Today" value={dashboard.todayCount} />
-                <Metric label="Week" value={dashboard.weekCount} />
-                <Metric label="Inbox" value={dashboard.inboxCount} />
-                <Metric label="Cases" value={dashboard.casesCount} />
-                <Metric label="Gaps" value={dashboard.openGaps} />
-              </div>
-            )}
           </div>
           <div className="topbar-actions">
-            {searchPlaceholder ? (
+            {showSearch ? (
               <div className="search-box">
                 <Search size={16} />
                 <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchPlaceholder} />
@@ -695,6 +693,8 @@ export default function App() {
             <LeadCaptureForm refElement={captureRef} disabled={saving} onSubmit={handleCreateLead} />
           </section>
         ) : null}
+
+        {activeView === "inbox" ? <InboxPipelineSummary leads={leads} threads={threads} /> : null}
 
         {activeView === "today" ? (
           <TodayCockpit
@@ -1005,6 +1005,30 @@ function LeadCaptureForm({
   );
 }
 
+function InboxPipelineSummary({ leads, threads }: { leads: Lead[]; threads: Thread[] }) {
+  const activeLeads = leads.filter((lead) => lead.status !== "archived");
+  const activeLeadIdsWithThreads = new Set(
+    threads.filter((thread) => thread.status !== "archived" && thread.lead_id).map((thread) => thread.lead_id as string)
+  );
+  const hasProposalCount = activeLeads.filter((lead) => activeLeadIdsWithThreads.has(lead.id) || lead.status === "threaded").length;
+  const noArtifactCount = activeLeads.filter((lead) => !activeLeadIdsWithThreads.has(lead.id) && lead.status !== "merged").length;
+
+  return (
+    <section className="scope-summary" aria-label="Inbox lead pipeline summary">
+      <div className="scope-summary-head">
+        <span className="type-pill type-note">Lead Pipeline</span>
+        <strong>Inbox scope</strong>
+      </div>
+      <div className="scope-summary-metrics">
+        <Metric label="New leads" value={activeLeads.filter((lead) => lead.status === "inbox").length} />
+        <Metric label="Needs review" value={activeLeads.filter((lead) => lead.status === "triaged").length} />
+        <Metric label="Has proposal" value={hasProposalCount} />
+        <Metric label="No artifact yet" value={noArtifactCount} />
+      </div>
+    </section>
+  );
+}
+
 function TodayCockpit({
   dashboard,
   leads,
@@ -1023,13 +1047,15 @@ function TodayCockpit({
   onOpenAgentTab: (tab: AgentWorkspaceTab) => void;
 }) {
   const activeLeads = leads.filter((lead) => lead.status !== "archived").slice(0, 4);
-  const activeThreads = threads.filter((thread) => thread.status === "open" || thread.status === "in_review").slice(0, 4);
+  const activeThreadList = threads.filter((thread) => thread.status === "open" || thread.status === "in_review");
+  const activeThreads = activeThreadList.slice(0, 4);
   const recentArtifacts = entries
     .filter((entry) => entry.status !== "archived")
     .slice()
     .sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime())
     .slice(0, 5);
-  const activeProjects = projects.filter((project) => project.status === "active").slice(0, 4);
+  const activeProjectList = projects.filter((project) => project.status === "active");
+  const activeProjects = activeProjectList.slice(0, 4);
 
   return (
     <section className="today-cockpit">
@@ -1059,11 +1085,22 @@ function TodayCockpit({
         </div>
       </div>
 
-      <div className="cockpit-metrics">
-        <Metric label="Leads waiting" value={dashboard.inboxCount} />
-        <Metric label="Week signals" value={dashboard.weekCount} />
-        <Metric label="Open gaps" value={dashboard.openGaps} />
-        <Metric label="Case artifacts" value={dashboard.casesCount} />
+      <div className="cockpit-metric-groups" aria-label="Today grouped cockpit metrics">
+        <MetricGroup label="Attention">
+          <Metric label="Inbox leads" value={dashboard.inboxCount} />
+          <Metric label="Today leads" value={dashboard.todayCount} />
+        </MetricGroup>
+        <MetricGroup label="Pipeline">
+          <Metric label="Open threads" value={activeThreadList.length} />
+          <Metric label="Open gaps" value={dashboard.openGaps} />
+        </MetricGroup>
+        <MetricGroup label="Artifacts">
+          <Metric label="Week entries" value={dashboard.weekCount} />
+          <Metric label="Case entries" value={dashboard.casesCount} />
+        </MetricGroup>
+        <MetricGroup label="Context">
+          <Metric label="Active projects" value={activeProjectList.length} />
+        </MetricGroup>
       </div>
 
       <div className="cockpit-grid">
@@ -4066,6 +4103,15 @@ function Metric({ label, value }: { label: string; value: number }) {
       <b>{value}</b>
       {label}
     </span>
+  );
+}
+
+function MetricGroup({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <section className="metric-group" aria-label={label}>
+      <span>{label}</span>
+      <div>{children}</div>
+    </section>
   );
 }
 

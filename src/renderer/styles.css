@@ -381,6 +381,38 @@ h3 {
   border-radius: 8px;
 }
 
+.scope-summary {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: -4px 0 16px;
+  padding: 10px 12px;
+  background: #fffef9;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+}
+
+.scope-summary-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.scope-summary-head strong {
+  color: #23322f;
+  font-size: 13px;
+}
+
+.scope-summary-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
 .capture-form {
   display: grid;
   grid-template-rows: auto minmax(76px, 1fr) auto;
@@ -508,10 +540,34 @@ select:focus {
   gap: 8px;
 }
 
-.cockpit-metrics {
+.cockpit-metric-groups {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.metric-group {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  background: #fffef9;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+}
+
+.metric-group > span {
+  color: #64706b;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.metric-group > div {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 7px;
 }
 
 .cockpit-grid {
@@ -2267,8 +2323,9 @@ label span {
     justify-content: flex-start;
   }
 
-  .cockpit-grid,
-  .pipeline-strip,
+	  .cockpit-grid,
+	  .cockpit-metric-groups,
+	  .pipeline-strip,
   .action-grid,
   .project-workspace-head,
   .project-overview-grid,
@@ -2287,9 +2344,18 @@ label span {
   .chat-composer,
   .project-template-row,
   .token-create-row,
-  .token-once {
-    grid-template-columns: 1fr;
-  }
+	  .token-once {
+	    grid-template-columns: 1fr;
+	  }
+
+	  .scope-summary {
+	    flex-direction: column;
+	    align-items: flex-start;
+	  }
+
+	  .scope-summary-metrics {
+	    justify-content: flex-start;
+	  }
 
   .brain-section-head,
   .prompt-skill-actions {

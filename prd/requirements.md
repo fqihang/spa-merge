@@ -76,6 +76,16 @@ Domain data:
 - `MemoryEntry`: confirmed reusable knowledge, not raw input.
 - `Thread`: ongoing idea, gap, research, or decision line.
 
+Information architecture taxonomy, 2026-05-15 update:
+
+- Time lenses: `Today`, `Week`, date ranges, and calendar selections. These are filters or cockpit scopes, not durable data objects.
+- Feature surfaces: `Inbox`, `Weekly`, `Agent`, `Archive`, and `Today`. These are user workflows, not stored ownership values.
+- Domain objects: `Lead`, `Project`, `MemoryEntry`, `Thread`, `WeeklyReport`, `WeeklyTemplate`, `PipelineRun`, `AgentStep`, and `Artifact`.
+- Artifact or thread type lenses: `Cases`, `Ideas`, `Gaps`, decisions, reports, and similar views. These may be cross-project retrieval views or Project-scoped tabs, but they must be visually distinguished from feature surfaces and time lenses.
+- Metrics and badges must state or imply a clear scope and object type. A UI row must not place time lenses, feature surfaces, and artifact/data types beside each other as equivalent concepts.
+- A count shown in the UI must map to a named data source and scope: for example "Project Leads", "Open Project Gaps", "Reports This Week", or "Inbox Leads Needing Review".
+- If a concept is only a workflow or lens, it should be rendered as navigation, a tab, a filter, or a calendar control rather than as a peer object metric.
+
 Workflow states:
 
 - Lead states should express processing lifecycle, such as captured, processing, needs review, materialized, archived, or dismissed.
@@ -361,18 +371,22 @@ Requirements:
 - A large capture text box should appear only where lead creation is the primary task, especially Inbox/New Lead.
 - Search should appear only when the page's primary task is finding or filtering a set of objects.
 - Shared navigation can include a lightweight global New Lead action, but it must not dominate every page.
+- 2026-05-15 update: remove the global mixed metrics strip from non-cockpit pages. Page headers should show page identity, current scope, and page-local primary actions only.
+- 2026-05-15 update: dashboard-style metrics are allowed on Today because Today is the cockpit, but they must be grouped by concept type instead of mixing time windows, feature queues, and artifact types in one undifferentiated row.
+- 2026-05-15 update: Project headers must show only Project-scoped object counts and state, such as Leads, Knowledge, Threads, Reports, Agent Runs, Open Gaps, and Access. They must not show global Today, Week, or Inbox counts.
+- 2026-05-15 update: Ideas, Gaps, and Cases should be treated as artifact/thread lenses or views, not as peer concepts beside Today, Week, or Inbox. They may appear under Artifacts/Threads or inside Project tabs depending on the page context.
 
 Page requirements:
 
-- Today: current-work cockpit with lead activity, review needs, failed or waiting agent steps, recent project activity, and weekly readiness. No large capture box and no generic search.
+- Today: current-work cockpit with lead activity, review needs, failed or waiting agent steps, recent project activity, and weekly readiness. It may show grouped dashboard metrics, but each group must name its concept family, such as Attention, Pipeline, Artifacts, and Reporting. No large capture box and no generic search.
 - Chat: pure conversational workspace backed by Brain model configuration and recent local knowledge. It should not be a generic object editor, object browser, or split list/detail page.
-- Inbox: lead queue and processing workbench with New Lead capture, lead statuses, pipeline/agent summaries, and human checkpoint actions.
-- Projects: real project/topic/area workspaces with overview, leads, knowledge, threads, reports, agent runs, and access. No Inbox project and no large capture box.
-- Weekly: report builder with week/project/topic selection, source quality, unconfirmed lead warnings, draft editing, and export/save actions. No generic capture.
+- Inbox: lead queue and processing workbench with New Lead capture, lead statuses, pipeline/agent summaries, and human checkpoint actions. Header or summary counts should be lead/pipeline scoped, such as New Leads, Needs Review, Has Proposal, and No Artifact Yet.
+- Projects: real project/topic/area workspaces with overview, leads, knowledge, threads, reports, agent runs, and access. No Inbox project, no large capture box, and no global metric strip. Project index should show project cards/list and creation affordance; a selected Project should show a Project workspace header and tabs.
+- Weekly: report builder with week/project/topic selection, source quality, unconfirmed lead warnings, draft editing, and export/save actions. The calendar/week selector is the top time lens. Project tabs/cards below it own their knowledge, template, generation, reports, and status. No generic capture and no global metric strip.
 - Agents: agent and pipeline configuration, prompt editing, model/provider settings, schemas, recent runs, and test playground. No generic capture.
 - Agent: 2026-05-14 update, Agent is the top-level left-nav workspace for agent-facing surfaces. It should contain second-level entries such as Chat, Brain, Integrations, Agent API, Skills, and Runs.
 - Integrations: Agent second-level surface for Telegram, future office IMs, webhook connectors, and skill/API message routes. It owns credentials, pairing, health, permissions, default routing modes, and connector logs.
-- Artifacts or Knowledge: confirmed memory, cases, decisions, threads, PRD updates, and reports. Search is appropriate here because retrieval is the core task.
+- Artifacts or Knowledge: confirmed memory, cases, decisions, threads, PRD updates, and reports. Search is appropriate here because retrieval is the core task. Cases, Ideas, and Gaps may be filters or subviews here if they are represented as type lenses over real artifacts/threads.
 - Archive: recovery and audit view for archived leads, threads, memories, reports, and dismissed suggestions. Search and object filters are appropriate.
 
 Current frontend IA implementation decision, 2026-05-13:
@@ -381,7 +395,7 @@ Current frontend IA implementation decision, 2026-05-13:
 - Inbox is the only page with the large New Lead capture form. Quick capture should open Inbox/New Lead rather than Today.
 - Today should present a cockpit/overview of leads, agent work, project context, and artifacts, with no generic capture or generic search.
 - Projects should hide any legacy `Inbox` project returned by older APIs while core/API cleanup is in progress.
-- 2026-05-13 update: The left navigation should not duplicate Projects as a separate lower sidebar section. The primary `Projects` nav item should expand when active to show `All` plus active projects as child choices.
+- 2026-05-15 update: The left navigation should not duplicate Projects as a separate lower sidebar section. The primary `Projects` nav item should expand when active to show real active Projects only; clicking the top-level `Projects` item returns to the all-project index, so no child `All` shortcut is needed.
 - 2026-05-13 update: The left navigation must visually separate daily knowledge/product functions from agent-experience tools. Daily Knowledge appears first; Agent Tools appears later as its own section and includes Chat and Brain.
 - Brain remains the current agent/prompt configuration surface until a future rename or dedicated Agents page is implemented.
 - 2026-05-14 update: the future rename is now decided. Left navigation should expose `Agent` as a first-level entry/group. `Chat`, `Brain`, `Integrations`, and future `Agent API` should appear as second-level entries under Agent rather than as unrelated peer pages.
@@ -397,6 +411,11 @@ Acceptance criteria:
 - Agent opens an Agent Workspace with second-level tabs for `Chat`, `Brain`, `Integrations`, `Agent API`, and `Runs`.
 - Telegram setup moves from Brain to Agent > Integrations without changing stored Telegram configuration semantics.
 - Project workspace tabs expose project-scoped operations instead of flattening project, scope, and reports into separate unrelated panels.
+- Today/Week/Inbox/Cases/Gaps are not shown together as one generic metrics row on Project, Inbox, Weekly, Artifact, or Agent pages.
+- Project pages show only project-scoped metrics or tab counts, and clicking a Project never leaves global dashboard counters in the Project header.
+- Weekly pages use week/calendar controls as time selection, not as a peer metric beside data object counts.
+- Inbox pages use lead pipeline status summaries, not mixed global application counters.
+- Every visible count has an inspectable semantic owner: time lens, feature queue, domain object, workflow state, or artifact/thread type lens.
 
 ### Agent Workspace And Integrations
 
