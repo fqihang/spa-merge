@@ -349,6 +349,7 @@ Requirements:
 - Projects should become first-class workspaces, not only metadata rows.
 - Each Project workspace should eventually expose `Overview`, `Leads`, `Knowledge`, `Threads`, `Reports`, `Agent Runs`, and `Access`.
 - Project workspace is the preferred context for reviewing confirmed knowledge, unresolved gaps, generated reports, and access tokens.
+- 2026-05-15 update: Project daily workspace should prioritize daily operations such as reviewing knowledge, processing leads/threads, and writing weekly reports. Project metadata editing, such as name, status, kind, and description, is a low-frequency settings task and must not occupy the default Project Overview.
 - Weekly report creation should be available through Project Reports, while global Weekly remains a cross-project orchestration view.
 - 2026-05-15 update: Project Reports must be an actionable project-scoped report workspace, not only a list. It should support week selection, knowledge-window selection, project template selection/import, project-scoped weekly generation, report import, report selection, editing, saving, AI review, report export, and project Markdown export.
 - `Inbox` is a feature surface, not a project and not a workflow value stored in the project field.
@@ -384,6 +385,7 @@ Page requirements:
 - Inbox: lead queue and processing workbench with New Lead capture, lead statuses, pipeline/agent summaries, and human checkpoint actions. Header or summary counts should be lead/pipeline scoped, such as New Leads, Needs Review, Has Proposal, and No Artifact Yet.
 - Projects: real project/topic/area workspaces with overview, leads, knowledge, threads, reports, agent runs, and access. No Inbox project, no large capture box, and no global metric strip. Project index should show project cards/list and creation affordance; a selected Project should show a Project workspace header and tabs.
 - 2026-05-15 update: when a user selects a concrete Project from the left navigation, the page is already in that Project context. Do not show a second center Project list or duplicate project picker; the Project workspace should occupy the content area directly. The Project list belongs only to the top-level Projects index.
+- 2026-05-15 update: selected Project Overview should behave as a daily work hub. It should foreground recent knowledge and recent/project weekly report actions, while low-frequency project metadata management belongs under Access/settings rather than the Overview.
 - Weekly: report builder with week/project/topic selection, source quality, unconfirmed lead warnings, draft editing, and export/save actions. The calendar/week selector is the top time lens. Project tabs/cards below it own their knowledge, template, generation, reports, and status. No generic capture and no global metric strip.
 - Agents: agent and pipeline configuration, prompt editing, model/provider settings, schemas, recent runs, and test playground. No generic capture.
 - Agent: 2026-05-14 update, Agent is the top-level left-nav workspace for agent-facing surfaces. It should contain second-level entries such as Chat, Brain, Integrations, Agent API, Skills, and Runs.
@@ -416,6 +418,7 @@ Acceptance criteria:
 - Today/Week/Inbox/Evidence/Gaps are not shown together as one generic metrics row on Project, Inbox, Weekly, Artifact, or Agent pages.
 - Project pages show only project-scoped metrics or tab counts, and clicking a Project never leaves global dashboard counters in the Project header.
 - A selected Project page does not show the same Project again as a middle list item; the left project child navigation is the project selector.
+- A selected Project Overview does not show the Project metadata editor by default; metadata editing remains available from the low-frequency Access/settings area.
 - Weekly pages use week/calendar controls as time selection, not as a peer metric beside data object counts.
 - Inbox pages use lead pipeline status summaries, not mixed global application counters.
 - Every visible count has an inspectable semantic owner: time lens, feature queue, domain object, workflow state, or artifact/thread type lens.

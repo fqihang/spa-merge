@@ -2496,8 +2496,6 @@ function ProjectWorkspace({
       ),
     [project.name, projectLeadIds, threads]
   );
-  const openGaps = projectThreads.filter((thread) => thread.type === "gap" && thread.status !== "archived");
-  const activeReports = reports.filter((report) => report.status !== "ready");
   const latestKnowledge = projectKnowledge.slice(0, 4);
   const latestReports = reports.slice(0, 4);
   const processedLeads = projectLeads.filter((lead) => lead.status !== "inbox");
@@ -2568,15 +2566,13 @@ function ProjectWorkspace({
             <section className="workspace-section">
               <div className="section-head-row">
                 <div>
-                  <span className="type-pill type-progress">Overview</span>
-                  <h3>Project health</h3>
+                  <span className="type-pill type-progress">Knowledge</span>
+                  <h3>Recent knowledge</h3>
                 </div>
-              </div>
-              <div className="workspace-metric-grid">
-                <Metric label="Open gaps" value={openGaps.length} />
-                <Metric label="Processed leads" value={processedLeads.length} />
-                <Metric label="Draft reports" value={activeReports.length} />
-                <Metric label="Entries" value={project.entry_count} />
+                <button className="mini-button" type="button" onClick={() => setActiveTab("knowledge")}>
+                  <BookOpen size={15} />
+                  <span>Open Knowledge</span>
+                </button>
               </div>
               <div className="workspace-card-list">
                 {latestKnowledge.map((entry) => (
@@ -2599,6 +2595,10 @@ function ProjectWorkspace({
                   <span className="type-pill type-decision">Reports</span>
                   <h3>{reportsLoading ? "Loading reports" : "Recent reports"}</h3>
                 </div>
+                <button className="mini-button" type="button" onClick={() => setActiveTab("reports")}>
+                  <FileText size={15} />
+                  <span>Write Weekly</span>
+                </button>
               </div>
               <div className="workspace-card-list">
                 {latestReports.map((report) => (
@@ -2606,17 +2606,6 @@ function ProjectWorkspace({
                 ))}
                 {!reportsLoading && latestReports.length === 0 ? <div className="compact-empty">No reports for this project yet</div> : null}
               </div>
-            </section>
-
-            <section className="workspace-section project-settings-section">
-              <ProjectPanel
-                project={project}
-                disabled={disabled}
-                onCreate={onCreate}
-                onSave={onSave}
-                onDelete={onDelete}
-                showAccess={false}
-              />
             </section>
           </div>
         ) : null}
@@ -2734,7 +2723,21 @@ function ProjectWorkspace({
           </section>
         ) : null}
 
-        {activeTab === "access" ? <ProjectAccessPanel project={project} /> : null}
+        {activeTab === "access" ? (
+          <div className="project-access-grid">
+            <section className="workspace-section project-settings-section">
+              <ProjectPanel
+                project={project}
+                disabled={disabled}
+                onCreate={onCreate}
+                onSave={onSave}
+                onDelete={onDelete}
+                showAccess={false}
+              />
+            </section>
+            <ProjectAccessPanel project={project} />
+          </div>
+        ) : null}
       </div>
     </div>
   );

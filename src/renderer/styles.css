@@ -1165,6 +1165,12 @@ label span {
   gap: 12px;
 }
 
+.project-access-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 12px;
+}
+
 .workspace-section {
   display: grid;
   gap: 12px;
@@ -1179,6 +1185,10 @@ label span {
   grid-column: 1 / -1;
   padding: 0;
   overflow: hidden;
+}
+
+.project-access-grid .project-settings-section {
+  grid-column: auto;
 }
 
 .workspace-section.project-settings-section .detail-form {
@@ -2340,6 +2350,7 @@ label span {
   .action-grid,
   .project-workspace-head,
   .project-overview-grid,
+  .project-access-grid,
   .trace-grid,
   .prompt-skill-row,
   .model-config-grid,
