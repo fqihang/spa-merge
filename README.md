@@ -58,6 +58,14 @@ This installs:
 
 If the Services menu does not refresh immediately, reopen the browser or log out and back in.
 
+For Chrome's native image right-click menu, use the unpacked extension in:
+
+```txt
+extensions/chrome-image-lead
+```
+
+Load it from `chrome://extensions` with Developer Mode enabled, then right-click an image and choose `Send image to SPA`.
+
 ## MCP
 
 Run the local MCP server:

@@ -154,7 +154,8 @@ Requirements:
 - 2026-05-15 update: Lead capture must support image inputs in addition to text. An image Lead represents a visual work signal, such as a webpage screenshot, product UI, chart, competitor reference, design issue, or evidence image.
 - Image Lead assets should be stored as durable local files under the SPA application-support asset area, initially `~/Library/Application Support/SPA/lead-assets/images/YYYY/MM/DD/`.
 - Image Leads must preserve provenance in metadata, including source channel, original URL or filename, local stored path, mime type, byte size, hash, and capture time.
-- macOS Services/Quick Actions should provide a low-friction path from browser or Finder context menus into SPA image Leads. The first version may use Automator/Services workflows that call the SPA CLI/API; a future packaged version can replace this with a native AppKit service provider if needed.
+- Chrome image right-click capture should be implemented through a Chrome Extension because Chrome does not reliably expose image context-menu objects to macOS Services. The extension should add a `Send image to SPA` image context-menu item and call the local `POST /leads/image` API with the image URL and page provenance.
+- macOS Services/Quick Actions should remain a fallback path for Finder image files and selected image URLs. The first version may use Automator/Services workflows that call the SPA CLI/API; a future packaged version can replace this with a native AppKit service provider if needed.
 - MemoryEntry represents confirmed reusable knowledge. It should be created after triage, review, or explicit user confirmation.
 - Raw lead content must be preserved.
 - Unassigned or not-yet-classified project association must be represented as empty, null, or undefined; it must not be stored as an `Inbox` project assignment.
@@ -165,6 +166,7 @@ Acceptance criteria:
 
 - Inbox capture creates a lead, not a fake `Inbox` project entry.
 - Browser/Finder image capture creates an Inbox Lead with modality `image` and a local image asset file.
+- Chrome image right-click capture shows a `Send image to SPA` menu item when the local unpacked extension is installed.
 - The Inbox UI can show an image Lead preview and preserve the raw source metadata for later AI processing.
 - `POST /entries` remains available for confirmed memory creation and compatibility.
 - `POST /leads/image` accepts an image URL, local file path, or base64 image content and creates an image Lead.
