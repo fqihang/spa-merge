@@ -11,6 +11,7 @@
 - Started Slice A Project Workspace Beta implementation: Projects now use workspace tabs for Overview, Leads, Knowledge, Threads, Reports, Agent Runs, and Access; project access moved into the Access tab, and project-scoped lead/thread filter APIs were added.
 - Implemented the minimum Project Reports workspace: a Project can choose a week/window, generate a project-scoped weekly report, select/edit/save/review/export the report, and export a project/week Markdown bundle. Global Weekly remains the cross-project orchestration surface.
 - Extended Project Reports so template selection/import and finished report import live inside the Project context, matching the decision that true weekly management belongs under Project -> Reports rather than only Global Weekly.
+- Fixed Project workspace list behavior: selecting a specific Project now scopes the center list to that Project instead of continuing to show unrelated Projects.
 - Implemented Slice B/C minimum visibility: Inbox lead detail now shows actual classification/knowledge tags, active thread proposals, and no-artifact reasons; thread and knowledge detail panels now include a minimal Trace panel with source/manual origin and source fields.
 - Added weekly report trace panels in both Project Reports and Global Weekly editors so report artifacts show project/template/week/source-entry/human-status provenance.
 - Implemented the Agent Workspace MVP shell: left navigation now opens Agent, with Chat, Brain, Integrations, Agent API, and Runs tabs; Telegram setup moved from Brain into the Integrations tab.

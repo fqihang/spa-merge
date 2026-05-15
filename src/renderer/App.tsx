@@ -374,10 +374,11 @@ export default function App() {
   const filteredProjects = useMemo(() => {
     const queryText = activeView === "projects" ? query.trim().toLocaleLowerCase() : "";
     return realProjects.filter((project) => {
+      if (activeView === "projects" && activeProject && project.name !== activeProject) return false;
       if (!queryText) return true;
       return [project.name, project.description, project.status].join(" ").toLocaleLowerCase().includes(queryText);
     });
-  }, [activeView, query, realProjects]);
+  }, [activeProject, activeView, query, realProjects]);
 
   const filteredLeads = useMemo(() => {
     const queryText = activeView === "inbox" ? query.trim().toLocaleLowerCase() : "";
