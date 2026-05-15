@@ -727,8 +727,21 @@ export default function App() {
             topics={topics}
             onDraft={refresh}
           />
+        ) : activeView === "projects" && activeProject && selectedProject ? (
+          <section className="project-workspace-shell">
+            <ProjectWorkspace
+              project={selectedProject}
+              disabled={saving}
+              entries={entries}
+              leads={leads}
+              threads={threads}
+              onCreate={handleCreateProject}
+              onSave={handleSaveProject}
+              onDelete={handleDeleteProject}
+            />
+          </section>
         ) : (
-        <section className={activeView === "projects" && selectedProject ? "content-grid project-workspace-grid" : "content-grid"}>
+          <section className={activeView === "projects" && selectedProject ? "content-grid project-workspace-grid" : "content-grid"}>
           <div className="list-pane">
             <div className="pane-header">
               <div>
@@ -928,12 +941,12 @@ export default function App() {
               )
             ) : selectedEntry ? (
               <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} />
-	            ) : (
-	              <div className="empty-detail">
-	                <Pencil size={28} />
-	                <span>{activeView === "evidence" ? "Select evidence" : "Select an entry"}</span>
-	              </div>
-	            )}
+            ) : (
+              <div className="empty-detail">
+                <Pencil size={28} />
+                <span>{activeView === "evidence" ? "Select evidence" : "Select an entry"}</span>
+              </div>
+            )}
           </div>
         </section>
         )}
@@ -2523,7 +2536,6 @@ function ProjectWorkspace({
       <div className="project-workspace-head">
         <div>
           <span className={`project-status status-${project.status}`}>{project.status}</span>
-          <h2>{project.name}</h2>
           <p>{project.description || "No description yet"}</p>
         </div>
         <div className="workspace-metrics">

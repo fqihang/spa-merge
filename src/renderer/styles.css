@@ -501,6 +501,17 @@ select:focus {
   grid-template-columns: minmax(240px, 0.36fr) minmax(0, 1fr);
 }
 
+.project-workspace-shell {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  overflow: auto;
+  overflow-x: hidden;
+  background: #fffef9;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+}
+
 .today-cockpit {
   display: flex;
   flex: 1;
