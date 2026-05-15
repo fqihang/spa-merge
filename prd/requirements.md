@@ -4,7 +4,7 @@ Last updated: 2026-05-15
 
 ## Product Summary
 
-SPA, short for S Personal Assistance, is a local-first, agentic work-intelligence product. It starts from raw leads, runs AI/agent processing pipelines, and turns work signals into reviewed knowledge, decisions, reports, PRD updates, cases, and follow-up artifacts.
+SPA, short for S Personal Assistance, is a local-first, agentic work-intelligence product. It starts from raw leads, runs AI/agent processing pipelines, and turns work signals into reviewed knowledge, decisions, reports, PRD updates, evidence, and follow-up artifacts.
 
 The product should feel like an always-present desktop companion rather than a standalone web page. It has a macOS Dock app, menu bar entry, quick capture entry point, local HTTP API, CLI, MCP server, and external integrations so the user, IM channels, skills, and coding agents can write into or talk through the same memory base.
 
@@ -18,7 +18,7 @@ The product should feel like an always-present desktop companion rather than a s
 
 ## Target User
 
-Primary user: a Mac-based knowledge worker who frequently works across projects, meetings, product research, cases, follow-ups, and weekly reporting.
+Primary user: a Mac-based knowledge worker who frequently works across projects, meetings, product research, evidence, follow-ups, and weekly reporting.
 
 Key needs:
 
@@ -57,7 +57,7 @@ Product surfaces:
 - `Chat`: conversational assistant over local knowledge and Brain model configuration.
 - `Inbox`: lead processing queue and workbench. Inbox is a feature, not a project and not a data entity.
 - `Projects`: real business projects, topics, or areas, presented as workspaces for leads, knowledge, threads, reports, agent runs, and access.
-- `Artifacts` or knowledge views: confirmed memory, cases, threads, decisions, PRD updates, and reports.
+- `Artifacts` or knowledge views: confirmed memory, evidence, threads, decisions, PRD updates, and reports.
 - `Weekly`: report generation and review workspace.
 - `Agent`: top-level agent workspace for Chat, Brain, Integrations, Agent API, skills, prompt/model configuration, and agent pipeline operations.
 - `Integrations`: Agent sub-surface for external IMs, office tools, skill message routes, webhooks, tokens, pairing, and connector health.
@@ -70,7 +70,7 @@ Domain data:
 - `InboundMessage`: normalized external message/event before it becomes chat context, a Lead, or an agent action.
 - `PipelineRun`: one execution of an AI/agent processing flow for a lead or artifact.
 - `AgentStep`: one agent's work inside a pipeline run.
-- `Artifact`: generated or confirmed output such as memory, thread, case, report, PRD update, task, or decision.
+- `Artifact`: generated or confirmed output such as memory, thread, evidence, report, PRD update, task, or decision.
 - `ProvenanceLink`: relationship from an artifact back to source leads, knowledge, pipeline runs, prompts, or human review events.
 - `Project`: true business ownership or classification context.
 - `MemoryEntry`: confirmed reusable knowledge, not raw input.
@@ -81,7 +81,8 @@ Information architecture taxonomy, 2026-05-15 update:
 - Time lenses: `Today`, `Week`, date ranges, and calendar selections. These are filters or cockpit scopes, not durable data objects.
 - Feature surfaces: `Inbox`, `Weekly`, `Agent`, `Archive`, and `Today`. These are user workflows, not stored ownership values.
 - Domain objects: `Lead`, `Project`, `MemoryEntry`, `Thread`, `WeeklyReport`, `WeeklyTemplate`, `PipelineRun`, `AgentStep`, and `Artifact`.
-- Artifact or thread type lenses: `Cases`, `Ideas`, `Gaps`, decisions, reports, and similar views. These may be cross-project retrieval views or Project-scoped tabs, but they must be visually distinguished from feature surfaces and time lenses.
+- Artifact or thread type lenses: `Evidence`, `Ideas`, `Gaps`, decisions, reports, and similar views. These may be cross-project retrieval views or Project-scoped tabs, but they must be visually distinguished from feature surfaces and time lenses.
+- 2026-05-15 rename: the user-facing lens formerly called `Cases` is now `Evidence`. Evidence means positive/negative proof points, examples, incidents, observations, or lesson sources. The underlying entry types may remain `goodcase` and `badcase` until a data migration is worth doing, but UI copy should avoid presenting "case" as a first-class product term.
 - Metrics and badges must state or imply a clear scope and object type. A UI row must not place time lenses, feature surfaces, and artifact/data types beside each other as equivalent concepts.
 - A count shown in the UI must map to a named data source and scope: for example "Project Leads", "Open Project Gaps", "Reports This Week", or "Inbox Leads Needing Review".
 - If a concept is only a workflow or lens, it should be rendered as navigation, a tab, a filter, or a calendar control rather than as a peer object metric.
@@ -104,7 +105,7 @@ Lead
               -> Thread
               -> Weekly Draft
               -> PRD Update
-              -> Case Library Item
+              -> Evidence Library Item
               -> Task / Follow-up
 ```
 
@@ -147,7 +148,7 @@ Supported entry statuses:
 
 Requirements:
 
-- The user can capture project updates, ideas, cases, risks, todos, decisions, knowledge gaps, and notes as leads.
+- The user can capture project updates, ideas, evidence, risks, todos, decisions, knowledge gaps, and notes as leads.
 - New capture should default to creating a Lead that appears in the Inbox feature.
 - 2026-05-13 update: core/API capture semantics must default to Lead creation across the default capture path; confirmed MemoryEntry creation remains available through explicit memory-entry APIs for reviewed knowledge.
 - MemoryEntry represents confirmed reusable knowledge. It should be created after triage, review, or explicit user confirmation.
@@ -374,7 +375,7 @@ Requirements:
 - 2026-05-15 update: remove the global mixed metrics strip from non-cockpit pages. Page headers should show page identity, current scope, and page-local primary actions only.
 - 2026-05-15 update: dashboard-style metrics are allowed on Today because Today is the cockpit, but they must be grouped by concept type instead of mixing time windows, feature queues, and artifact types in one undifferentiated row.
 - 2026-05-15 update: Project headers must show only Project-scoped object counts and state, such as Leads, Knowledge, Threads, Reports, Agent Runs, Open Gaps, and Access. They must not show global Today, Week, or Inbox counts.
-- 2026-05-15 update: Ideas, Gaps, and Cases should be treated as artifact/thread lenses or views, not as peer concepts beside Today, Week, or Inbox. They may appear under Artifacts/Threads or inside Project tabs depending on the page context.
+- 2026-05-15 update: Ideas, Gaps, and Evidence should be treated as artifact/thread lenses or views, not as peer concepts beside Today, Week, or Inbox. They may appear under Artifacts/Threads or inside Project tabs depending on the page context.
 
 Page requirements:
 
@@ -386,7 +387,7 @@ Page requirements:
 - Agents: agent and pipeline configuration, prompt editing, model/provider settings, schemas, recent runs, and test playground. No generic capture.
 - Agent: 2026-05-14 update, Agent is the top-level left-nav workspace for agent-facing surfaces. It should contain second-level entries such as Chat, Brain, Integrations, Agent API, Skills, and Runs.
 - Integrations: Agent second-level surface for Telegram, future office IMs, webhook connectors, and skill/API message routes. It owns credentials, pairing, health, permissions, default routing modes, and connector logs.
-- Artifacts or Knowledge: confirmed memory, cases, decisions, threads, PRD updates, and reports. Search is appropriate here because retrieval is the core task. Cases, Ideas, and Gaps may be filters or subviews here if they are represented as type lenses over real artifacts/threads.
+- Artifacts or Knowledge: confirmed memory, evidence, decisions, threads, PRD updates, and reports. Search is appropriate here because retrieval is the core task. Evidence, Ideas, and Gaps may be filters or subviews here if they are represented as type lenses over real artifacts/threads.
 - Archive: recovery and audit view for archived leads, threads, memories, reports, and dismissed suggestions. Search and object filters are appropriate.
 
 Current frontend IA implementation decision, 2026-05-13:
@@ -411,7 +412,7 @@ Acceptance criteria:
 - Agent opens an Agent Workspace with second-level tabs for `Chat`, `Brain`, `Integrations`, `Agent API`, and `Runs`.
 - Telegram setup moves from Brain to Agent > Integrations without changing stored Telegram configuration semantics.
 - Project workspace tabs expose project-scoped operations instead of flattening project, scope, and reports into separate unrelated panels.
-- Today/Week/Inbox/Cases/Gaps are not shown together as one generic metrics row on Project, Inbox, Weekly, Artifact, or Agent pages.
+- Today/Week/Inbox/Evidence/Gaps are not shown together as one generic metrics row on Project, Inbox, Weekly, Artifact, or Agent pages.
 - Project pages show only project-scoped metrics or tab counts, and clicking a Project never leaves global dashboard counters in the Project header.
 - Weekly pages use week/calendar controls as time selection, not as a peer metric beside data object counts.
 - Inbox pages use lead pipeline status summaries, not mixed global application counters.
@@ -492,7 +493,7 @@ Requirements:
 - Project Reports can select/import templates, import finished reports, export a selected report, and export a project/week Markdown bundle as the first durable project-level file surface.
 - Users can import a finished Markdown or DOCX report back into SPA for the selected week.
 - SPA provides AI review suggestions for a weekly report, but the human decides whether to edit the content or change its status.
-- Weekly drafts should distinguish progress, risks, decisions, cases, todos, and missing signals.
+- Weekly drafts should distinguish progress, risks, decisions, evidence, todos, and missing signals.
 - Weekly drafts should not represent unconfirmed ideas as completed results.
 - Each Project must support access-token generation. Future external tools can use a project token to read that project's personal knowledge and weekly reports according to token scopes.
 

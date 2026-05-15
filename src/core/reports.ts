@@ -6,8 +6,8 @@ const typeHeadings: Record<EntryType, string> = {
   progress: "本周进展",
   decision: "关键决策",
   risk: "风险与阻塞",
-  badcase: "Badcase",
-  goodcase: "Goodcase",
+  badcase: "反向证据",
+  goodcase: "正向证据",
   idea: "Idea",
   gap: "知识缺口",
   todo: "下周计划",
@@ -154,11 +154,11 @@ function missingSignals(entries: MemoryEntry[]): string[] {
 }
 
 function buildKnowledgeSection(entries: MemoryEntry[]): string[] {
-  const cases = entries.filter((entry) => entry.type === "badcase" || entry.type === "goodcase" || entry.type === "gap");
-  if (cases.length === 0) {
-    return ["- 暂无明确案例或知识缺口素材。"];
+  const evidence = entries.filter((entry) => entry.type === "badcase" || entry.type === "goodcase" || entry.type === "gap");
+  if (evidence.length === 0) {
+    return ["- 暂无明确证据或知识缺口素材。"];
   }
-  return cases.slice(0, 8).map((entry) => `- [${entry.type}] ${entry.summary}`);
+  return evidence.slice(0, 8).map((entry) => `- [${entry.type}] ${entry.summary}`);
 }
 
 function buildDecisionNeeds(entries: MemoryEntry[]): string[] {

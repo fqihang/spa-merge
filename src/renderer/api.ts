@@ -55,7 +55,11 @@ export function getApiBase(): Promise<string> {
 }
 
 export async function loadDashboard(): Promise<Dashboard> {
-  return apiGet("/dashboard");
+  const dashboard = (await apiGet("/dashboard")) as Dashboard & { casesCount?: number };
+  return {
+    ...dashboard,
+    evidenceCount: dashboard.evidenceCount ?? dashboard.casesCount ?? 0
+  };
 }
 
 export async function loadEntries(filters: EntryFilters = {}): Promise<MemoryEntry[]> {

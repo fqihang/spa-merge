@@ -195,7 +195,7 @@ export interface Dashboard {
   weekCount: number;
   projectCount: number;
   openGaps: number;
-  casesCount: number;
+  evidenceCount: number;
 }
 
 export interface WeeklyDraftInput {

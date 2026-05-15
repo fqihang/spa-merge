@@ -646,7 +646,7 @@ export class MemoryStore {
       weekCount: this.count("COALESCE(occurred_at, created_at) >= ?", week),
       projectCount: this.countProjects(),
       openGaps: this.countThreads("type = ? AND status != ?", "gap", "archived"),
-      casesCount: this.count("type IN ('badcase', 'goodcase')")
+      evidenceCount: this.count("type IN ('badcase', 'goodcase')")
     };
   }
 
@@ -2034,8 +2034,8 @@ export class MemoryStore {
       ["risk", "Potential blocker, dependency, concern, or operational risk."],
       ["idea", "A proposal, product thought, improvement idea, or opportunity."],
       ["gap", "Incomplete information, clarification need, or knowledge gap."],
-      ["badcase", "A failure case, painful example, regression, or lesson source."],
-      ["goodcase", "A successful case, reusable pattern, or positive example."],
+      ["badcase", "Negative evidence: failure example, regression, incident, pain point, or lesson source."],
+      ["goodcase", "Positive evidence: successful example, reusable pattern, proof point, or positive signal."],
       ["decision", "A decision, alignment, conclusion, or chosen direction."],
       ["todo", "A follow-up action or next planned step."],
       ["note", "General contextual information."]

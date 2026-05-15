@@ -8,7 +8,7 @@ This document reframes SPA after comparing it with Obsidian's product position.
 
 Obsidian is a local-first Markdown editor and knowledge base. Its durable strengths are user-owned files, links, backlinks, graph thinking, plugins, Canvas, Bases, Web Clipper, Sync, and Publish. It is a flexible environment for human thinking.
 
-SPA should not become another Obsidian. SPA should be a local-first, agentic work-intelligence system that starts from work signals, runs visible AI/agent pipelines, and materializes reviewed artifacts such as knowledge, threads, weekly reports, PRD updates, cases, decisions, and follow-ups.
+SPA should not become another Obsidian. SPA should be a local-first, agentic work-intelligence system that starts from work signals, runs visible AI/agent pipelines, and materializes reviewed artifacts such as knowledge, threads, weekly reports, PRD updates, evidence, decisions, and follow-ups.
 
 ## Strategic Decision
 
@@ -46,7 +46,7 @@ Lead
       -> Agent Steps
           -> Proposal / Question / Classification
               -> Human Review
-                  -> Confirmed Knowledge / Thread / Report / PRD / Case / Decision
+                  -> Confirmed Knowledge / Thread / Report / PRD / Evidence / Decision
 ```
 
 The product should make this journey visible. A user should never wonder whether a status such as `triaged` actually produced useful downstream data.

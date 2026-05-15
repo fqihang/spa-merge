@@ -101,7 +101,7 @@ import type {
 } from "./types";
 import { brainProviderTypes, chatModes, entryStatuses, entryTypes, leadStatuses, projectKinds, threadStatuses } from "../shared/types";
 
-type ViewKey = "today" | "agent" | "inbox" | "projects" | "cases" | "ideas" | "gaps" | "weekly" | "archive";
+type ViewKey = "today" | "agent" | "inbox" | "projects" | "evidence" | "ideas" | "gaps" | "weekly" | "archive";
 type AgentWorkspaceTab = "chat" | "brain" | "integrations" | "agent-api" | "runs";
 type ProjectWorkspaceTab = "overview" | "leads" | "knowledge" | "threads" | "reports" | "agent-runs" | "access";
 
@@ -109,8 +109,8 @@ const typeLabels: Record<EntryType, string> = {
   progress: "进展",
   risk: "风险",
   idea: "Idea",
-  badcase: "Badcase",
-  goodcase: "Goodcase",
+  badcase: "Negative Evidence",
+  goodcase: "Positive Evidence",
   decision: "决策",
   todo: "待办",
   gap: "缺口",
@@ -142,7 +142,7 @@ const navSections: Array<{ key: string; title: string; className?: string; items
     key: "artifact-lenses",
     title: "Artifact Lenses",
     items: [
-      { key: "cases", label: "Cases", icon: BookOpen },
+      { key: "evidence", label: "Evidence", icon: BookOpen },
       { key: "ideas", label: "Ideas", icon: Lightbulb },
       { key: "gaps", label: "Gaps", icon: CircleAlert },
       { key: "archive", label: "Archive", icon: Archive }
@@ -175,9 +175,9 @@ const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
     title: "Projects",
     subtitle: "Real project, topic, and area context for classification."
   },
-  cases: {
-    title: "Cases",
-    subtitle: "Confirmed case artifacts from reusable memory."
+  evidence: {
+    title: "Evidence",
+    subtitle: "Positive and negative evidence artifacts from confirmed knowledge."
   },
   ideas: {
     title: "Ideas",
@@ -208,7 +208,7 @@ const agentTabs: Array<{ key: AgentWorkspaceTab; label: string; icon: typeof Mes
 const searchPlaceholders: Partial<Record<ViewKey, string>> = {
   inbox: "Find leads",
   projects: "Find projects",
-  cases: "Find case artifacts",
+  evidence: "Find evidence",
   ideas: "Find idea threads",
   gaps: "Find gap threads",
   archive: "Search archive"
@@ -282,7 +282,7 @@ const emptyDashboard: Dashboard = {
   weekCount: 0,
   projectCount: 0,
   openGaps: 0,
-  casesCount: 0
+  evidenceCount: 0
 };
 
 export default function App() {
@@ -359,12 +359,12 @@ export default function App() {
   const filteredEntries = useMemo(() => {
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const queryText = activeView === "cases" || activeView === "archive" ? query.trim().toLocaleLowerCase() : "";
+    const queryText = activeView === "evidence" || activeView === "archive" ? query.trim().toLocaleLowerCase() : "";
 
     return entries.filter((entry) => {
       if (activeProject && entry.project !== activeProject) return false;
       if (activeView === "today" && new Date(entry.created_at).getTime() < todayStart) return false;
-      if (activeView === "cases" && entry.type !== "badcase" && entry.type !== "goodcase") return false;
+      if (activeView === "evidence" && entry.type !== "badcase" && entry.type !== "goodcase") return false;
       if (activeView === "ideas" && entry.type !== "idea") return false;
       if (activeView === "gaps" && entry.type !== "gap") return false;
       if (activeView === "archive" && entry.status !== "archived") return false;
@@ -928,12 +928,12 @@ export default function App() {
               )
             ) : selectedEntry ? (
               <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} />
-            ) : (
-              <div className="empty-detail">
-                <Pencil size={28} />
-                <span>Select an entry</span>
-              </div>
-            )}
+	            ) : (
+	              <div className="empty-detail">
+	                <Pencil size={28} />
+	                <span>{activeView === "evidence" ? "Select evidence" : "Select an entry"}</span>
+	              </div>
+	            )}
           </div>
         </section>
         )}
@@ -1096,7 +1096,7 @@ function TodayCockpit({
         </MetricGroup>
         <MetricGroup label="Artifacts">
           <Metric label="Week entries" value={dashboard.weekCount} />
-          <Metric label="Case entries" value={dashboard.casesCount} />
+          <Metric label="Evidence entries" value={dashboard.evidenceCount} />
         </MetricGroup>
         <MetricGroup label="Context">
           <Metric label="Active projects" value={activeProjectList.length} />
@@ -4139,6 +4139,7 @@ function listLabel(view: ViewKey): string {
   if (view === "inbox") return "leads";
   if (view === "ideas" || view === "gaps") return "threads";
   if (view === "weekly") return "source signals";
+  if (view === "evidence") return "evidence";
   return "entries";
 }
 

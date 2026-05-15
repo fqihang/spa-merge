@@ -148,7 +148,7 @@ Behavior requirements:
 
 - Start with the overall conclusion.
 - Group by project and topic.
-- Include progress, risks, decisions, cases, and next-week plans.
+- Include progress, risks, decisions, evidence, and next-week plans.
 - Keep facts conservative.
 - Do not present unconfirmed ideas as completed outcomes.
 
