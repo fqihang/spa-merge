@@ -2747,6 +2747,7 @@ function ProjectReportsPanel({
   const weekReports = useMemo(() => reports.filter((report) => report.week_start === weekStart), [reports, weekStart]);
   const selectedReport = reports.find((report) => report.id === selectedReportId);
   const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const selectedReportTemplate = templates.find((template) => template.id === selectedReport?.template_id);
   const sourceEntries = useMemo(
     () => entries.filter((entry) => isEntryInsideDateWindow(entry, knowledgeFrom, knowledgeTo)),
     [entries, knowledgeFrom, knowledgeTo]
@@ -3119,6 +3120,21 @@ function ProjectReportsPanel({
                   <textarea readOnly value={selectedReport.ai_review_markdown} />
                 </label>
               </div>
+              <ArtifactTracePanel
+                title="Weekly Report Trace"
+                rows={[
+                  { label: "Project", value: selectedReport.project_names.join(", ") || project.name },
+                  { label: "Template", value: selectedReportTemplate?.name ?? selectedTemplate?.name ?? selectedReport.template_id ?? "none" },
+                  { label: "Week", value: `${selectedReport.week_start} - ${selectedReport.week_end}` },
+                  { label: "Knowledge window", value: `${selectedReport.knowledge_from || selectedReport.week_start} - ${selectedReport.knowledge_to || selectedReport.week_end}` },
+                  { label: "Source entries", value: selectedReport.source_entry_ids.length },
+                  { label: "Human status", value: selectedReport.status }
+                ]}
+                chips={[
+                  { label: "projects", values: selectedReport.project_names },
+                  { label: "topics", values: selectedReport.topic_names }
+                ]}
+              />
             </>
           ) : (
             <div className="empty-detail">
@@ -3408,6 +3424,7 @@ function WeeklyPanel({
   const weekDays = useMemo(() => buildWeekDays(weekStart), [weekStart]);
   const selectedReport = reports.find((report) => report.id === selectedReportId);
   const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const selectedReportTemplate = templates.find((template) => template.id === selectedReport?.template_id);
   const selectedTopicNames = splitTopics(topicText);
   const activeProjects = useMemo(() => projects.filter((project) => project.status === "active"), [projects]);
   const activeWeeklyProject = activeProjects.find((project) => project.name === activeWeeklyProjectName);
@@ -4016,6 +4033,21 @@ function WeeklyPanel({
                   <textarea readOnly value={selectedReport.ai_review_markdown} />
                 </label>
               </div>
+              <ArtifactTracePanel
+                title="Weekly Report Trace"
+                rows={[
+                  { label: "Projects", value: selectedReport.project_names.join(", ") || "none" },
+                  { label: "Template", value: selectedReportTemplate?.name ?? selectedTemplate?.name ?? selectedReport.template_id ?? "none" },
+                  { label: "Week", value: `${selectedReport.week_start} - ${selectedReport.week_end}` },
+                  { label: "Knowledge window", value: `${selectedReport.knowledge_from || selectedReport.week_start} - ${selectedReport.knowledge_to || selectedReport.week_end}` },
+                  { label: "Source entries", value: selectedReport.source_entry_ids.length },
+                  { label: "Human status", value: selectedReport.status }
+                ]}
+                chips={[
+                  { label: "projects", values: selectedReport.project_names },
+                  { label: "topics", values: selectedReport.topic_names }
+                ]}
+              />
             </>
           ) : (
             <div className="empty-detail">
