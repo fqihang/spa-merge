@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "SPA Web Capture",
+  "description": "Save webpages, selected text, and images from Chrome to SPA Inbox as leads.",
+  "version": "0.2.0",
+  "permissions": ["activeTab", "contextMenus", "storage", "tabs"],
+  "host_permissions": ["http://127.0.0.1:37621/*", "http://localhost:37621/*"],
+  "background": {
+    "service_worker": "service-worker.js"
+  },
+  "action": {
+    "default_title": "SPA Web Capture",
+    "default_popup": "popup.html"
+  },
+  "options_page": "options.html"
+}

@@ -152,9 +152,12 @@ Requirements:
 - New capture should default to creating a Lead that appears in the Inbox feature.
 - 2026-05-13 update: core/API capture semantics must default to Lead creation across the default capture path; confirmed MemoryEntry creation remains available through explicit memory-entry APIs for reviewed knowledge.
 - 2026-05-15 update: Lead capture must support image inputs in addition to text. An image Lead represents a visual work signal, such as a webpage screenshot, product UI, chart, competitor reference, design issue, or evidence image.
+- 2026-05-15 update: Chrome capture should support three web Lead sources: current webpage URL/bookmark, selected webpage text, and a specific image.
+- Webpage URL Leads should preserve page URL, page title, frame URL when present, capture source, and capture time in metadata.
+- Selected text Leads should preserve the selected text as raw content and store page URL/title plus selection length in metadata.
 - Image Lead assets should be stored as durable local files under the SPA application-support asset area, initially `~/Library/Application Support/SPA/lead-assets/images/YYYY/MM/DD/`.
 - Image Leads must preserve provenance in metadata, including source channel, original URL or filename, local stored path, mime type, byte size, hash, and capture time.
-- Chrome image right-click capture should be implemented through a Chrome Extension because Chrome does not reliably expose image context-menu objects to macOS Services. The extension should add a `Send image to SPA` image context-menu item and call the local `POST /leads/image` API with the image URL and page provenance.
+- Chrome web capture should be implemented through a Chrome Extension because Chrome does not reliably expose image context-menu objects to macOS Services. The extension should add context-menu items for `Save page to SPA`, `Save selected text to SPA`, and `Send image to SPA`, and call the local SPA API with source provenance.
 - macOS Services/Quick Actions should remain a fallback path for Finder image files and selected image URLs. The first version may use Automator/Services workflows that call the SPA CLI/API; a future packaged version can replace this with a native AppKit service provider if needed.
 - MemoryEntry represents confirmed reusable knowledge. It should be created after triage, review, or explicit user confirmation.
 - Raw lead content must be preserved.
@@ -166,6 +169,8 @@ Acceptance criteria:
 
 - Inbox capture creates a lead, not a fake `Inbox` project entry.
 - Browser/Finder image capture creates an Inbox Lead with modality `image` and a local image asset file.
+- Chrome page capture creates an Inbox Lead with modality `webpage`.
+- Chrome selected-text capture creates an Inbox Lead with modality `text`.
 - Chrome image right-click capture shows a `Send image to SPA` menu item when the local unpacked extension is installed.
 - The Inbox UI can show an image Lead preview and preserve the raw source metadata for later AI processing.
 - `POST /entries` remains available for confirmed memory creation and compatibility.

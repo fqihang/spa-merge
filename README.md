@@ -58,13 +58,13 @@ This installs:
 
 If the Services menu does not refresh immediately, reopen the browser or log out and back in.
 
-For Chrome's native image right-click menu, use the unpacked extension in:
+For Chrome's native page/text/image capture menus, use the unpacked extension in:
 
 ```txt
-extensions/chrome-image-lead
+extensions/chrome-web-capture
 ```
 
-Load it from `chrome://extensions` with Developer Mode enabled, then right-click an image and choose `Send image to SPA`.
+Load it from `chrome://extensions` with Developer Mode enabled. Then use the extension icon to save the current page, right-click selected text to save a clip, or right-click an image and choose `Send image to SPA`.
 
 ## MCP
 
