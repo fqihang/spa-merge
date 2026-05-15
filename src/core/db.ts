@@ -310,6 +310,18 @@ export class MemoryStore {
       clauses.push("source = @source");
       params.source = filters.source;
     }
+    const project = normalizeProjectAssignment(filters.project);
+    if (project) {
+      clauses.push(`EXISTS (
+        SELECT 1
+        FROM lead_project_tags lpt
+        JOIN projects p ON p.id = lpt.project_id
+        WHERE lpt.lead_id = leads.id
+          AND p.name = @project
+          AND lower(trim(p.name)) != 'inbox'
+      )`);
+      params.project = project;
+    }
     if (filters.q) {
       clauses.push("(raw_content LIKE @q OR summary LIKE @q)");
       params.q = `%${filters.q}%`;
@@ -454,6 +466,18 @@ export class MemoryStore {
     if (filters.lead_id) {
       clauses.push("lead_id = @lead_id");
       params.lead_id = filters.lead_id;
+    }
+    const project = normalizeProjectAssignment(filters.project);
+    if (project) {
+      clauses.push(`EXISTS (
+        SELECT 1
+        FROM thread_project_tags tpt
+        JOIN projects p ON p.id = tpt.project_id
+        WHERE tpt.thread_id = threads.id
+          AND p.name = @project
+          AND lower(trim(p.name)) != 'inbox'
+      )`);
+      params.project = project;
     }
     if (filters.q) {
       clauses.push("(title LIKE @q OR description LIKE @q OR problem LIKE @q OR question LIKE @q OR answer LIKE @q)");
@@ -943,9 +967,14 @@ export class MemoryStore {
       clauses.push("template_id = @template_id");
       params.template_id = filters.template_id;
     }
-    if (filters.project) {
-      clauses.push("project_names LIKE @project");
-      params.project = `%${filters.project}%`;
+    const project = normalizeProjectAssignment(filters.project);
+    if (project) {
+      clauses.push(`EXISTS (
+        SELECT 1
+        FROM json_each(weekly_reports.project_names)
+        WHERE json_each.value = @project
+      )`);
+      params.project = project;
     }
     if (filters.knowledgeFrom) {
       clauses.push("knowledge_to >= @knowledgeFrom");
@@ -1067,6 +1096,35 @@ export class MemoryStore {
       mime_type: "text/markdown;charset=utf-8",
       content,
       encoding: "utf8"
+    };
+  }
+
+  async exportProjectWeeklyReports(
+    projectId: string,
+    options: { format?: WeeklyImportFormat; weekStart?: string; knowledgeFrom?: string; knowledgeTo?: string } = {}
+  ): Promise<WeeklyReportExport> {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error(`project not found: ${projectId}`);
+    if ((options.format ?? "markdown") !== "markdown") {
+      throw new Error("project weekly export currently supports markdown only");
+    }
+
+    const reports = this.listWeeklyReports({
+      project: project.name,
+      weekStart: options.weekStart,
+      knowledgeFrom: options.knowledgeFrom,
+      knowledgeTo: options.knowledgeTo,
+      limit: 500
+    });
+    const content = buildProjectWeeklyMarkdownExport(project.name, reports);
+    const suffix = options.weekStart ? options.weekStart : toDateInputValue(startOfLocalDay(new Date()));
+
+    return {
+      filename: `${slugify(project.name)}-weekly-${suffix}.md`,
+      mime_type: "text/markdown;charset=utf-8",
+      content,
+      encoding: "utf8",
+      report_count: reports.length
     };
   }
 
@@ -2251,6 +2309,43 @@ function buildWeeklyReview(report: WeeklyReport): string {
     `- 来源素材数：${report.source_entry_ids.length}`
   ];
   return `${lines.join("\n")}\n`;
+}
+
+function buildProjectWeeklyMarkdownExport(projectName: string, reports: WeeklyReport[]): string {
+  const lines = [
+    `# ${projectName} Weekly Reports`,
+    "",
+    `Exported at: ${new Date().toISOString()}`,
+    `Report count: ${reports.length}`,
+    ""
+  ];
+
+  if (reports.length === 0) {
+    lines.push("No weekly reports matched this project export.");
+    return `${lines.join("\n")}\n`;
+  }
+
+  for (const report of reports) {
+    lines.push("---", "");
+    lines.push(`## ${report.title}`);
+    lines.push("");
+    lines.push(`- Week: ${report.week_start} - ${report.week_end}`);
+    lines.push(`- Status: ${report.status}`);
+    lines.push(`- Knowledge window: ${report.knowledge_from || report.week_start} - ${report.knowledge_to || report.week_end}`);
+    lines.push(`- Source entries: ${report.source_entry_ids.length}`);
+    if (report.topic_names.length > 0) lines.push(`- Topics: ${report.topic_names.join(", ")}`);
+    lines.push("");
+    lines.push((report.content_markdown || report.draft_markdown).trim() || "_Empty report content._");
+    if (report.ai_review_markdown.trim()) {
+      lines.push("", "### AI Review", "", report.ai_review_markdown.trim());
+    }
+    if (report.human_notes.trim()) {
+      lines.push("", "### Human Notes", "", report.human_notes.trim());
+    }
+    lines.push("");
+  }
+
+  return `${lines.join("\n").replace(/\n{4,}/g, "\n\n\n").trim()}\n`;
 }
 
 async function createDocxBase64(title: string, markdown: string): Promise<string> {

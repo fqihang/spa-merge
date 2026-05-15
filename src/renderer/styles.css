@@ -115,6 +115,7 @@ button {
 .mini-button,
 .primary-button,
 .danger-button,
+.workspace-tab,
 .weekly-project-tab,
 .entry-row {
   border: 0;
@@ -464,6 +465,10 @@ select:focus {
   min-height: 0;
 }
 
+.content-grid.project-workspace-grid {
+  grid-template-columns: minmax(240px, 0.36fr) minmax(0, 1fr);
+}
+
 .today-cockpit {
   display: flex;
   flex: 1;
@@ -710,6 +715,11 @@ select:focus {
   white-space: nowrap;
 }
 
+.tag-strip span.muted-tag {
+  color: #79837e;
+  background: #f2f0e7;
+}
+
 .entry-row-top,
 .entry-row-bottom {
   display: flex;
@@ -837,6 +847,7 @@ select:focus {
   min-height: 0;
   padding: 16px;
   overflow: auto;
+  overflow-x: hidden;
 }
 
 .detail-form,
@@ -993,6 +1004,334 @@ label span {
   gap: 12px;
   color: #7b827d;
   font-size: 12px;
+}
+
+.project-workspace {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.project-workspace-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ebe6da;
+}
+
+.project-workspace-head h2,
+.project-workspace-head p {
+  margin: 8px 0 0;
+}
+
+.project-workspace-head p {
+  max-width: 760px;
+  color: #5d6963;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.workspace-metrics,
+.workspace-metric-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.workspace-metrics {
+  justify-content: flex-start;
+}
+
+.project-workspace-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  padding-bottom: 0;
+}
+
+.workspace-tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 10px;
+  color: #40504b;
+  background: #f8f7f1;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.workspace-tab:hover,
+.workspace-tab.active {
+  color: #18322b;
+  background: #eef6f0;
+  border-color: #83aa9d;
+}
+
+.workspace-tab b {
+  min-width: 20px;
+  padding: 2px 6px;
+  background: #fffef9;
+  border-radius: 999px;
+  text-align: center;
+}
+
+.project-workspace-body {
+  flex: 1;
+  min-height: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.project-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.workspace-section {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  background: #fbfaf4;
+  border: 1px solid #e7e1d5;
+  border-radius: 8px;
+}
+
+.workspace-section.project-settings-section {
+  grid-column: 1 / -1;
+  padding: 0;
+  overflow: hidden;
+}
+
+.workspace-section.project-settings-section .detail-form {
+  min-height: auto;
+  padding: 14px;
+}
+
+.workspace-card-list {
+  display: grid;
+  gap: 8px;
+}
+
+.workspace-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px;
+  color: #26332f;
+  background: #fffef9;
+  border: 1px solid #ebe6da;
+  border-radius: 8px;
+}
+
+.workspace-card strong,
+.workspace-card span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.workspace-card strong {
+  line-height: 1.35;
+}
+
+.workspace-card > span {
+  display: -webkit-box;
+  color: #65706a;
+  font-size: 12px;
+  line-height: 1.35;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.project-report-studio {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.project-report-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.42fr) minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.project-report-side {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.project-report-layout .weekly-report-list {
+  min-height: 340px;
+}
+
+.project-report-template {
+  min-height: auto;
+}
+
+.template-summary-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 10px;
+  color: #26332f;
+  background: #fffef9;
+  border: 1px solid #ebe6da;
+  border-radius: 8px;
+}
+
+.template-summary-card span,
+.template-summary-card small {
+  overflow: hidden;
+  color: #69756f;
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.template-summary-card strong {
+  font-size: 12px;
+}
+
+.template-summary-card small {
+  grid-column: 1 / -1;
+}
+
+.pipeline-visibility-panel,
+.trace-panel {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  background: #fbfaf4;
+  border: 1px solid #e7e1d5;
+  border-radius: 8px;
+}
+
+.pipeline-visibility-panel h3,
+.trace-panel h3 {
+  margin: 4px 0 0;
+  color: #23332d;
+  font-size: 15px;
+}
+
+.trace-chip-groups {
+  display: grid;
+  gap: 10px;
+}
+
+.trace-chip-group {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.trace-chip-group > span,
+.trace-source-excerpt > span {
+  color: #69756f;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.proposal-list {
+  display: grid;
+  gap: 8px;
+}
+
+.proposal-card,
+.trace-empty {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  background: #fffef9;
+  border: 1px solid #ebe6da;
+  border-radius: 8px;
+}
+
+.proposal-card strong,
+.trace-empty strong {
+  overflow: hidden;
+  color: #25322e;
+  font-size: 13px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.proposal-card > span,
+.trace-empty span {
+  color: #65706a;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.trace-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.trace-row {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  padding: 9px;
+  background: #fffef9;
+  border: 1px solid #ebe6da;
+  border-radius: 8px;
+}
+
+.trace-row span {
+  color: #69756f;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.trace-row strong {
+  overflow: hidden;
+  color: #26332f;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.trace-source-excerpt {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  background: #fffef9;
+  border: 1px solid #ebe6da;
+  border-radius: 8px;
+}
+
+.trace-source-excerpt p {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: #40504b;
+  font-size: 12px;
+  line-height: 1.45;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
 }
 
 .section-head-row {
@@ -1332,6 +1671,7 @@ label span {
 .report-list-scroll {
   min-height: 0;
   overflow: auto;
+  overflow-x: hidden;
 }
 
 .report-row {
@@ -1359,6 +1699,7 @@ label span {
   flex-direction: column;
   gap: 12px;
   overflow: auto;
+  overflow-x: hidden;
   padding: 14px;
 }
 
@@ -1392,6 +1733,41 @@ label span {
   min-height: 390px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
   font-size: 13px;
+}
+
+.agent-workspace {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.agent-tabs {
+  display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.agent-tab-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.agent-placeholder-panel {
+  flex: 1;
+  justify-content: space-between;
+  color: #5d6963;
+}
+
+.agent-placeholder-panel p {
+  max-width: 620px;
+  margin: 10px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
 }
 
 .chat-panel {
@@ -1894,6 +2270,9 @@ label span {
   .cockpit-grid,
   .pipeline-strip,
   .action-grid,
+  .project-workspace-head,
+  .project-overview-grid,
+  .trace-grid,
   .prompt-skill-row,
   .model-config-grid,
   .telegram-config-grid,
@@ -1901,6 +2280,7 @@ label span {
   .paired-chat-row,
   .week-day-grid,
   .weekly-layout,
+  .project-report-layout,
   .weekly-editor-head,
   .weekly-review-grid,
   .chat-suggestions,
@@ -1923,6 +2303,10 @@ label span {
 
   .chat-message {
     max-width: 100%;
+  }
+
+  .workspace-metrics {
+    justify-content: flex-start;
   }
 
   .weekly-project-tabs-panel {

@@ -237,6 +237,7 @@ The Weekly page should include:
 - Weekly report list for the selected week.
 - Report editor with title, status, markdown body, human notes, and AI review.
 - Save, AI Review, Import Report, Export Markdown, and Export DOCX actions.
+- 2026-05-15 Project Workspace update: the Project Reports tab should provide the same minimum report lifecycle inside a single Project context: week selector, knowledge window, template selection/import, generate project report, import finished report, list week reports, edit/save, AI review, selected-report Markdown/DOCX export, and project/week Markdown bundle export.
 
 UI principles:
 
@@ -258,6 +259,7 @@ Weekly endpoints:
 - `GET /weekly/reports`
 - `GET /weekly/reports/:id`
 - `PATCH /weekly/reports/:id`
+- `GET /projects/:id/reports/weekly/export` for project-level Markdown bundle export.
 - `POST /weekly/reports/import`
 - `POST /weekly/reports/:id/review`
 - `GET /weekly/reports/:id/export`

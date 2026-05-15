@@ -18,6 +18,7 @@ import {
   Loader2,
   MessageSquare,
   Pencil,
+  Plug,
   Plus,
   RefreshCw,
   Save,
@@ -29,6 +30,7 @@ import {
   Wand2
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import spaDoctorIcon from "../assets/spa-doctor-icon.png";
 import {
   createLead,
@@ -37,6 +39,7 @@ import {
   createWeeklyDraft,
   createProjectAccessToken,
   deleteProject,
+  exportProjectWeeklyReports,
   exportWeeklyReport,
   importWeeklyReport,
   importWeeklyTemplate,
@@ -98,7 +101,9 @@ import type {
 } from "./types";
 import { brainProviderTypes, chatModes, entryStatuses, entryTypes, leadStatuses, projectKinds, threadStatuses } from "../shared/types";
 
-type ViewKey = "today" | "chat" | "inbox" | "projects" | "cases" | "ideas" | "gaps" | "weekly" | "brain" | "archive";
+type ViewKey = "today" | "agent" | "inbox" | "projects" | "cases" | "ideas" | "gaps" | "weekly" | "archive";
+type AgentWorkspaceTab = "chat" | "brain" | "integrations" | "agent-api" | "runs";
+type ProjectWorkspaceTab = "overview" | "leads" | "knowledge" | "threads" | "reports" | "agent-runs" | "access";
 
 const typeLabels: Record<EntryType, string> = {
   progress: "进展",
@@ -139,11 +144,10 @@ const navSections: Array<{ key: string; title: string; className?: string; items
   },
   {
     key: "agent",
-    title: "Agent Tools",
+    title: "Agent",
     className: "agent-tools",
     items: [
-      { key: "chat", label: "Chat", icon: MessageSquare },
-      { key: "brain", label: "Brain", icon: BrainCircuit }
+      { key: "agent", label: "Agent", icon: BrainCircuit }
     ]
   }
 ];
@@ -153,9 +157,9 @@ const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
     title: "Today",
     subtitle: "Cockpit for leads, agent work, and artifacts that need attention."
   },
-  chat: {
-    title: "Chat",
-    subtitle: "Assistant conversation over local knowledge and recent context."
+  agent: {
+    title: "Agent",
+    subtitle: "Talk to, configure, connect, and observe SPA's agent system."
   },
   inbox: {
     title: "Inbox",
@@ -181,15 +185,19 @@ const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
     title: "Weekly",
     subtitle: "Build a weekly artifact from reviewed memory and project context."
   },
-  brain: {
-    title: "Brain",
-    subtitle: "Agent prompts, model providers, and pipeline behavior."
-  },
   archive: {
     title: "Archive",
     subtitle: "Recovery and audit view for inactive memory."
   }
 };
+
+const agentTabs: Array<{ key: AgentWorkspaceTab; label: string; icon: typeof MessageSquare }> = [
+  { key: "chat", label: "Chat", icon: MessageSquare },
+  { key: "brain", label: "Brain", icon: BrainCircuit },
+  { key: "integrations", label: "Integrations", icon: Plug },
+  { key: "agent-api", label: "Agent API", icon: KeyRound },
+  { key: "runs", label: "Runs", icon: Wand2 }
+];
 
 const searchPlaceholders: Partial<Record<ViewKey, string>> = {
   inbox: "Find leads",
@@ -285,6 +293,7 @@ export default function App() {
   const [selectedThreadId, setSelectedThreadId] = useState<string | undefined>();
   const [query, setQuery] = useState("");
   const [activeProject, setActiveProject] = useState<string | undefined>();
+  const [activeAgentTab, setActiveAgentTab] = useState<AgentWorkspaceTab>("chat");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -657,7 +666,7 @@ export default function App() {
           <div>
             <h1>{activeProject ?? pageCopy.title}</h1>
             <p className="view-subtitle">{activeProject ? "Project context for classification and artifact ownership." : pageCopy.subtitle}</p>
-            {activeView === "chat" ? null : (
+            {activeView === "agent" ? null : (
               <div className="metrics">
                 <Metric label="Today" value={dashboard.todayCount} />
                 <Metric label="Week" value={dashboard.weekCount} />
@@ -700,11 +709,15 @@ export default function App() {
               setActiveProject(undefined);
               setQuery("");
             }}
+            onOpenAgentTab={(tab) => {
+              setActiveView("agent");
+              setActiveProject(undefined);
+              setActiveAgentTab(tab);
+              setQuery("");
+            }}
           />
-        ) : activeView === "chat" ? (
-          <ChatPanel />
-        ) : activeView === "brain" ? (
-          <BrainPanel />
+        ) : activeView === "agent" ? (
+          <AgentWorkspace activeTab={activeAgentTab} onSelectTab={setActiveAgentTab} />
         ) : activeView === "weekly" ? (
           <WeeklyPanel
             dashboard={dashboard}
@@ -716,7 +729,7 @@ export default function App() {
             onDraft={refresh}
           />
         ) : (
-        <section className="content-grid">
+        <section className={activeView === "projects" && selectedProject ? "content-grid project-workspace-grid" : "content-grid"}>
           <div className="list-pane">
             <div className="pane-header">
               <div>
@@ -865,16 +878,35 @@ export default function App() {
 
           <div className="detail-pane">
             {activeView === "projects" ? (
-              <ProjectPanel
-                project={selectedProjectId ? selectedProject : undefined}
-                disabled={saving}
-                onCreate={handleCreateProject}
-                onSave={handleSaveProject}
-                onDelete={handleDeleteProject}
-              />
+              selectedProjectId && selectedProject ? (
+                <ProjectWorkspace
+                  project={selectedProject}
+                  disabled={saving}
+                  entries={entries}
+                  leads={leads}
+                  threads={threads}
+                  onCreate={handleCreateProject}
+                  onSave={handleSaveProject}
+                  onDelete={handleDeleteProject}
+                />
+              ) : (
+                <ProjectPanel
+                  disabled={saving}
+                  onCreate={handleCreateProject}
+                  onSave={handleSaveProject}
+                  onDelete={handleDeleteProject}
+                  showAccess={false}
+                />
+              )
             ) : activeView === "inbox" ? (
               selectedLead ? (
-                <LeadPanel lead={selectedLead} disabled={saving} onSave={handleSaveLead} onProcess={handleProcessLead} />
+                <LeadPanel
+                  lead={selectedLead}
+                  threads={threads.filter((thread) => thread.lead_id === selectedLead.id)}
+                  disabled={saving}
+                  onSave={handleSaveLead}
+                  onProcess={handleProcessLead}
+                />
               ) : (
                 <div className="empty-detail">
                   <Inbox size={28} />
@@ -883,7 +915,12 @@ export default function App() {
               )
             ) : activeView === "ideas" || activeView === "gaps" ? (
               selectedThread ? (
-                <ThreadPanel thread={selectedThread} disabled={saving} onSave={handleSaveThread} />
+                <ThreadPanel
+                  thread={selectedThread}
+                  sourceLead={selectedThread.lead_id ? leads.find((lead) => lead.id === selectedThread.lead_id) : undefined}
+                  disabled={saving}
+                  onSave={handleSaveThread}
+                />
               ) : (
                 <div className="empty-detail">
                   {activeView === "gaps" ? <CircleAlert size={28} /> : <Lightbulb size={28} />}
@@ -975,7 +1012,8 @@ function TodayCockpit({
   threads,
   entries,
   projects,
-  onOpenView
+  onOpenView,
+  onOpenAgentTab
 }: {
   dashboard: Dashboard;
   leads: Lead[];
@@ -983,6 +1021,7 @@ function TodayCockpit({
   entries: MemoryEntry[];
   projects: Project[];
   onOpenView: (view: ViewKey) => void;
+  onOpenAgentTab: (tab: AgentWorkspaceTab) => void;
 }) {
   const activeLeads = leads.filter((lead) => lead.status !== "archived").slice(0, 4);
   const activeThreads = threads.filter((thread) => thread.status === "open" || thread.status === "in_review").slice(0, 4);
@@ -1002,7 +1041,7 @@ function TodayCockpit({
           <p>Review fresh leads, run agent work where it matters, and keep durable artifacts moving.</p>
         </div>
         <div className="cockpit-actions">
-          <button className="primary-button" type="button" onClick={() => onOpenView("chat")}>
+          <button className="primary-button" type="button" onClick={() => onOpenAgentTab("chat")}>
             <MessageSquare size={16} />
             <span>Chat</span>
           </button>
@@ -1014,7 +1053,7 @@ function TodayCockpit({
             <FileText size={16} />
             <span>Weekly Artifact</span>
           </button>
-          <button className="mini-button" type="button" onClick={() => onOpenView("brain")}>
+          <button className="mini-button" type="button" onClick={() => onOpenAgentTab("brain")}>
             <BrainCircuit size={16} />
             <span>Agent Setup</span>
           </button>
@@ -1248,17 +1287,33 @@ function EntryDetail({
         <span>Created {formatFullDate(draft.created_at)}</span>
         <span>Confidence {Math.round(draft.confidence * 100)}%</span>
       </div>
+
+      <ArtifactTracePanel
+        title="Trace"
+        rows={[
+          { label: "Source", value: draft.source },
+          { label: "Source fields", value: `project: ${draft.project || "unassigned"}; type: ${draft.type}; status: ${draft.status}` },
+          { label: "Manual fields", value: `summary, project, source, type, status, topics, content` },
+          { label: "Occurred", value: formatFullDate(draft.occurred_at) }
+        ]}
+        chips={[
+          { label: "topics", values: draft.topics },
+          { label: "artifact", values: [draft.type, draft.status] }
+        ]}
+      />
     </form>
   );
 }
 
 function LeadPanel({
   lead,
+  threads,
   disabled,
   onSave,
   onProcess
 }: {
   lead: Lead;
+  threads: Thread[];
   disabled: boolean;
   onSave: (lead: Lead) => Promise<void>;
   onProcess: (lead: Lead) => Promise<void>;
@@ -1268,6 +1323,9 @@ function LeadPanel({
   useEffect(() => {
     setDraft(lead);
   }, [lead]);
+
+  const activeThreads = threads.filter((thread) => thread.status !== "archived");
+  const artifactReason = inferLeadArtifactReason(draft, activeThreads);
 
   return (
     <form
@@ -1308,6 +1366,37 @@ function LeadPanel({
           <strong>{draft.status === "threaded" || draft.status === "merged" ? "proposed" : "pending"}</strong>
         </div>
       </div>
+
+      <section className="pipeline-visibility-panel" aria-label="Inbox pipeline visibility">
+        <div className="section-head-row">
+          <div>
+            <span className="type-pill type-note">Pipeline</span>
+            <h3>Classification and proposals</h3>
+          </div>
+        </div>
+        <div className="trace-chip-groups">
+          <TagGroup label="Knowledge tags" values={draft.knowledge_tags} emptyLabel="No knowledge tags" />
+          <TagGroup label="Classification tags" values={draft.classification_tags} emptyLabel="No classification tags" />
+        </div>
+        <div className="proposal-list">
+          {activeThreads.map((thread) => (
+            <div className="proposal-card" key={thread.id}>
+              <div className="entry-row-top">
+                <span className={`type-pill type-${thread.type}`}>{thread.type}</span>
+                <span className={`status-dot status-${thread.status}`}>{thread.status}</span>
+              </div>
+              <strong>{thread.title}</strong>
+              <span>{readStringMeta(thread.meta, "proposal_reason") || "existing_thread"}</span>
+            </div>
+          ))}
+          {activeThreads.length === 0 ? (
+            <div className="trace-empty">
+              <strong>No thread proposal yet</strong>
+              <span>{artifactReason}</span>
+            </div>
+          ) : null}
+        </div>
+      </section>
 
       <div className="action-grid">
         <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
@@ -1368,6 +1457,20 @@ function LeadPanel({
         <span>Created {formatFullDate(draft.created_at)}</span>
         <span>{draft.classification_tags.length} classification tags</span>
       </div>
+
+      <ArtifactTracePanel
+        title="Trace"
+        rows={[
+          { label: "Source", value: draft.source },
+          { label: "Source lead", value: draft.id },
+          { label: "Source fields", value: `raw_content, summary, source, status, knowledge_tags, classification_tags` },
+          { label: "Artifact outcome", value: activeThreads.length > 0 ? `${activeThreads.length} active thread proposal(s)` : artifactReason }
+        ]}
+        chips={[
+          { label: "knowledge", values: draft.knowledge_tags },
+          { label: "classification", values: draft.classification_tags }
+        ]}
+      />
     </form>
   );
 }
@@ -1376,6 +1479,84 @@ interface ChatPanelMessage extends ChatMessageInput {
   id: string;
   createdAt: string;
   sourceCount?: number;
+}
+
+function AgentWorkspace({
+  activeTab,
+  onSelectTab
+}: {
+  activeTab: AgentWorkspaceTab;
+  onSelectTab: (tab: AgentWorkspaceTab) => void;
+}) {
+  return (
+    <section className="agent-workspace">
+      <div className="agent-tabs" role="tablist" aria-label="Agent workspace">
+        {agentTabs.map((tab) => {
+          const Icon = tab.icon;
+          return (
+            <button
+              className={activeTab === tab.key ? "workspace-tab active" : "workspace-tab"}
+              key={tab.key}
+              type="button"
+              onClick={() => onSelectTab(tab.key)}
+              role="tab"
+              aria-selected={activeTab === tab.key}
+            >
+              <Icon size={16} />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="agent-tab-body">
+        {activeTab === "chat" ? (
+          <ChatPanel />
+        ) : activeTab === "brain" ? (
+          <BrainPanel />
+        ) : activeTab === "integrations" ? (
+          <IntegrationsPanel />
+        ) : activeTab === "agent-api" ? (
+          <AgentPlaceholderPanel
+            icon={KeyRound}
+            eyebrow="Agent API"
+            title="Agent API"
+            description="Future surface for scoped agent tokens, message routes, MCP/API health, and skill-to-SPA delivery."
+          />
+        ) : (
+          <AgentPlaceholderPanel
+            icon={Wand2}
+            eyebrow="Runs"
+            title="Runs"
+            description="Future surface for pipeline runs, step history, failures, retries, and human review checkpoints."
+          />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function AgentPlaceholderPanel({
+  icon: Icon,
+  eyebrow,
+  title,
+  description
+}: {
+  icon: typeof MessageSquare;
+  eyebrow: string;
+  title: string;
+  description: string;
+}) {
+  return (
+    <section className="brain-section agent-placeholder-panel">
+      <div>
+        <span className="type-pill type-note">{eyebrow}</span>
+        <h2>{title}</h2>
+        <p>{description}</p>
+      </div>
+      <Icon size={26} />
+    </section>
+  );
 }
 
 function ChatPanel() {
@@ -1535,11 +1716,6 @@ function BrainPanel() {
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [apiKeyEditing, setApiKeyEditing] = useState(false);
   const [prompts, setPrompts] = useState<Record<BrainPromptKey, BrainPromptConfig> | undefined>();
-  const [telegramConfig, setTelegramConfig] = useState<TelegramIntegrationPublicConfig | undefined>();
-  const [telegramStatus, setTelegramStatus] = useState<TelegramIntegrationStatus | undefined>();
-  const [telegramTokenInput, setTelegramTokenInput] = useState("");
-  const [telegramTokenEditing, setTelegramTokenEditing] = useState(false);
-  const [pairingCode, setPairingCode] = useState<TelegramPairingCode | undefined>();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | undefined>();
 
@@ -1547,22 +1723,13 @@ function BrainPanel() {
     let mounted = true;
     async function load() {
       try {
-        const [nextConfig, nextPrompts, nextTelegramConfig, nextTelegramStatus] = await Promise.all([
-          loadBrainConfig(),
-          loadBrainPrompts(),
-          loadTelegramConfig(),
-          loadTelegramStatus()
-        ]);
+        const [nextConfig, nextPrompts] = await Promise.all([loadBrainConfig(), loadBrainPrompts()]);
         if (!mounted) return;
         setConfig(nextConfig);
         setPrompts(nextPrompts);
-        setTelegramConfig(nextTelegramConfig);
-        setTelegramStatus(nextTelegramStatus);
         setProvider(selectInitialBrainProvider(nextConfig));
         setApiKeyInput("");
         setApiKeyEditing(false);
-        setTelegramTokenInput("");
-        setTelegramTokenEditing(false);
       } catch (error) {
         if (!mounted) return;
         setMessage(error instanceof Error ? error.message : "Failed to load brain settings.");
@@ -1575,10 +1742,6 @@ function BrainPanel() {
   }, []);
 
   const providerConfig = config?.providers[provider];
-
-  function patchTelegramConfig(patch: Partial<TelegramIntegrationPublicConfig>) {
-    setTelegramConfig((current) => (current ? { ...current, ...patch } : current));
-  }
 
   function patchProviderConfig(patch: Partial<BrainLlmProviderPublicConfig>) {
     setConfig((current) => {
@@ -1689,103 +1852,6 @@ function BrainPanel() {
     }
   }
 
-  function changeTelegramTokenInput(value: string) {
-    const maskedToken = telegramConfig?.bot_token ?? "";
-    setTelegramTokenEditing(true);
-
-    if (maskedToken && value.startsWith(maskedToken)) {
-      setTelegramTokenInput(value.slice(maskedToken.length));
-      return;
-    }
-    if (maskedToken && maskedToken.startsWith(value)) {
-      setTelegramTokenInput("");
-      return;
-    }
-    setTelegramTokenInput(value);
-  }
-
-  async function saveTelegram() {
-    if (!telegramConfig) return;
-    setSaving(true);
-    setMessage(undefined);
-    try {
-      const updated = await updateTelegramConfig({
-        enabled: telegramConfig.enabled,
-        poll_interval_ms: telegramConfig.poll_interval_ms,
-        long_poll_timeout_sec: telegramConfig.long_poll_timeout_sec,
-        auto_ack: telegramConfig.auto_ack,
-        ...(telegramTokenEditing && telegramTokenInput.trim() ? { bot_token: telegramTokenInput } : {})
-      });
-      const status = await loadTelegramStatus();
-      setTelegramConfig(updated);
-      setTelegramStatus(status);
-      setTelegramTokenInput("");
-      setTelegramTokenEditing(false);
-      setMessage(updated.enabled ? "Telegram capture saved and polling." : "Telegram capture saved.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Telegram save failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function testTelegram() {
-    setSaving(true);
-    setMessage(undefined);
-    try {
-      const result = await testTelegramConfig(telegramTokenEditing && telegramTokenInput.trim() ? telegramTokenInput : undefined);
-      const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
-      setTelegramConfig(nextConfig);
-      setTelegramStatus(nextStatus);
-      setMessage(
-        result.ok
-          ? result.webhook_conflict
-            ? "Telegram token works, but webhook mode is active for this bot."
-            : `Telegram token works${result.bot?.username ? ` for @${result.bot.username}` : ""}.`
-          : `Telegram is not ready: ${result.error ?? "unknown"}`
-      );
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Telegram test failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function createPairing() {
-    setSaving(true);
-    setMessage(undefined);
-    try {
-      const code = await createTelegramPairingCode();
-      setPairingCode(code);
-      await navigator.clipboard?.writeText(code.code);
-      setMessage("Telegram pairing code generated.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Pairing code failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function syncTelegram() {
-    setSaving(true);
-    setMessage(undefined);
-    try {
-      const result = await syncTelegramNow();
-      const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
-      setTelegramConfig(nextConfig);
-      setTelegramStatus(nextStatus);
-      setMessage(
-        result.ok
-          ? `Telegram sync complete: ${result.updates_seen} updates, ${result.leads_created} Leads.`
-          : `Telegram sync failed: ${result.error ?? "unknown"}`
-      );
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Telegram sync failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
   if (!config || !providerConfig) {
     return (
       <div className="empty-detail">
@@ -1887,10 +1953,183 @@ function BrainPanel() {
         </div>
       </section>
 
+      <section className="brain-section prompt-skill-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-decision">Skills</span>
+            <h2>Prompt Skills</h2>
+          </div>
+        </div>
+
+        <div className="prompt-skill-list">
+          {brainFunctions.map((item) => (
+            <div className="prompt-skill-row" key={item.key}>
+              <div className="prompt-skill-summary">
+                <span className="type-pill type-decision">Skill</span>
+                <h3>{prompts?.[item.key]?.label ?? item.title}</h3>
+                <p>{item.description}</p>
+              </div>
+              <div className="prompt-skill-editor">
+                <div className="prompt-skill-actions">
+                  <span>{item.key.replace(/_/g, " ")}</span>
+                  <button className="primary-button" disabled={saving || !prompts?.[item.key]} type="button" onClick={() => void savePrompt(item.key)}>
+                    <Save size={16} />
+                    <span>Save Prompt</span>
+                  </button>
+                </div>
+                <textarea
+                  className="prompt-textarea"
+                  value={prompts?.[item.key]?.prompt ?? ""}
+                  onChange={(event) => patchPrompt(item.key, event.target.value)}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function IntegrationsPanel() {
+  const [telegramConfig, setTelegramConfig] = useState<TelegramIntegrationPublicConfig | undefined>();
+  const [telegramStatus, setTelegramStatus] = useState<TelegramIntegrationStatus | undefined>();
+  const [telegramTokenInput, setTelegramTokenInput] = useState("");
+  const [telegramTokenEditing, setTelegramTokenEditing] = useState(false);
+  const [pairingCode, setPairingCode] = useState<TelegramPairingCode | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | undefined>();
+
+  useEffect(() => {
+    let mounted = true;
+    async function load() {
+      try {
+        const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
+        if (!mounted) return;
+        setTelegramConfig(nextConfig);
+        setTelegramStatus(nextStatus);
+        setTelegramTokenInput("");
+        setTelegramTokenEditing(false);
+      } catch (error) {
+        if (!mounted) return;
+        setMessage(error instanceof Error ? error.message : "Failed to load integrations.");
+      }
+    }
+    void load();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  function patchTelegramConfig(patch: Partial<TelegramIntegrationPublicConfig>) {
+    setTelegramConfig((current) => (current ? { ...current, ...patch } : current));
+  }
+
+  function changeTelegramTokenInput(value: string) {
+    const maskedToken = telegramConfig?.bot_token ?? "";
+    setTelegramTokenEditing(true);
+
+    if (maskedToken && value.startsWith(maskedToken)) {
+      setTelegramTokenInput(value.slice(maskedToken.length));
+      return;
+    }
+    if (maskedToken && maskedToken.startsWith(value)) {
+      setTelegramTokenInput("");
+      return;
+    }
+    setTelegramTokenInput(value);
+  }
+
+  async function saveTelegram() {
+    if (!telegramConfig) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const updated = await updateTelegramConfig({
+        enabled: telegramConfig.enabled,
+        poll_interval_ms: telegramConfig.poll_interval_ms,
+        long_poll_timeout_sec: telegramConfig.long_poll_timeout_sec,
+        auto_ack: telegramConfig.auto_ack,
+        ...(telegramTokenEditing && telegramTokenInput.trim() ? { bot_token: telegramTokenInput } : {})
+      });
+      const status = await loadTelegramStatus();
+      setTelegramConfig(updated);
+      setTelegramStatus(status);
+      setTelegramTokenInput("");
+      setTelegramTokenEditing(false);
+      setMessage(updated.enabled ? "Telegram integration saved and polling." : "Telegram integration saved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Telegram save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function testTelegram() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const result = await testTelegramConfig(telegramTokenEditing && telegramTokenInput.trim() ? telegramTokenInput : undefined);
+      const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
+      setTelegramConfig(nextConfig);
+      setTelegramStatus(nextStatus);
+      setMessage(
+        result.ok
+          ? result.webhook_conflict
+            ? "Telegram token works, but webhook mode is active for this bot."
+            : `Telegram token works${result.bot?.username ? ` for @${result.bot.username}` : ""}.`
+          : `Telegram is not ready: ${result.error ?? "unknown"}`
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Telegram test failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function createPairing() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const code = await createTelegramPairingCode();
+      setPairingCode(code);
+      await navigator.clipboard?.writeText(code.code);
+      setMessage("Telegram pairing code generated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Pairing code failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function syncTelegram() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const result = await syncTelegramNow();
+      const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
+      setTelegramConfig(nextConfig);
+      setTelegramStatus(nextStatus);
+      setMessage(
+        result.ok
+          ? `Telegram sync complete: ${result.updates_seen} updates, ${result.leads_created} Leads.`
+          : `Telegram sync failed: ${result.error ?? "unknown"}`
+      );
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Telegram sync failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="brain-panel integrations-panel">
+      {message ? <div className="info-banner">{message}</div> : null}
+
       <section className="brain-section integration-section">
         <div className="brain-section-head">
           <div>
-            <span className="type-pill type-note">Integration</span>
+            <span className="type-pill type-note">Connector</span>
             <h2>Telegram</h2>
           </div>
           <div className="detail-actions">
@@ -1955,19 +2194,11 @@ function BrainPanel() {
               </label>
               <div className="telegram-toggle-row">
                 <label className="checkbox-field">
-                  <input
-                    type="checkbox"
-                    checked={telegramConfig.enabled}
-                    onChange={(event) => patchTelegramConfig({ enabled: event.target.checked })}
-                  />
+                  <input type="checkbox" checked={telegramConfig.enabled} onChange={(event) => patchTelegramConfig({ enabled: event.target.checked })} />
                   <span>Enabled</span>
                 </label>
                 <label className="checkbox-field">
-                  <input
-                    type="checkbox"
-                    checked={telegramConfig.auto_ack}
-                    onChange={(event) => patchTelegramConfig({ auto_ack: event.target.checked })}
-                  />
+                  <input type="checkbox" checked={telegramConfig.auto_ack} onChange={(event) => patchTelegramConfig({ auto_ack: event.target.checked })} />
                   <span>Auto Ack</span>
                 </label>
               </div>
@@ -2010,51 +2241,18 @@ function BrainPanel() {
           <div className="empty-inline">Loading Telegram integration</div>
         )}
       </section>
-
-      <section className="brain-section prompt-skill-section">
-        <div className="brain-section-head">
-          <div>
-            <span className="type-pill type-decision">Skills</span>
-            <h2>Prompt Skills</h2>
-          </div>
-        </div>
-
-        <div className="prompt-skill-list">
-          {brainFunctions.map((item) => (
-            <div className="prompt-skill-row" key={item.key}>
-              <div className="prompt-skill-summary">
-                <span className="type-pill type-decision">Skill</span>
-                <h3>{prompts?.[item.key]?.label ?? item.title}</h3>
-                <p>{item.description}</p>
-              </div>
-              <div className="prompt-skill-editor">
-                <div className="prompt-skill-actions">
-                  <span>{item.key.replace(/_/g, " ")}</span>
-                  <button className="primary-button" disabled={saving || !prompts?.[item.key]} type="button" onClick={() => void savePrompt(item.key)}>
-                    <Save size={16} />
-                    <span>Save Prompt</span>
-                  </button>
-                </div>
-                <textarea
-                  className="prompt-textarea"
-                  value={prompts?.[item.key]?.prompt ?? ""}
-                  onChange={(event) => patchPrompt(item.key, event.target.value)}
-                />
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }
 
 function ThreadPanel({
   thread,
+  sourceLead,
   disabled,
   onSave
 }: {
   thread: Thread;
+  sourceLead?: Lead;
   disabled: boolean;
   onSave: (thread: Thread) => Promise<void>;
 }) {
@@ -2135,7 +2333,802 @@ function ThreadPanel({
         <span>Description</span>
         <textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
       </label>
+
+      <ArtifactTracePanel
+        title="Artifact Trace"
+        rows={[
+          { label: "Source", value: sourceLead?.source ?? readStringMeta(draft.meta, "generated_from") ?? "manual" },
+          { label: "Source lead", value: draft.lead_id ?? "manual thread" },
+          { label: "Source fields", value: draft.lead_id ? "lead.raw_content, lead.summary, lead.tags" : "manual title, description, problem/question" },
+          { label: "Proposal reason", value: readStringMeta(draft.meta, "proposal_reason") ?? (draft.lead_id ? "existing_thread" : "manual") }
+        ]}
+        chips={[
+          { label: "knowledge", values: draft.knowledge_tags },
+          { label: "classification", values: draft.classification_tags },
+          { label: "source lead tags", values: sourceLead ? [...sourceLead.knowledge_tags, ...sourceLead.classification_tags] : [] }
+        ]}
+        sourceExcerpt={sourceLead?.raw_content}
+      />
     </form>
+  );
+}
+
+function TagGroup({ label, values, emptyLabel }: { label: string; values: string[]; emptyLabel: string }) {
+  return (
+    <div className="trace-chip-group">
+      <span>{label}</span>
+      <div className="tag-strip">
+        {values.length > 0 ? values.map((value) => <span key={value}>{value}</span>) : <span className="muted-tag">{emptyLabel}</span>}
+      </div>
+    </div>
+  );
+}
+
+function ArtifactTracePanel({
+  title,
+  rows,
+  chips,
+  sourceExcerpt
+}: {
+  title: string;
+  rows: Array<{ label: string; value?: string | number | null }>;
+  chips?: Array<{ label: string; values: string[] }>;
+  sourceExcerpt?: string;
+}) {
+  return (
+    <section className="trace-panel" aria-label={title}>
+      <div className="section-head-row">
+        <div>
+          <span className="type-pill type-decision">Trace</span>
+          <h3>{title}</h3>
+        </div>
+      </div>
+      <div className="trace-grid">
+        {rows.map((row) => (
+          <div className="trace-row" key={row.label}>
+            <span>{row.label}</span>
+            <strong>{formatTraceValue(row.value)}</strong>
+          </div>
+        ))}
+      </div>
+      {chips?.length ? (
+        <div className="trace-chip-groups">
+          {chips.map((group) => (
+            <TagGroup label={group.label} values={group.values} emptyLabel="none" key={group.label} />
+          ))}
+        </div>
+      ) : null}
+      {sourceExcerpt ? (
+        <div className="trace-source-excerpt">
+          <span>Source excerpt</span>
+          <p>{sourceExcerpt}</p>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function ProjectWorkspace({
+  project,
+  disabled,
+  entries,
+  leads,
+  threads,
+  onCreate,
+  onSave,
+  onDelete
+}: {
+  project: Project;
+  disabled: boolean;
+  entries: MemoryEntry[];
+  leads: Lead[];
+  threads: Thread[];
+  onCreate: (input: ProjectInput) => Promise<void>;
+  onSave: (id: string, input: ProjectInput) => Promise<void>;
+  onDelete: (project: Project) => Promise<void>;
+}) {
+  const [activeTab, setActiveTab] = useState<ProjectWorkspaceTab>("overview");
+  const [reports, setReports] = useState<WeeklyReport[]>([]);
+  const [reportsLoading, setReportsLoading] = useState(false);
+
+  const projectKnowledge = useMemo(
+    () => entries.filter((entry) => entry.project === project.name && entry.status !== "archived"),
+    [entries, project.name]
+  );
+  const projectLeads = useMemo(() => leads.filter((lead) => leadMatchesProject(lead, project.name)), [leads, project.name]);
+  const projectLeadIds = useMemo(() => new Set(projectLeads.map((lead) => lead.id)), [projectLeads]);
+  const projectThreads = useMemo(
+    () =>
+      threads.filter(
+        (thread) =>
+          (thread.lead_id ? projectLeadIds.has(thread.lead_id) : false) ||
+          tagsMatchProject(thread.classification_tags, project.name) ||
+          metaMatchesProject(thread.meta, project.name)
+      ),
+    [project.name, projectLeadIds, threads]
+  );
+  const openGaps = projectThreads.filter((thread) => thread.type === "gap" && thread.status !== "archived");
+  const activeReports = reports.filter((report) => report.status !== "ready");
+  const latestKnowledge = projectKnowledge.slice(0, 4);
+  const latestReports = reports.slice(0, 4);
+  const processedLeads = projectLeads.filter((lead) => lead.status !== "inbox");
+
+  useEffect(() => {
+    setActiveTab("overview");
+  }, [project.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setReportsLoading(true);
+    void loadWeeklyReports({ project: project.name, limit: 100 })
+      .then((items) => {
+        if (!cancelled) setReports(items);
+      })
+      .finally(() => {
+        if (!cancelled) setReportsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.name]);
+
+  const tabs: Array<{ key: ProjectWorkspaceTab; label: string; count?: number }> = [
+    { key: "overview", label: "Overview" },
+    { key: "leads", label: "Leads", count: projectLeads.length },
+    { key: "knowledge", label: "Knowledge", count: projectKnowledge.length },
+    { key: "threads", label: "Threads", count: projectThreads.length },
+    { key: "reports", label: "Reports", count: reports.length },
+    { key: "agent-runs", label: "Agent Runs", count: processedLeads.length },
+    { key: "access", label: "Access" }
+  ];
+
+  return (
+    <div className="project-workspace">
+      <div className="project-workspace-head">
+        <div>
+          <span className={`project-status status-${project.status}`}>{project.status}</span>
+          <h2>{project.name}</h2>
+          <p>{project.description || "No description yet"}</p>
+        </div>
+        <div className="workspace-metrics">
+          <Metric label="Knowledge" value={projectKnowledge.length} />
+          <Metric label="Leads" value={projectLeads.length} />
+          <Metric label="Threads" value={projectThreads.length} />
+          <Metric label="Reports" value={reports.length} />
+        </div>
+      </div>
+
+      <div className="project-workspace-tabs" role="tablist" aria-label={`${project.name} workspace`}>
+        {tabs.map((tab) => (
+          <button
+            className={activeTab === tab.key ? "workspace-tab active" : "workspace-tab"}
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.key}
+            onClick={() => setActiveTab(tab.key)}
+          >
+            <span>{tab.label}</span>
+            {typeof tab.count === "number" ? <b>{tab.count}</b> : null}
+          </button>
+        ))}
+      </div>
+
+      <div className="project-workspace-body">
+        {activeTab === "overview" ? (
+          <div className="project-overview-grid">
+            <section className="workspace-section">
+              <div className="section-head-row">
+                <div>
+                  <span className="type-pill type-progress">Overview</span>
+                  <h3>Project health</h3>
+                </div>
+              </div>
+              <div className="workspace-metric-grid">
+                <Metric label="Open gaps" value={openGaps.length} />
+                <Metric label="Processed leads" value={processedLeads.length} />
+                <Metric label="Draft reports" value={activeReports.length} />
+                <Metric label="Entries" value={project.entry_count} />
+              </div>
+              <div className="workspace-card-list">
+                {latestKnowledge.map((entry) => (
+                  <div className="workspace-card" key={entry.id}>
+                    <div className="entry-row-top">
+                      <span className={`type-pill type-${entry.type}`}>{typeLabels[entry.type]}</span>
+                      <time>{formatShortDate(entry.updated_at)}</time>
+                    </div>
+                    <strong>{entry.summary}</strong>
+                    <span>{entry.topics.slice(0, 3).join(", ") || "No topics"}</span>
+                  </div>
+                ))}
+                {latestKnowledge.length === 0 ? <div className="compact-empty">No confirmed knowledge yet</div> : null}
+              </div>
+            </section>
+
+            <section className="workspace-section">
+              <div className="section-head-row">
+                <div>
+                  <span className="type-pill type-decision">Reports</span>
+                  <h3>{reportsLoading ? "Loading reports" : "Recent reports"}</h3>
+                </div>
+              </div>
+              <div className="workspace-card-list">
+                {latestReports.map((report) => (
+                  <ProjectReportCard report={report} key={report.id} />
+                ))}
+                {!reportsLoading && latestReports.length === 0 ? <div className="compact-empty">No reports for this project yet</div> : null}
+              </div>
+            </section>
+
+            <section className="workspace-section project-settings-section">
+              <ProjectPanel
+                project={project}
+                disabled={disabled}
+                onCreate={onCreate}
+                onSave={onSave}
+                onDelete={onDelete}
+                showAccess={false}
+              />
+            </section>
+          </div>
+        ) : null}
+
+        {activeTab === "leads" ? (
+          <section className="workspace-section">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-note">Leads</span>
+                <h3>{projectLeads.length} project leads</h3>
+              </div>
+            </div>
+            <div className="workspace-card-list">
+              {projectLeads.map((lead) => (
+                <div className="workspace-card" key={lead.id}>
+                  <div className="entry-row-top">
+                    <span className="type-pill type-note">Lead</span>
+                    <time>{formatShortDate(lead.updated_at)}</time>
+                  </div>
+                  <strong>{lead.summary}</strong>
+                  <span>{lead.raw_content}</span>
+                  <div className="entry-row-bottom">
+                    <span>{lead.source}</span>
+                    <span className={`status-dot status-${lead.status}`}>{lead.status}</span>
+                  </div>
+                </div>
+              ))}
+              {projectLeads.length === 0 ? <div className="compact-empty">No leads classified to this project yet</div> : null}
+            </div>
+          </section>
+        ) : null}
+
+        {activeTab === "knowledge" ? (
+          <section className="workspace-section">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-progress">Knowledge</span>
+                <h3>{projectKnowledge.length} confirmed items</h3>
+              </div>
+            </div>
+            <div className="workspace-card-list">
+              {projectKnowledge.map((entry) => (
+                <div className="workspace-card" key={entry.id}>
+                  <div className="entry-row-top">
+                    <span className={`type-pill type-${entry.type}`}>{typeLabels[entry.type]}</span>
+                    <time>{formatShortDate(entry.updated_at)}</time>
+                  </div>
+                  <strong>{entry.summary}</strong>
+                  <span>{entry.raw_content}</span>
+                  <div className="entry-row-bottom">
+                    <span>{entry.topics.slice(0, 3).join(", ") || "No topics"}</span>
+                    <span className={`status-dot status-${entry.status}`}>{statusLabels[entry.status]}</span>
+                  </div>
+                </div>
+              ))}
+              {projectKnowledge.length === 0 ? <div className="compact-empty">No confirmed knowledge for this project</div> : null}
+            </div>
+          </section>
+        ) : null}
+
+        {activeTab === "threads" ? (
+          <section className="workspace-section">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-idea">Threads</span>
+                <h3>{projectThreads.length} project threads</h3>
+              </div>
+            </div>
+            <div className="workspace-card-list">
+              {projectThreads.map((thread) => (
+                <div className="workspace-card" key={thread.id}>
+                  <div className="entry-row-top">
+                    <span className={`type-pill type-${thread.type}`}>{thread.type}</span>
+                    <time>{formatShortDate(thread.updated_at)}</time>
+                  </div>
+                  <strong>{thread.title}</strong>
+                  <span>{thread.type === "gap" ? thread.question || thread.description : thread.problem || thread.description}</span>
+                  <div className="entry-row-bottom">
+                    <span>{thread.lead_id ? "from lead" : "manual"}</span>
+                    <span className={`status-dot status-${thread.status}`}>{thread.status}</span>
+                  </div>
+                </div>
+              ))}
+              {projectThreads.length === 0 ? <div className="compact-empty">No idea or gap threads for this project</div> : null}
+            </div>
+          </section>
+        ) : null}
+
+        {activeTab === "reports" ? (
+          <ProjectReportsPanel
+            project={project}
+            reports={reports}
+            reportsLoading={reportsLoading}
+            entries={projectKnowledge}
+            onReportsChange={setReports}
+          />
+        ) : null}
+
+        {activeTab === "agent-runs" ? (
+          <section className="workspace-section">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-gap">Agent Runs</span>
+                <h3>Pipeline visibility</h3>
+              </div>
+            </div>
+            <div className="workspace-metric-grid">
+              <Metric label="Leads processed" value={processedLeads.length} />
+              <Metric label="Threaded" value={projectLeads.filter((lead) => lead.status === "threaded").length} />
+              <Metric label="Triaged only" value={projectLeads.filter((lead) => lead.status === "triaged").length} />
+            </div>
+            <div className="info-banner">
+              Agent run history will live here after PipelineRun and AgentStep are promoted from metadata into first-class records.
+            </div>
+          </section>
+        ) : null}
+
+        {activeTab === "access" ? <ProjectAccessPanel project={project} /> : null}
+      </div>
+    </div>
+  );
+}
+
+function ProjectReportCard({ report }: { report: WeeklyReport }) {
+  return (
+    <div className="workspace-card">
+      <div className="entry-row-top">
+        <span className="type-pill type-decision">Weekly</span>
+        <time>{formatShortDate(report.updated_at)}</time>
+      </div>
+      <strong>{report.title}</strong>
+      <span>{formatWeekRange(report.week_start)}</span>
+      <div className="entry-row-bottom">
+        <span>{report.source_entry_ids.length} source items</span>
+        <span className={`status-dot status-${report.status}`}>{report.status}</span>
+      </div>
+    </div>
+  );
+}
+
+function ProjectReportsPanel({
+  project,
+  reports,
+  reportsLoading,
+  entries,
+  onReportsChange
+}: {
+  project: Project;
+  reports: WeeklyReport[];
+  reportsLoading: boolean;
+  entries: MemoryEntry[];
+  onReportsChange: Dispatch<SetStateAction<WeeklyReport[]>>;
+}) {
+  const [weekStart, setWeekStart] = useState(currentWeekStart());
+  const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
+  const [knowledgeTo, setKnowledgeTo] = useState(addInputDays(currentWeekStart(), 6));
+  const [templates, setTemplates] = useState<WeeklyTemplate[]>([]);
+  const [selectedTemplateId, setSelectedTemplateId] = useState("");
+  const [selectedReportId, setSelectedReportId] = useState<string | undefined>();
+  const [busy, setBusy] = useState<string | undefined>();
+  const [message, setMessage] = useState("");
+  const templateImportRef = useRef<HTMLInputElement>(null);
+  const reportImportRef = useRef<HTMLInputElement>(null);
+  const [editor, setEditor] = useState<{
+    title: string;
+    status: WeeklyReportStatus;
+    content_markdown: string;
+    human_notes: string;
+  }>({
+    title: "",
+    status: "draft",
+    content_markdown: "",
+    human_notes: ""
+  });
+
+  const weekReports = useMemo(() => reports.filter((report) => report.week_start === weekStart), [reports, weekStart]);
+  const selectedReport = reports.find((report) => report.id === selectedReportId);
+  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const sourceEntries = useMemo(
+    () => entries.filter((entry) => isEntryInsideDateWindow(entry, knowledgeFrom, knowledgeTo)),
+    [entries, knowledgeFrom, knowledgeTo]
+  );
+  const canGenerate = !busy && Boolean(selectedTemplateId);
+
+  useEffect(() => {
+    setWeekStart(currentWeekStart());
+    setKnowledgeFrom(currentWeekStart());
+    setKnowledgeTo(addInputDays(currentWeekStart(), 6));
+    setSelectedReportId(undefined);
+    setMessage("");
+  }, [project.id]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadWeeklyTemplates().then((items) => {
+      if (cancelled) return;
+      setTemplates(items);
+      setSelectedTemplateId((current) => (current && items.some((item) => item.id === current) ? current : items[0]?.id ?? ""));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    setSelectedReportId((current) => {
+      if (current && weekReports.some((report) => report.id === current)) return current;
+      return weekReports[0]?.id;
+    });
+  }, [weekReports]);
+
+  useEffect(() => {
+    if (!selectedReport) {
+      setEditor({ title: "", status: "draft", content_markdown: "", human_notes: "" });
+      return;
+    }
+    setEditor({
+      title: selectedReport.title,
+      status: selectedReport.status,
+      content_markdown: selectedReport.content_markdown || selectedReport.draft_markdown,
+      human_notes: selectedReport.human_notes
+    });
+  }, [selectedReport?.id, selectedReport?.updated_at]);
+
+  function setWeekFromDate(value: string) {
+    const nextWeekStart = startOfWeekInput(value);
+    setWeekStart(nextWeekStart);
+    setKnowledgeFrom(nextWeekStart);
+    setKnowledgeTo(addInputDays(nextWeekStart, 6));
+  }
+
+  async function generateReport() {
+    if (!selectedTemplateId) {
+      setMessage("Select or import a project report template first.");
+      return;
+    }
+    setBusy("generate");
+    setMessage("");
+    try {
+      const report = await createWeeklyDraft({
+        weekStart,
+        knowledgeFrom,
+        knowledgeTo,
+        projects: [project.name],
+        template_id: selectedTemplateId
+      });
+      onReportsChange((current) => upsertWeeklyReport(current, report));
+      setSelectedReportId(report.id);
+      setMessage("Project weekly report generated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to generate project report.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function saveReport() {
+    if (!selectedReport) return;
+    setBusy("save");
+    setMessage("");
+    try {
+      const saved = await updateWeeklyReport(selectedReport.id, {
+        title: editor.title,
+        status: editor.status,
+        draft_markdown: editor.content_markdown,
+        content_markdown: editor.content_markdown,
+        human_notes: editor.human_notes
+      });
+      onReportsChange((current) => upsertWeeklyReport(current, saved));
+      setMessage("Project report saved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to save project report.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function reviewReport() {
+    if (!selectedReport) return;
+    setBusy("review");
+    setMessage("");
+    try {
+      const reviewed = await reviewWeeklyReport(selectedReport.id);
+      onReportsChange((current) => upsertWeeklyReport(current, reviewed));
+      setMessage("Review generated.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to review project report.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function exportReport(format: "markdown" | "docx") {
+    if (!selectedReport) return;
+    setBusy(`export-${format}`);
+    setMessage("");
+    try {
+      downloadWeeklyExport(await exportWeeklyReport(selectedReport.id, format));
+      setMessage(`Exported ${format}.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to export project report.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function importTemplateFile(file?: File) {
+    if (!file) return;
+    setBusy("template-import");
+    setMessage("");
+    try {
+      const format = inferWeeklyFileFormat(file);
+      const template = await importWeeklyTemplate({
+        source_type: format === "docx" ? "docx" : "markdown",
+        filename: file.name,
+        name: stripFileExtension(file.name),
+        description: `${project.name} report template`,
+        ...(format === "docx" ? { content_base64: await readFileAsBase64(file) } : { content: await file.text() })
+      });
+      setTemplates((current) => [template, ...current.filter((item) => item.id !== template.id)]);
+      setSelectedTemplateId(template.id);
+      setMessage("Project report template imported.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to import project template.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function importReportFile(file?: File) {
+    if (!file) return;
+    setBusy("report-import");
+    setMessage("");
+    try {
+      const format = inferWeeklyFileFormat(file);
+      const report = await importWeeklyReport({
+        format,
+        filename: file.name,
+        weekStart,
+        projects: [project.name],
+        template_id: selectedTemplateId || undefined,
+        status: "draft",
+        ...(format === "docx" ? { content_base64: await readFileAsBase64(file) } : { content: await file.text() })
+      });
+      onReportsChange((current) => upsertWeeklyReport(current, report));
+      setSelectedReportId(report.id);
+      setMessage("Project weekly report imported.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to import project report.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  async function exportProjectMarkdown() {
+    setBusy("export-project");
+    setMessage("");
+    try {
+      const output = await exportProjectWeeklyReports(project.id, { weekStart, knowledgeFrom, knowledgeTo });
+      downloadWeeklyExport(output);
+      setMessage(`Exported project Markdown bundle (${output.report_count ?? weekReports.length} reports).`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to export project Markdown.");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <section className="project-report-studio">
+      <input
+        ref={templateImportRef}
+        hidden
+        type="file"
+        accept=".md,.markdown,.docx"
+        onChange={(event) => {
+          void importTemplateFile(event.currentTarget.files?.[0]);
+          event.currentTarget.value = "";
+        }}
+      />
+      <input
+        ref={reportImportRef}
+        hidden
+        type="file"
+        accept=".md,.markdown,.docx"
+        onChange={(event) => {
+          void importReportFile(event.currentTarget.files?.[0]);
+          event.currentTarget.value = "";
+        }}
+      />
+      <div className="weekly-calendar">
+        <div className="section-head-row">
+          <div>
+            <span className="type-pill type-decision">Reports</span>
+            <h3>{formatWeekRange(weekStart)}</h3>
+          </div>
+          <div className="detail-actions">
+            <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void exportProjectMarkdown()}>
+              <Download size={15} />
+              <span>Export Project MD</span>
+            </button>
+            <button className="primary-button" disabled={!canGenerate} type="button" onClick={() => void generateReport()}>
+              {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
+              <span>Generate</span>
+            </button>
+          </div>
+        </div>
+        <div className="calendar-nav-row">
+          <button className="mini-button" type="button" onClick={() => setWeekFromDate(addInputDays(weekStart, -7))}>
+            Prev
+          </button>
+          <label>
+            <span>Week</span>
+            <input type="date" value={weekStart} onChange={(event) => setWeekFromDate(event.target.value)} />
+          </label>
+          <label>
+            <span>Knowledge from</span>
+            <input type="date" value={knowledgeFrom} onChange={(event) => setKnowledgeFrom(event.target.value)} />
+          </label>
+          <label>
+            <span>Knowledge to</span>
+            <input type="date" value={knowledgeTo} onChange={(event) => setKnowledgeTo(event.target.value)} />
+          </label>
+          <button className="mini-button" type="button" onClick={() => setWeekFromDate(addInputDays(weekStart, 7))}>
+            Next
+          </button>
+          <button className="mini-button" type="button" onClick={() => setWeekFromDate(currentWeekStart())}>
+            Today
+          </button>
+        </div>
+        <div className="workspace-metric-grid">
+          <Metric label="Source items" value={sourceEntries.length} />
+          <Metric label="Reports this week" value={weekReports.length} />
+          <Metric label="All reports" value={reports.length} />
+          <Metric label="Ready" value={reports.filter((report) => report.status === "ready").length} />
+        </div>
+      </div>
+
+      {message ? <div className="info-banner">{message}</div> : null}
+
+      <div className="project-report-layout">
+        <aside className="project-report-side">
+          <section className="weekly-section project-report-template">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-decision">Template</span>
+                <h3>{selectedTemplate?.name ?? "No template selected"}</h3>
+              </div>
+              <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => templateImportRef.current?.click()}>
+                <FileUp size={15} />
+                <span>Import</span>
+              </button>
+            </div>
+            <label>
+              <span>Project report template</span>
+              <select value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
+                {templates.map((template) => (
+                  <option value={template.id} key={template.id}>
+                    {template.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="template-summary-card">
+              <span>{selectedTemplate?.source_type ?? "template"}</span>
+              <strong>{selectedTemplate?.spa_format.sections.length ?? 0} sections</strong>
+              <small>{selectedTemplate?.parse_status ?? "waiting"}</small>
+            </div>
+          </section>
+
+          <section className="weekly-report-list">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-progress">Week Reports</span>
+                <h3>{reportsLoading ? "Loading" : weekReports.length}</h3>
+              </div>
+              <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => reportImportRef.current?.click()}>
+                <FileUp size={15} />
+                <span>Import</span>
+              </button>
+            </div>
+            <div className="report-list-scroll">
+              {weekReports.map((report) => (
+                <button
+                  className={report.id === selectedReportId ? "report-row active" : "report-row"}
+                  key={report.id}
+                  type="button"
+                  onClick={() => setSelectedReportId(report.id)}
+                >
+                  <strong>{report.title}</strong>
+                  <span>{report.source_entry_ids.length} source items</span>
+                  <span className={`status-dot status-${report.status}`}>{report.status}</span>
+                </button>
+              ))}
+              {!reportsLoading && weekReports.length === 0 ? <div className="compact-empty">No project report for this week yet</div> : null}
+            </div>
+          </section>
+        </aside>
+
+        <section className="weekly-editor">
+          {selectedReport ? (
+            <>
+              <div className="weekly-editor-head">
+                <div className="field-grid compact-fields">
+                  <label>
+                    <span>Title</span>
+                    <input value={editor.title} onChange={(event) => setEditor({ ...editor, title: event.target.value })} />
+                  </label>
+                  <label>
+                    <span>Status</span>
+                    <select value={editor.status} onChange={(event) => setEditor({ ...editor, status: event.target.value as WeeklyReportStatus })}>
+                      <option value="draft">draft</option>
+                      <option value="ready">ready</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="detail-actions">
+                  <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void reviewReport()}>
+                    {busy === "review" ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
+                    <span>Review</span>
+                  </button>
+                  <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void exportReport("markdown")}>
+                    <Download size={15} />
+                    <span>MD</span>
+                  </button>
+                  <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void exportReport("docx")}>
+                    <Download size={15} />
+                    <span>DOCX</span>
+                  </button>
+                  <button className="primary-button" disabled={Boolean(busy)} type="button" onClick={() => void saveReport()}>
+                    {busy === "save" ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+                    <span>Save</span>
+                  </button>
+                </div>
+              </div>
+              <textarea
+                className="weekly-output"
+                value={editor.content_markdown}
+                onChange={(event) => setEditor({ ...editor, content_markdown: event.target.value })}
+              />
+              <div className="weekly-review-grid">
+                <label>
+                  <span>Human notes</span>
+                  <textarea value={editor.human_notes} onChange={(event) => setEditor({ ...editor, human_notes: event.target.value })} />
+                </label>
+                <label>
+                  <span>AI review</span>
+                  <textarea readOnly value={selectedReport.ai_review_markdown} />
+                </label>
+              </div>
+            </>
+          ) : (
+            <div className="empty-detail">
+              <FileText size={28} />
+              <span>Select or generate this project's weekly report</span>
+            </div>
+          )}
+        </section>
+      </div>
+    </section>
   );
 }
 
@@ -2144,13 +3137,15 @@ function ProjectPanel({
   disabled,
   onCreate,
   onSave,
-  onDelete
+  onDelete,
+  showAccess = true
 }: {
   project?: Project;
   disabled: boolean;
   onCreate: (input: ProjectInput) => Promise<void>;
   onSave: (id: string, input: ProjectInput) => Promise<void>;
   onDelete: (project: Project) => Promise<void>;
+  showAccess?: boolean;
 }) {
   const [draft, setDraft] = useState<ProjectInput>({
     name: "",
@@ -2252,7 +3247,7 @@ function ProjectPanel({
         </div>
       ) : null}
 
-      {project ? <ProjectAccessPanel project={project} /> : null}
+      {project && showAccess ? <ProjectAccessPanel project={project} /> : null}
     </form>
   );
 }
@@ -3058,8 +4053,6 @@ function listCount(view: ViewKey, projects: number, leads: number, threads: numb
   if (view === "projects") return projects;
   if (view === "inbox") return leads;
   if (view === "ideas" || view === "gaps") return threads;
-  if (view === "chat") return 0;
-  if (view === "brain") return brainFunctions.length;
   if (view === "weekly") return weekSignals;
   return entries;
 }
@@ -3068,8 +4061,6 @@ function listLabel(view: ViewKey): string {
   if (view === "projects") return "projects";
   if (view === "inbox") return "leads";
   if (view === "ideas" || view === "gaps") return "threads";
-  if (view === "chat") return "messages";
-  if (view === "brain") return "functions";
   if (view === "weekly") return "source signals";
   return "entries";
 }
@@ -3082,6 +4073,40 @@ function splitTopics(value?: string | string[]): string[] {
       .filter(Boolean)
       .slice(0, 12) ?? []
   );
+}
+
+function tagsMatchProject(tags: string[], projectName: string): boolean {
+  const normalizedProject = projectName.trim().toLocaleLowerCase();
+  return tags.some((tag) => tag.trim().toLocaleLowerCase() === normalizedProject);
+}
+
+function metaMatchesProject(meta: Record<string, unknown>, projectName: string): boolean {
+  const normalizedProject = projectName.trim().toLocaleLowerCase();
+  const values = [meta.project, meta.project_name, meta.projectName, meta.topic].filter((value): value is string => typeof value === "string");
+  return values.some((value) => value.trim().toLocaleLowerCase() === normalizedProject);
+}
+
+function leadMatchesProject(lead: Lead, projectName: string): boolean {
+  return tagsMatchProject(lead.classification_tags, projectName) || metaMatchesProject(lead.meta, projectName);
+}
+
+function readStringMeta(meta: Record<string, unknown>, key: string): string | undefined {
+  const value = meta[key];
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function inferLeadArtifactReason(lead: Lead, threads: Thread[]): string {
+  if (threads.length > 0) return `${threads.length} active thread proposal(s) exist for this lead.`;
+  if (lead.status === "inbox") return "Pipeline has not run for this lead yet.";
+  if (lead.status === "archived") return "Lead is archived, so no active artifact is expected.";
+  const tags = lead.knowledge_tags.map((tag) => tag.toLocaleLowerCase());
+  if (!tags.includes("idea") && !tags.includes("gap")) return "No idea or gap signal was detected from current tags/content.";
+  return "Pipeline did not create a new artifact, likely because an existing matching thread was absent or the lead needs manual review.";
+}
+
+function formatTraceValue(value?: string | number | null): string {
+  if (value === undefined || value === null || value === "") return "none";
+  return String(value);
 }
 
 function formatShortDate(value: string): string {

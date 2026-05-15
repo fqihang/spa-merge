@@ -1,5 +1,28 @@
 # PRD Change Log
 
+## 2026-05-15
+
+- Added `prd/product-redesign.md` after comparing SPA with Obsidian: SPA should borrow local-first trust, durable readable artifacts, linking, and extensibility, but remain a lead-initiated personal work agent rather than a Markdown note clone.
+- Reframed the product promise as Lead -> Pipeline Run -> Agent Steps -> Human Review -> Artifact.
+- Promoted Project Workspace as the primary context for leads, knowledge, threads, reports, agent runs, and access.
+- Added provenance and durable artifact requirements: every durable artifact should expose source leads, pipeline runs, agent proposals, human review state, and downstream outputs where available.
+- Added future Markdown export/mirror and Obsidian bridge direction as interoperability, not the core SPA workflow.
+- Added `prd/development-plan.md` with execution milestones: Project Workspace, Pipeline Result visibility, Trace panel/provenance, Project Reports/Weekly consolidation, Agent Workspace, durable file export, and relationship map.
+- Started Slice A Project Workspace Beta implementation: Projects now use workspace tabs for Overview, Leads, Knowledge, Threads, Reports, Agent Runs, and Access; project access moved into the Access tab, and project-scoped lead/thread filter APIs were added.
+- Implemented the minimum Project Reports workspace: a Project can choose a week/window, generate a project-scoped weekly report, select/edit/save/review/export the report, and export a project/week Markdown bundle. Global Weekly remains the cross-project orchestration surface.
+- Extended Project Reports so template selection/import and finished report import live inside the Project context, matching the decision that true weekly management belongs under Project -> Reports rather than only Global Weekly.
+- Implemented Slice B/C minimum visibility: Inbox lead detail now shows actual classification/knowledge tags, active thread proposals, and no-artifact reasons; thread and knowledge detail panels now include a minimal Trace panel with source/manual origin and source fields.
+- Implemented the Agent Workspace MVP shell: left navigation now opens Agent, with Chat, Brain, Integrations, Agent API, and Runs tabs; Telegram setup moved from Brain into the Integrations tab.
+
+## 2026-05-14
+
+- Promoted Agent into the intended top-level workspace for SPA's agent-facing surfaces, with Chat, Brain, Integrations, Agent API, and future Runs as second-level entries.
+- Decided that Integrations should be pulled out of Brain: Brain owns model/provider and prompt behavior, while Integrations owns external channel credentials, pairing, permissions, health, routing modes, and connector logs.
+- Clarified Telegram's future target experience: paired private-chat messages should default to SPA Chat/Brain responses, while `/lead <text>` explicitly captures a Lead.
+- Generalized Telegram into an IntegrationConnector model for future office IMs, webhooks, Agent API routes, and skill-delivered messages.
+- Added External Channel Interaction prompt requirements so IM and skill channels can do lightweight chat, clarification, and summarization before creating Leads.
+- Cleared the Telegram Chat Mode item from `prd/inbox.md` after consolidating the decision into canonical requirements.
+
 ## 2026-05-13
 
 - Created `prd/` as the canonical product requirements directory.

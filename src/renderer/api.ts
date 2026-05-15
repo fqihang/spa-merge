@@ -7,7 +7,9 @@ import type {
   ChatRequest,
   ChatResponse,
   Dashboard,
+  EntryFilters,
   Lead,
+  LeadFilters,
   LeadInput,
   MemoryEntry,
   Project,
@@ -22,6 +24,7 @@ import type {
   TelegramPairingCode,
   TelegramSyncResult,
   Thread,
+  ThreadFilters,
   ThreadInput,
   TopicSummary,
   WeeklyReport,
@@ -55,17 +58,17 @@ export async function loadDashboard(): Promise<Dashboard> {
   return apiGet("/dashboard");
 }
 
-export async function loadEntries(): Promise<MemoryEntry[]> {
-  return apiGet("/entries?limit=250");
+export async function loadEntries(filters: EntryFilters = {}): Promise<MemoryEntry[]> {
+  return apiGet(`/entries${buildQuery({ limit: 250, ...filters })}`);
 }
 
-export async function loadLeads(): Promise<Lead[]> {
-  return apiGet("/leads?limit=250");
+export async function loadLeads(filters: LeadFilters = {}): Promise<Lead[]> {
+  return apiGet(`/leads${buildQuery({ limit: 250, ...filters })}`);
 }
 
-export async function loadThreads(type?: "idea" | "gap"): Promise<Thread[]> {
-  const query = type ? `?type=${encodeURIComponent(type)}&limit=250` : "?limit=250";
-  return apiGet(`/threads${query}`);
+export async function loadThreads(filters: ThreadFilters | "idea" | "gap" = {}): Promise<Thread[]> {
+  const normalized = typeof filters === "string" ? { type: filters } : filters;
+  return apiGet(`/threads${buildQuery({ limit: 250, ...normalized })}`);
 }
 
 export async function loadProjects(): Promise<Project[]> {
@@ -269,6 +272,13 @@ export async function exportWeeklyReport(id: string, format: "markdown" | "docx"
   return apiGet(`/weekly/reports/${id}/export?format=${encodeURIComponent(format)}`);
 }
 
+export async function exportProjectWeeklyReports(
+  projectId: string,
+  filters: { weekStart?: string; knowledgeFrom?: string; knowledgeTo?: string } = {}
+): Promise<WeeklyReportExport> {
+  return apiGet(`/projects/${projectId}/reports/weekly/export${buildQuery({ format: "markdown", ...filters })}`);
+}
+
 export async function loadProjectAccessTokens(projectId: string): Promise<ProjectAccessToken[]> {
   return apiGet(`/projects/${projectId}/access-tokens`);
 }
@@ -287,6 +297,15 @@ export async function revokeProjectAccessToken(projectId: string, tokenId: strin
 async function apiGet<T>(path: string): Promise<T> {
   const response = await fetch(`${await getApiBase()}${path}`);
   return readResponse(response);
+}
+
+function buildQuery(values: Record<string, unknown>): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(values)) {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  }
+  const next = query.toString();
+  return next ? `?${next}` : "";
 }
 
 async function apiSend<T>(path: string, method: "POST" | "PATCH", body: unknown): Promise<T> {

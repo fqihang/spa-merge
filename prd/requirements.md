@@ -1,12 +1,20 @@
 # SPA Product Requirements
 
-Last updated: 2026-05-13
+Last updated: 2026-05-15
 
 ## Product Summary
 
 SPA, short for S Personal Assistance, is a local-first, agentic work-intelligence product. It starts from raw leads, runs AI/agent processing pipelines, and turns work signals into reviewed knowledge, decisions, reports, PRD updates, cases, and follow-up artifacts.
 
-The product should feel like an always-present desktop companion rather than a standalone web page. It has a macOS Dock app, menu bar entry, quick capture entry point, local HTTP API, CLI, and MCP server so the user and coding agents can write into the same memory base.
+The product should feel like an always-present desktop companion rather than a standalone web page. It has a macOS Dock app, menu bar entry, quick capture entry point, local HTTP API, CLI, MCP server, and external integrations so the user, IM channels, skills, and coding agents can write into or talk through the same memory base.
+
+2026-05-15 product positioning update:
+
+- SPA is not an Obsidian clone. Obsidian is a local-first Markdown thinking environment; SPA is a local-first personal work agent.
+- SPA should borrow Obsidian's trust model: local ownership, durable readable artifacts, linking, and extensibility.
+- SPA's differentiator is agentic work processing: Lead -> Pipeline Run -> Agent Steps -> Human Review -> Artifact.
+- Project Workspace is the primary context for accumulated work memory. Weekly, reports, knowledge, threads, and access should all become visible through Project context.
+- Markdown and DOCX are durable output and interoperability formats. SQLite can remain the operational store, but user-trusted artifacts should be exportable and eventually mirrorable as files.
 
 ## Target User
 
@@ -31,9 +39,13 @@ Key needs:
 - Extensible: threads use typed records plus JSON metadata so future plugins can add more thread types.
 - Prompt-editable: Brain behavior must be configurable through user-editable prompts.
 - Multi-interface: desktop UI, HTTP API, CLI, and MCP server should operate on the same data.
+- Agent-centered integrations: external IMs, skills, and agent APIs should be configured under Agent surfaces, not hidden inside Brain model configuration.
 - Feature/data separation: user-facing functions such as Inbox, Today, Archive, and Weekly are product surfaces; they must not be modeled as fake projects or business ownership values.
 - Lead initiated: leads are the primary starting point for agentic processing. Inbox remains a user-friendly function for viewing and processing active leads, but the underlying data object is Lead.
 - Agentic pipeline: AI processing should be represented as visible pipeline/agent work that creates proposals and artifacts, not as hidden automatic mutation.
+- Project-first workspace: Projects should be working rooms for leads, knowledge, threads, reports, agent runs, and access; they should not be only classification records.
+- Provenance-first artifacts: every durable artifact should expose the source leads, knowledge, pipeline run, and human review path that produced it.
+- File-over-app trust: important artifacts should be exportable as readable Markdown or DOCX; future Project export or Markdown mirror should preserve user ownership beyond the app UI.
 
 ## Product Model
 
@@ -44,18 +56,22 @@ Product surfaces:
 - `Today`: cockpit for current work signals, review needs, and recent activity.
 - `Chat`: conversational assistant over local knowledge and Brain model configuration.
 - `Inbox`: lead processing queue and workbench. Inbox is a feature, not a project and not a data entity.
-- `Projects`: real business projects, topics, or areas.
+- `Projects`: real business projects, topics, or areas, presented as workspaces for leads, knowledge, threads, reports, agent runs, and access.
 - `Artifacts` or knowledge views: confirmed memory, cases, threads, decisions, PRD updates, and reports.
 - `Weekly`: report generation and review workspace.
-- `Agents`: model, prompt, and pipeline configuration.
+- `Agent`: top-level agent workspace for Chat, Brain, Integrations, Agent API, skills, prompt/model configuration, and agent pipeline operations.
+- `Integrations`: Agent sub-surface for external IMs, office tools, skill message routes, webhooks, tokens, pairing, and connector health.
 - `Archive`: recovery and audit view for archived objects.
 
 Domain data:
 
 - `Lead`: raw business signal that starts processing.
+- `IntegrationConnector`: configured external channel such as Telegram, future office IMs, webhooks, or skill message routes.
+- `InboundMessage`: normalized external message/event before it becomes chat context, a Lead, or an agent action.
 - `PipelineRun`: one execution of an AI/agent processing flow for a lead or artifact.
 - `AgentStep`: one agent's work inside a pipeline run.
 - `Artifact`: generated or confirmed output such as memory, thread, case, report, PRD update, task, or decision.
+- `ProvenanceLink`: relationship from an artifact back to source leads, knowledge, pipeline runs, prompts, or human review events.
 - `Project`: true business ownership or classification context.
 - `MemoryEntry`: confirmed reusable knowledge, not raw input.
 - `Thread`: ongoing idea, gap, research, or decision line.
@@ -153,9 +169,19 @@ Acceptance criteria:
 - IM connectors must not require users to manually classify project, topic, or entry type at capture time; Brain triage should infer these later and preserve uncertainty as gaps.
 - Local-first deployments should prefer connector modes that do not require exposing the user's Mac on a public HTTPS endpoint when a platform supports long polling or outbound long connections.
 
+2026-05-14 update:
+
+- IM connectors are not only capture pipes; they are remote Agent entry points that may support lightweight chat, clarification, and command handling before materializing a Lead.
+- Each connector should declare its default interaction mode, such as `chat`, `capture`, or `command_only`.
+- When a connector supports chat, ordinary direct messages should go through the Chat/Brain path first. Explicit commands such as `/lead <text>` should create Leads.
+- Chat from an IM can still become capture: the assistant may ask a clarifying question, summarize the user's intent, and then create a Lead when the user explicitly asks or uses a capture command.
+- IM connector configuration belongs under Agent > Integrations, not inside Brain model configuration.
+- Future office IMs should reuse the same connector model so Telegram, Feishu/Lark, WeCom, Slack, DingTalk, WhatsApp Business, and similar channels share setup, health, permissions, and routing concepts.
+
 Acceptance criteria:
 
 - Sending a text message to a configured IM bot creates one Lead in Inbox with source `im:<channel>`.
+- 2026-05-14 update: for chat-default connectors, sending an ordinary direct message returns a chat response; sending `/lead <text>` creates one Lead in Inbox with source `im:<channel>`.
 - Re-sending or re-delivering the same IM event does not create duplicate leads.
 - Lead metadata stores enough source information to trace the Lead back to the IM message.
 - SPA can run the existing lead processing pipeline on IM-created leads without a separate workflow.
@@ -169,16 +195,20 @@ Acceptance criteria:
 - Telegram capture should use Bot API long polling through `getUpdates` for the first version so a local-first desktop SPA does not need a public HTTPS webhook endpoint.
 - Telegram webhook mode may be added later for always-on server deployments, but it is not required for the first desktop version.
 - Telegram connector configuration should live in the Brain page under a new Integrations section until a dedicated Agents or Integrations page exists.
+- 2026-05-14 update: Telegram connector configuration should move to Agent > Integrations. The Brain page should focus on model/provider and prompt behavior, not external channel setup.
 - Telegram connector settings must include enabled state, bot token, bot username or identity from `getMe`, allowed users or chats, poll interval, long-poll timeout, auto-acknowledgement toggle, last sync status, and last error.
 - Bot token must be stored as a secret and masked in public API/UI responses. It must never be written into Lead metadata, logs, or chat replies.
 - The setup UI should support testing the bot token, generating a one-time pairing code, and binding the first Telegram private chat that sends `/start <pairing_code>`.
 - Default access policy should accept messages only from paired private chats. Group chat capture should be disabled by default and, if enabled later, should require explicit allowlisting and either `/lead` command usage or bot mention.
 - Incoming text messages and captions should create Leads with source `im:telegram`.
+- 2026-05-14 update: Telegram should become a chat-default connector. Ordinary paired private-chat messages should call SPA Chat/Brain and reply in Telegram. Explicit `/lead <text>` messages create Leads.
 - The connector should support basic commands:
   - `/start <pairing_code>` to pair the chat.
   - `/help` to explain capture behavior.
   - `/status` to confirm whether SPA is connected.
-  - `/lead <text>` as an explicit capture form, while ordinary direct messages should also capture by default.
+  - `/chat <text>` or ordinary private-chat text to ask SPA Chat.
+  - `/lead <text>` as an explicit capture form.
+- 2026-05-14 update: the older "ordinary direct messages capture by default" behavior is superseded by chat-default behavior after Telegram chat mode ships.
 - Lead metadata for Telegram messages should include update id, message id, message date, chat id, chat type, sender id, sender username or display name when available, command used, media type, caption presence, and connector version.
 - Telegram events must be deduplicated by `update_id` and by chat id plus message id before creating a Lead.
 - The connector should persist the last processed `update_id` so restarts continue from the correct offset.
@@ -189,7 +219,9 @@ Acceptance criteria:
 Acceptance criteria:
 
 - User can open Brain > Integrations > Telegram, paste a BotFather token, test it, pair a private chat, and enable capture.
+- 2026-05-14 update: user can open Agent > Integrations > Telegram, paste a BotFather token, test it, pair a private chat, choose interaction defaults, and enable the connector.
 - Sending a Telegram direct message to the paired bot creates exactly one Inbox Lead with source `im:telegram`.
+- 2026-05-14 update: sending a Telegram direct message to the paired bot returns a SPA Chat response by default; `/lead <text>` creates exactly one Inbox Lead with source `im:telegram`.
 - Sending `/lead follow up with buyer about renewal risk` creates a Lead whose raw content is `follow up with buyer about renewal risk`, not the command wrapper.
 - Acknowledgement message confirms capture without exposing internal IDs unless the UI design intentionally includes a short trace id.
 - Duplicate Telegram update delivery does not create duplicate Leads.
@@ -214,13 +246,15 @@ Requirements:
 - Inbox should show active leads and support queue filters by source, status, priority, tags, and text when useful.
 - Inbox should expose processing actions such as run pipeline, approve proposal, create memory, create thread, ask follow-up, archive, or dismiss.
 - Running triage/pipeline should materialize eligible leads into thread proposals such as idea or gap. A visible `triaged` status alone is not enough if the lead contains an actionable idea or missing-context signal.
+- 2026-05-15 Slice B/C update: Inbox lead detail must expose actual knowledge/classification tags, existing thread proposals created from the lead, and an explicit reason when no artifact/proposal exists yet.
 
 Acceptance criteria:
 
 - `POST /leads` creates a lead.
-- `GET /leads` lists leads with status, source, text, and limit filters.
+- `GET /leads` lists leads with status, source, project, text, and limit filters.
 - `PATCH /leads/:id` updates summary, source, status, tags, and metadata.
 - `POST /leads/:id/process` runs the thread proposal step, avoids duplicate active threads for the same lead/type, and marks the lead `threaded` when proposals exist.
+- Lead detail shows active thread proposals for the same lead and keeps the no-artifact state visible instead of hiding it behind status text.
 - Projects list and project stats never show Inbox as a project.
 - Dashboard Inbox count comes from leads needing attention, not entries assigned to a fake project.
 
@@ -262,10 +296,33 @@ Requirements:
 Acceptance criteria:
 
 - `POST /leads/:id/process` turns a lead into zero or more threads.
-- `GET /threads` supports type, status, lead id, and text filters.
+- `GET /threads` supports type, status, lead id, project, and text filters.
 - `PATCH /threads/:id` updates title, description, problem, question, answer, status, tags, and metadata.
 
-### Projects And Classification Context
+### Provenance And Durable Artifacts
+
+2026-05-15 requirement:
+
+- SPA should make artifact provenance visible before investing in decorative graph views.
+- Every durable artifact should expose its source chain where available: source lead, pipeline run, agent proposal, human review, confirmed knowledge, and downstream report or PRD update.
+- A structured Trace panel is the first required provenance UI. A visual graph can come later after source relationships are reliable.
+- Weekly reports should show the confirmed knowledge and source leads used to generate the draft.
+- Threads should show the lead or artifact that created or last updated them.
+- Confirmed knowledge should preserve raw source text, source channel, review state, and project classification.
+- 2026-05-15 Slice B/C update: Thread and confirmed knowledge detail panels should include a minimal Trace panel showing source lead/manual origin, source fields, tags/classification, and available proposal metadata.
+- PRD updates should link back to the user requirement, prompt, or chat that produced the update.
+- Durable artifacts should be exportable as readable files. Markdown is the preferred long-term readable format; DOCX is required where the user's reporting workflow needs it.
+- Future Project export should produce a readable Markdown folder that can be browsed without SPA running.
+- 2026-05-15 update: before a full Markdown mirror exists, SPA should provide a project-level weekly Markdown export bundle/API so a Project's reports can be downloaded as durable readable content.
+- Future Obsidian bridge should be treated as interoperability, not as SPA's primary workflow.
+
+Acceptance criteria:
+
+- A user can open a thread, weekly report, or confirmed knowledge item and see what source material supports it.
+- A weekly report can be exported as Markdown with enough metadata to identify Project, week, source knowledge, and status.
+- SPA can later add a Markdown mirror or Obsidian vault export without changing the Lead -> Pipeline -> Artifact product model.
+
+### Projects And Project Workspace
 
 Project kinds:
 
@@ -278,6 +335,11 @@ Requirements:
 - The user can create, update, and delete projects.
 - Project descriptions should store scope, keywords, goals, related teams, and examples.
 - Project descriptions are future classification context for Brain and local heuristics.
+- Projects should become first-class workspaces, not only metadata rows.
+- Each Project workspace should eventually expose `Overview`, `Leads`, `Knowledge`, `Threads`, `Reports`, `Agent Runs`, and `Access`.
+- Project workspace is the preferred context for reviewing confirmed knowledge, unresolved gaps, generated reports, and access tokens.
+- Weekly report creation should be available through Project Reports, while global Weekly remains a cross-project orchestration view.
+- 2026-05-15 update: Project Reports must be an actionable project-scoped report workspace, not only a list. It should support week selection, knowledge-window selection, project template selection/import, project-scoped weekly generation, report import, report selection, editing, saving, AI review, report export, and project Markdown export.
 - `Inbox` is a feature surface, not a project and not a workflow value stored in the project field.
 - 2026-05-13 update: legacy databases may contain an `Inbox` project or entries assigned to `Inbox`; migration and API reads must tolerate those records and normalize them away from project ownership without crashing.
 - Deleting a project should preserve existing entries and clear or mark their project association as unclassified rather than moving them to an Inbox project.
@@ -288,6 +350,8 @@ Acceptance criteria:
 - `POST /projects` creates a project.
 - `PATCH /projects/:id` updates name, description, kind, and status.
 - `DELETE /projects/:id` removes the project and preserves associated entries without assigning them to Inbox.
+- A Project page shows project-scoped leads, knowledge, threads, reports, agent runs, and access without forcing the user to jump through unrelated global pages.
+- A Project report shows which source knowledge and leads contributed to it.
 
 ### Page-Level Product Design
 
@@ -303,9 +367,11 @@ Page requirements:
 - Today: current-work cockpit with lead activity, review needs, failed or waiting agent steps, recent project activity, and weekly readiness. No large capture box and no generic search.
 - Chat: pure conversational workspace backed by Brain model configuration and recent local knowledge. It should not be a generic object editor, object browser, or split list/detail page.
 - Inbox: lead queue and processing workbench with New Lead capture, lead statuses, pipeline/agent summaries, and human checkpoint actions.
-- Projects: real project/topic/area management and project knowledge context. No Inbox project and no large capture box.
+- Projects: real project/topic/area workspaces with overview, leads, knowledge, threads, reports, agent runs, and access. No Inbox project and no large capture box.
 - Weekly: report builder with week/project/topic selection, source quality, unconfirmed lead warnings, draft editing, and export/save actions. No generic capture.
 - Agents: agent and pipeline configuration, prompt editing, model/provider settings, schemas, recent runs, and test playground. No generic capture.
+- Agent: 2026-05-14 update, Agent is the top-level left-nav workspace for agent-facing surfaces. It should contain second-level entries such as Chat, Brain, Integrations, Agent API, Skills, and Runs.
+- Integrations: Agent second-level surface for Telegram, future office IMs, webhook connectors, and skill/API message routes. It owns credentials, pairing, health, permissions, default routing modes, and connector logs.
 - Artifacts or Knowledge: confirmed memory, cases, decisions, threads, PRD updates, and reports. Search is appropriate here because retrieval is the core task.
 - Archive: recovery and audit view for archived leads, threads, memories, reports, and dismissed suggestions. Search and object filters are appropriate.
 
@@ -318,13 +384,47 @@ Current frontend IA implementation decision, 2026-05-13:
 - 2026-05-13 update: The left navigation should not duplicate Projects as a separate lower sidebar section. The primary `Projects` nav item should expand when active to show `All` plus active projects as child choices.
 - 2026-05-13 update: The left navigation must visually separate daily knowledge/product functions from agent-experience tools. Daily Knowledge appears first; Agent Tools appears later as its own section and includes Chat and Brain.
 - Brain remains the current agent/prompt configuration surface until a future rename or dedicated Agents page is implemented.
+- 2026-05-14 update: the future rename is now decided. Left navigation should expose `Agent` as a first-level entry/group. `Chat`, `Brain`, `Integrations`, and future `Agent API` should appear as second-level entries under Agent rather than as unrelated peer pages.
+- 2026-05-14 update: Integrations should be pulled out of Brain. Brain remains responsible for model/provider selection and prompt/skill behavior; Integrations owns external channel and token configuration.
+- 2026-05-15 update: Projects should be redesigned from a settings/list surface into a workspace. Project-scoped tabs are the preferred structure for Overview, Leads, Knowledge, Threads, Reports, Agent Runs, and Access.
 
 Acceptance criteria:
 
 - Today, Projects, Weekly, and Agents do not show the global capture form.
 - Search/filter controls are page-specific and labeled according to the object they filter.
 - Inbox remains understandable as a feature while its data model remains lead-based.
-- Chat and Brain appear in the lower Agent Tools navigation section, not mixed into the daily knowledge/function list.
+- 2026-05-15 update: the left navigation should expose one primary `Agent` entry/group instead of separate Chat and Brain peers.
+- Agent opens an Agent Workspace with second-level tabs for `Chat`, `Brain`, `Integrations`, `Agent API`, and `Runs`.
+- Telegram setup moves from Brain to Agent > Integrations without changing stored Telegram configuration semantics.
+- Project workspace tabs expose project-scoped operations instead of flattening project, scope, and reports into separate unrelated panels.
+
+### Agent Workspace And Integrations
+
+2026-05-14 requirement:
+
+- Agent is the umbrella workspace for places where the user talks to, configures, extends, and observes SPA's agent capabilities.
+- Agent second-level navigation should include:
+  - `Chat`: direct desktop conversation with SPA over local knowledge.
+  - `Brain`: model/provider configuration, prompt skills, and reasoning behavior.
+  - `Integrations`: external IMs, office tools, webhook routes, skill message routes, pairing, credentials, permissions, connector health, and connector logs.
+  - `Agent API`: future surface for agent-facing tokens, scopes, routes, MCP/API status, and skill-to-SPA message delivery.
+  - `Runs`: future surface for pipeline runs, agent step history, failures, retries, and human review checkpoints.
+- Integrations should be connector-based. Each connector declares channel type, transport, auth method, permissions, default routing mode, supported commands, and output targets.
+- Default routing modes should include `chat`, `capture`, `command_only`, and later `agent_action`.
+- External messages from IMs, webhooks, agent APIs, or skills should be normalized into InboundMessage records before becoming chat turns, Leads, or agent actions.
+- Skills should be able to "drop a message" into SPA through Agent API routes. That message can either become a Lead directly or enter a channel-like chat/clarification flow before capture.
+- Chat inside IMs or skill channels should be allowed to do preliminary interpretation, clarification, and summarization before capture.
+- Capture remains explicit when ambiguity matters. For chat-default channels, `/lead <text>` or an equivalent structured Agent API call should create a Lead.
+- All Integration-created Leads must retain connector provenance in metadata and enter the same Inbox and processing pipeline as manual Leads.
+
+Acceptance criteria:
+
+- User can open the left-nav Agent entry and switch between Chat, Brain, Integrations, Agent API, and Runs tabs in one workspace.
+- Agent navigation can host Chat, Brain, Integrations, Agent API, and Runs without forcing these concepts into the same page.
+- Integrations lists Telegram as the first connector and leaves room for future office IM connectors.
+- Connector configuration includes credentials, pairing or authorization, allowed senders, default mode, command map, sync/polling status, last error, and enable/disable state.
+- Agent API can later add skill message routes without inventing a second capture model.
+- A message from Telegram or a future skill route can result in a chat response, a Lead, or both, depending on connector mode and command semantics.
 
 ### Brain Configuration
 
@@ -370,6 +470,7 @@ Requirements:
 - Weekly templates must be manageable. Users can import Markdown or DOCX templates; SPA parses them into an internal template format with sections, prompts, required flags, and entry-type hints.
 - Users can edit AI-generated report content before saving.
 - Users can export reports as Markdown or DOCX.
+- Project Reports can select/import templates, import finished reports, export a selected report, and export a project/week Markdown bundle as the first durable project-level file surface.
 - Users can import a finished Markdown or DOCX report back into SPA for the selected week.
 - SPA provides AI review suggestions for a weekly report, but the human decides whether to edit the content or change its status.
 - Weekly drafts should distinguish progress, risks, decisions, cases, todos, and missing signals.
@@ -384,6 +485,7 @@ Acceptance criteria:
 - Report editing persists through `PATCH /weekly/reports/:id`.
 - Report review persists suggestions without automatically mutating human-edited content.
 - Report export returns Markdown text or DOCX binary payload.
+- Project-level weekly Markdown export returns readable Markdown containing matching reports and report metadata.
 - Project access tokens can be created, listed, and revoked from the Project page.
 - CLI weekly generation can create a draft for a given week and project.
 
@@ -395,6 +497,10 @@ Requirements:
 - SPA exposes CLI commands for capture and weekly draft generation.
 - SPA exposes an MCP server so Codex or other agents can capture, query, process, and update memory.
 - All interfaces must use the same local SQLite memory.
+- 2026-05-14 update: SPA should expose Agent API concepts for external skills and agents to deliver messages, not only CRUD-style memory writes.
+- Agent API message delivery should support structured sender identity, source connector or skill name, text/body, attachments metadata, desired routing mode, and optional target project/topic hints.
+- Skill-delivered messages should reuse the same InboundMessage -> chat/Lead/agent action routing model as IM integrations.
+- Agent API credentials, route configuration, scopes, and health should live under Agent > Integrations or Agent > Agent API, not under Brain.
 
 MCP tools:
 
@@ -412,6 +518,8 @@ Acceptance criteria:
 - `npm run mcp` starts the local MCP server.
 - MCP tools return structured JSON text responses.
 - CLI, API, desktop UI, and MCP write to the same store.
+- A future skill can send a message into SPA and have it become a Lead through the same path as Telegram `/lead`.
+- A future skill can send a message into SPA Chat and receive a response when the route is configured for chat.
 
 ## New Requirement: PRD Memory
 

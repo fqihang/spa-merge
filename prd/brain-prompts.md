@@ -1,6 +1,6 @@
 # SPA Brain Prompt Requirements
 
-Last updated: 2026-05-13
+Last updated: 2026-05-14
 
 ## Purpose
 
@@ -66,6 +66,7 @@ Behavior requirements:
 - When evidence is missing, say what is missing and suggest what knowledge should be captured or clarified.
 - When discovering connections, separate known facts, reasonable inference, and suggested next action.
 - Keep the response concise, practical, and assistant-like.
+- 2026-05-14 update: Chat behavior must work across desktop Chat and configured chat-capable external channels such as Telegram. Channel constraints should shape response length and wording, but not fork the product logic.
 
 ### Lead Triage
 
@@ -96,6 +97,22 @@ Behavior requirements:
 - For terse mobile messages, prefer a concise summary plus one clarification question over over-classification.
 - Keep privacy-sensitive identifiers in metadata rather than assistant-facing summaries unless needed for traceability.
 - For Telegram command messages such as `/lead <text>`, classify only the user's content after the command wrapper while preserving the command in metadata.
+
+### External Channel Interaction
+
+Goal:
+
+- Let IMs, webhooks, Agent API routes, and skill message routes interact with SPA before deciding whether to chat, capture a Lead, or trigger agent work.
+
+Behavior requirements:
+
+- Respect connector routing mode: `chat`, `capture`, `command_only`, or future `agent_action`.
+- For chat-default channels, answer ordinary messages through the Chat Assistant behavior and create Leads only when explicitly requested or commanded.
+- For capture commands such as `/lead <text>`, strip the command wrapper before Lead triage and preserve command/source metadata separately.
+- When a message is ambiguous but important, ask one concise clarification question before capture instead of over-classifying.
+- When a chat exchange reveals a durable work signal, suggest capturing it as a Lead and wait for explicit confirmation unless the channel command already requested capture.
+- Keep remote-channel replies short enough for IM use while preserving uncertainty and source truth.
+- Treat skill-originated messages as first-class external channel messages with sender, route, and tool provenance.
 
 ### Thread Proposal
 

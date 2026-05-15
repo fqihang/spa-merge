@@ -4,7 +4,7 @@ Raw or ambiguous requirements waiting for consolidation.
 
 ## Pending Items
 
-No unresolved raw requirements as of 2026-05-13.
+No unresolved raw requirements as of 2026-05-14. Telegram Chat Mode was clarified and consolidated into `prd/requirements.md` and `prd/brain-prompts.md`.
 
 ## Intake Template
 

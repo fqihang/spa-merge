@@ -131,6 +131,7 @@ export interface Lead {
 export interface LeadFilters {
   status?: LeadStatus;
   source?: string;
+  project?: string;
   q?: string;
   limit?: number;
 }
@@ -170,6 +171,7 @@ export interface ThreadFilters {
   type?: ThreadType;
   status?: ThreadStatus;
   lead_id?: string;
+  project?: string;
   q?: string;
   limit?: number;
 }
@@ -317,6 +319,7 @@ export interface WeeklyReportExport {
   mime_type: string;
   content: string;
   encoding?: "utf8" | "base64";
+  report_count?: number;
 }
 
 export interface ProjectAccessToken {

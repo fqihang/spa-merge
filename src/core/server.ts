@@ -146,6 +146,16 @@ const weeklyReportExportQuerySchema = z.object({
     .default("markdown")
 });
 
+const projectWeeklyExportQuerySchema = z.object({
+  format: z
+    .preprocess((value) => (value === "md" ? "markdown" : value), z.enum(weeklyImportFormats))
+    .optional()
+    .default("markdown"),
+  weekStart: z.string().optional(),
+  knowledgeFrom: z.string().optional(),
+  knowledgeTo: z.string().optional()
+});
+
 const projectAccessTokenSchema = z.object({
   name: z.string().optional(),
   scopes: z.array(z.enum(projectAccessTokenScopes)).optional(),
@@ -183,6 +193,7 @@ const createLeadSchema = z.object({
 const listLeadsSchema = z.object({
   status: z.enum(leadStatuses).optional(),
   source: z.string().optional(),
+  project: z.string().optional(),
   q: z.string().optional(),
   limit: z.coerce.number().int().positive().max(500).optional()
 });
@@ -215,6 +226,7 @@ const listThreadsSchema = z.object({
   type: z.enum(threadTypes).optional(),
   status: z.enum(threadStatuses).optional(),
   lead_id: z.string().optional(),
+  project: z.string().optional(),
   q: z.string().optional(),
   limit: z.coerce.number().int().positive().max(500).optional()
 });
@@ -631,6 +643,15 @@ export function createServer(store = new MemoryStore()) {
   app.post("/projects/:id/access-tokens/:tokenId/revoke", (request, response, next) => {
     try {
       response.json(store.revokeProjectAccessToken(request.params.id, request.params.tokenId));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/projects/:id/reports/weekly/export", async (request, response, next) => {
+    try {
+      const query = projectWeeklyExportQuerySchema.parse(request.query);
+      response.json(await store.exportProjectWeeklyReports(request.params.id, query));
     } catch (error) {
       next(error);
     }
