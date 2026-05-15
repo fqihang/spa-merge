@@ -347,9 +347,10 @@ Requirements:
 - Project descriptions should store scope, keywords, goals, related teams, and examples.
 - Project descriptions are future classification context for Brain and local heuristics.
 - Projects should become first-class workspaces, not only metadata rows.
-- Each Project workspace should eventually expose `Overview`, `Leads`, `Knowledge`, `Threads`, `Reports`, `Agent Runs`, and `Access`.
+- 2026-05-15 correction: Project workspace navigation must be based on user-facing jobs, not internal data tables. The preferred visible structure is a small set of understandable areas such as `Knowledge`, `Weekly Reports`, `Leads`, and `Settings/Access`. Internal concepts such as `Thread`, `AgentRun`, `PipelineRun`, and default `active` status should not appear as top-level tabs or badges until they are productized into clear user concepts.
 - Project workspace is the preferred context for reviewing confirmed knowledge, unresolved gaps, generated reports, and access tokens.
 - 2026-05-15 update: Project daily workspace should prioritize daily operations such as reviewing knowledge, processing leads/threads, and writing weekly reports. Project metadata editing, such as name, status, kind, and description, is a low-frequency settings task and must not occupy the default Project Overview.
+- 2026-05-15 correction: normal project status, such as `active`, is a management property and should be visually silent by default. Only exceptional states such as paused, archived, disconnected, or blocked should be promoted in the Project workspace header.
 - Weekly report creation should be available through Project Reports, while global Weekly remains a cross-project orchestration view.
 - 2026-05-15 update: Project Reports must be an actionable project-scoped report workspace, not only a list. It should support week selection, knowledge-window selection, project template selection/import, project-scoped weekly generation, report import, report selection, editing, saving, AI review, report export, and project Markdown export.
 - `Inbox` is a feature surface, not a project and not a workflow value stored in the project field.
@@ -362,7 +363,8 @@ Acceptance criteria:
 - `POST /projects` creates a project.
 - `PATCH /projects/:id` updates name, description, kind, and status.
 - `DELETE /projects/:id` removes the project and preserves associated entries without assigning them to Inbox.
-- A Project page shows project-scoped leads, knowledge, threads, reports, agent runs, and access without forcing the user to jump through unrelated global pages.
+- A Project page shows project-scoped leads, knowledge, weekly reports, and settings/access without forcing the user to jump through unrelated global pages.
+- Internal thread/agent run details are available through contextual trace, proposal, or automation-history surfaces only after the UI gives them a clear user-facing meaning.
 - A Project report shows which source knowledge and leads contributed to it.
 
 ### Page-Level Product Design
@@ -375,7 +377,7 @@ Requirements:
 - Shared navigation can include a lightweight global New Lead action, but it must not dominate every page.
 - 2026-05-15 update: remove the global mixed metrics strip from non-cockpit pages. Page headers should show page identity, current scope, and page-local primary actions only.
 - 2026-05-15 update: dashboard-style metrics are allowed on Today because Today is the cockpit, but they must be grouped by concept type instead of mixing time windows, feature queues, and artifact types in one undifferentiated row.
-- 2026-05-15 update: Project headers must show only Project-scoped object counts and state, such as Leads, Knowledge, Threads, Reports, Agent Runs, Open Gaps, and Access. They must not show global Today, Week, or Inbox counts.
+- 2026-05-15 update: Project headers must show only user-understandable Project-scoped context and primary actions. They must not show global Today, Week, or Inbox counts. They should not show internal object counts such as Threads or Agent Runs as peer concepts unless those concepts are renamed and productized for the user.
 - 2026-05-15 update: Ideas, Gaps, and Evidence should be treated as artifact/thread lenses or views, not as peer concepts beside Today, Week, or Inbox. They may appear under Artifacts/Threads or inside Project tabs depending on the page context.
 
 Page requirements:
@@ -383,9 +385,10 @@ Page requirements:
 - Today: current-work cockpit with lead activity, review needs, failed or waiting agent steps, recent project activity, and weekly readiness. It may show grouped dashboard metrics, but each group must name its concept family, such as Attention, Pipeline, Artifacts, and Reporting. No large capture box and no generic search.
 - Chat: pure conversational workspace backed by Brain model configuration and recent local knowledge. It should not be a generic object editor, object browser, or split list/detail page.
 - Inbox: lead queue and processing workbench with New Lead capture, lead statuses, pipeline/agent summaries, and human checkpoint actions. Header or summary counts should be lead/pipeline scoped, such as New Leads, Needs Review, Has Proposal, and No Artifact Yet.
-- Projects: real project/topic/area workspaces with overview, leads, knowledge, threads, reports, agent runs, and access. No Inbox project, no large capture box, and no global metric strip. Project index should show project cards/list and creation affordance; a selected Project should show a Project workspace header and tabs.
+- Projects: real project/topic/area workspaces for daily operations: reviewing knowledge, handling incoming leads, and producing weekly reports. No Inbox project, no large capture box, and no global metric strip. Project index should show project cards/list and creation affordance; a selected Project should show a compact Project workspace header and a few user-facing areas, not every backend object as a tab.
 - 2026-05-15 update: when a user selects a concrete Project from the left navigation, the page is already in that Project context. Do not show a second center Project list or duplicate project picker; the Project workspace should occupy the content area directly. The Project list belongs only to the top-level Projects index.
 - 2026-05-15 update: selected Project Overview should behave as a daily work hub. It should foreground recent knowledge and recent/project weekly report actions, while low-frequency project metadata management belongs under Access/settings rather than the Overview.
+- 2026-05-15 correction: `Threads` and `Agent Runs` are not yet clear TOC-facing concepts. `Threads` may later become user-facing as `Ideas & Questions`, `Open Questions`, or another productized lens. `Agent Runs` should usually be hidden under trace/automation history and shown only when it helps explain what AI did, why an artifact exists, or why no artifact was produced.
 - Weekly: report builder with week/project/topic selection, source quality, unconfirmed lead warnings, draft editing, and export/save actions. The calendar/week selector is the top time lens. Project tabs/cards below it own their knowledge, template, generation, reports, and status. No generic capture and no global metric strip.
 - Agents: agent and pipeline configuration, prompt editing, model/provider settings, schemas, recent runs, and test playground. No generic capture.
 - Agent: 2026-05-14 update, Agent is the top-level left-nav workspace for agent-facing surfaces. It should contain second-level entries such as Chat, Brain, Integrations, Agent API, Skills, and Runs.
@@ -404,7 +407,7 @@ Current frontend IA implementation decision, 2026-05-13:
 - Brain remains the current agent/prompt configuration surface until a future rename or dedicated Agents page is implemented.
 - 2026-05-14 update: the future rename is now decided. Left navigation should expose `Agent` as a first-level entry/group. `Chat`, `Brain`, `Integrations`, and future `Agent API` should appear as second-level entries under Agent rather than as unrelated peer pages.
 - 2026-05-14 update: Integrations should be pulled out of Brain. Brain remains responsible for model/provider selection and prompt/skill behavior; Integrations owns external channel and token configuration.
-- 2026-05-15 update: Projects should be redesigned from a settings/list surface into a workspace. Project-scoped tabs are the preferred structure for Overview, Leads, Knowledge, Threads, Reports, Agent Runs, and Access.
+- 2026-05-15 update: Projects should be redesigned from a settings/list surface into a workspace. Project-scoped navigation should use the user's mental model first: Knowledge, Weekly Reports, Leads, and Settings/Access. Backend concepts can exist in the data model but must not leak into top-level navigation without product naming and a clear user job.
 
 Acceptance criteria:
 
@@ -414,9 +417,10 @@ Acceptance criteria:
 - 2026-05-15 update: the left navigation should expose one primary `Agent` entry/group instead of separate Chat and Brain peers.
 - Agent opens an Agent Workspace with second-level tabs for `Chat`, `Brain`, `Integrations`, `Agent API`, and `Runs`.
 - Telegram setup moves from Brain to Agent > Integrations without changing stored Telegram configuration semantics.
-- Project workspace tabs expose project-scoped operations instead of flattening project, scope, and reports into separate unrelated panels.
+- Project workspace navigation exposes project-scoped operations in user language instead of flattening project, scope, backend runs, and reports into unrelated panels.
 - Today/Week/Inbox/Evidence/Gaps are not shown together as one generic metrics row on Project, Inbox, Weekly, Artifact, or Agent pages.
 - Project pages show only project-scoped metrics or tab counts, and clicking a Project never leaves global dashboard counters in the Project header.
+- Default/normal status labels such as `Active` are not promoted in Project daily workspace headers; exceptional states can be shown only when they require user attention.
 - A selected Project page does not show the same Project again as a middle list item; the left project child navigation is the project selector.
 - A selected Project Overview does not show the Project metadata editor by default; metadata editing remains available from the low-frequency Access/settings area.
 - Weekly pages use week/calendar controls as time selection, not as a peer metric beside data object counts.
