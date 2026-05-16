@@ -2,7 +2,6 @@ import {
   Archive,
   BookOpen,
   BrainCircuit,
-  CalendarDays,
   ChevronDown,
   CheckCircle2,
   CircleAlert,
@@ -12,11 +11,17 @@ import {
   Download,
   FileText,
   FileUp,
+  Folder,
+  FolderOpen,
   Inbox,
   KeyRound,
+  Link2,
   Lightbulb,
   Loader2,
   MessageSquare,
+  MoreHorizontal,
+  Network,
+  Palette,
   Pencil,
   Plug,
   Plus,
@@ -27,18 +32,24 @@ import {
   Sparkles,
   Tags,
   Trash2,
-  Wand2
+  Wand2,
+  X,
+  ZoomIn,
+  ZoomOut
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { Dispatch, ReactNode, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import spaDoctorIcon from "../assets/spa-doctor-icon.png";
 import {
   createLead,
   createProject,
   createTelegramPairingCode,
+  createWhiteboard,
   createWeeklyDraft,
   createProjectAccessToken,
   deleteProject,
+  deleteWhiteboard,
+  exportWhiteboard,
   exportProjectWeeklyReports,
   exportWeeklyReport,
   getApiBase,
@@ -46,15 +57,15 @@ import {
   importWeeklyTemplate,
   loadBrainConfig,
   loadBrainPrompts,
-  loadDashboard,
   loadEntries,
+  loadInboundMessages,
   loadLeads,
   loadProjectAccessTokens,
   loadProjects,
   loadTelegramConfig,
   loadTelegramStatus,
   loadThreads,
-  loadTopics,
+  loadWhiteboards,
   loadWeeklyReports,
   loadWeeklyTemplates,
   processLead,
@@ -71,6 +82,7 @@ import {
   updateProject,
   updateTelegramConfig,
   updateThread,
+  updateWhiteboard,
   updateWeeklyReport
 } from "./api";
 import type {
@@ -81,9 +93,9 @@ import type {
   BrainProvider,
   ChatMessageInput,
   ChatMode,
-  Dashboard,
   EntryStatus,
   EntryType,
+  InboundMessage,
   Lead,
   MemoryEntry,
   Project,
@@ -94,7 +106,12 @@ import type {
   TelegramIntegrationStatus,
   TelegramPairingCode,
   Thread,
-  TopicSummary,
+  Whiteboard,
+  WhiteboardCanvas,
+  WhiteboardCard,
+  WhiteboardConnection,
+  WhiteboardExport,
+  WhiteboardSourceRef,
   WeeklyReport,
   WeeklyReportExport,
   WeeklyReportStatus,
@@ -102,14 +119,34 @@ import type {
 } from "./types";
 import { brainProviderTypes, chatModes, entryStatuses, entryTypes, leadStatuses, projectKinds, threadStatuses } from "../shared/types";
 
-type ViewKey = "today" | "agent" | "inbox" | "projects" | "evidence" | "ideas" | "gaps" | "weekly" | "archive";
-type AgentWorkspaceTab = "chat" | "brain" | "integrations" | "agent-api" | "runs";
+type ViewKey = "inbox" | "evidence" | "ideas" | "gaps" | "archive" | "whiteboard" | "projects" | "agent";
+type AgentWorkspaceTab = "chat" | "brain" | "rules" | "integrations" | "agent-api" | "runs" | "suggestions";
 type ProjectWorkspaceTab = "overview" | "leads" | "knowledge" | "threads" | "reports" | "agent-runs" | "access";
+type SuggestionKind = "follow_up" | "knowledge_gap" | "report_review" | "tool" | "knowledge_map" | "merge_candidate";
+type SuggestionTarget =
+  | { kind: "lead"; id: string }
+  | { kind: "thread"; id: string; threadType: Thread["type"] }
+  | { kind: "project"; id: string; name: string }
+  | { kind: "whiteboard" }
+  | { kind: "agent"; tab: AgentWorkspaceTab };
+
+type ProactiveSuggestion = {
+  id: string;
+  kind: SuggestionKind;
+  title: string;
+  summary: string;
+  evidence: string[];
+  prompt: string;
+  confidence: "high" | "medium" | "low";
+  approval: "local" | "approval_required" | "external_approval";
+  target: SuggestionTarget;
+};
 
 const typeLabels: Record<EntryType, string> = {
   progress: "进展",
   risk: "风险",
   idea: "Idea",
+  evidence: "Evidence",
   badcase: "Negative Evidence",
   goodcase: "Positive Evidence",
   decision: "决策",
@@ -130,23 +167,34 @@ type NavItem = { key: ViewKey; label: string; icon: typeof Inbox };
 
 const navSections: Array<{ key: string; title: string; className?: string; items: NavItem[] }> = [
   {
-    key: "workflows",
-    title: "Workflows",
+    key: "inbox",
+    title: "Inbox",
     items: [
-      { key: "today", label: "Today", icon: CalendarDays },
-      { key: "inbox", label: "Inbox", icon: Inbox },
-      { key: "projects", label: "Projects", icon: ClipboardList },
-      { key: "weekly", label: "Weekly", icon: FileText }
+      { key: "inbox", label: "Inbox", icon: Inbox }
     ]
   },
   {
-    key: "artifact-lenses",
-    title: "Artifact Lenses",
+    key: "artifacts",
+    title: "Artifacts",
     items: [
       { key: "evidence", label: "Evidence", icon: BookOpen },
       { key: "ideas", label: "Ideas", icon: Lightbulb },
       { key: "gaps", label: "Gaps", icon: CircleAlert },
       { key: "archive", label: "Archive", icon: Archive }
+    ]
+  },
+  {
+    key: "visual",
+    title: "Visual",
+    items: [
+      { key: "whiteboard", label: "Whiteboard", icon: Network }
+    ]
+  },
+  {
+    key: "projects",
+    title: "Projects",
+    items: [
+      { key: "projects", label: "Projects", icon: ClipboardList }
     ]
   },
   {
@@ -160,51 +208,125 @@ const navSections: Array<{ key: string; title: string; className?: string; items
 ];
 
 const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
-  today: {
-    title: "Today",
-    subtitle: "Cockpit for leads, agent work, and artifacts that need attention."
-  },
-  agent: {
-    title: "Agent",
-    subtitle: "Talk to, configure, connect, and observe SPA's agent system."
-  },
   inbox: {
     title: "Inbox",
-    subtitle: "New Lead intake, lead queue, and pipeline actions."
-  },
-  projects: {
-    title: "Projects",
-    subtitle: "Real project, topic, and area context for classification."
+    subtitle: "Incoming Leads from capture, IM, skills, and agent routes before they become artifacts."
   },
   evidence: {
     title: "Evidence",
-    subtitle: "Positive and negative evidence artifacts from confirmed knowledge."
+    subtitle: "Positive and negative evidence artifacts from reviewed knowledge."
   },
   ideas: {
     title: "Ideas",
-    subtitle: "Idea threads proposed from leads and agent processing."
+    subtitle: "Idea artifacts proposed from Leads and agent processing."
   },
   gaps: {
     title: "Gaps",
-    subtitle: "Human questions and missing context before artifacts are finalized."
-  },
-  weekly: {
-    title: "Weekly",
-    subtitle: "Build a weekly artifact from reviewed memory and project context."
+    subtitle: "Open questions and missing context before artifacts are finalized."
   },
   archive: {
     title: "Archive",
-    subtitle: "Recovery and audit view for inactive memory."
+    subtitle: "Recovery and audit view for inactive artifacts."
+  },
+  whiteboard: {
+    title: "Whiteboard",
+    subtitle: "A visual workspace for arranging local knowledge, questions, summaries, and relationships."
+  },
+  projects: {
+    title: "Projects",
+    subtitle: "Project workspaces aggregate artifacts and produce reports."
+  },
+  agent: {
+    title: "Agent",
+    subtitle: "Advanced conversation, configuration, integrations, and agent-facing APIs."
   }
 };
 
 const agentTabs: Array<{ key: AgentWorkspaceTab; label: string; icon: typeof MessageSquare }> = [
   { key: "chat", label: "Chat", icon: MessageSquare },
   { key: "brain", label: "Brain", icon: BrainCircuit },
+  { key: "rules", label: "Rules", icon: ClipboardList },
   { key: "integrations", label: "Integrations", icon: Plug },
   { key: "agent-api", label: "Agent API", icon: KeyRound },
-  { key: "runs", label: "Runs", icon: Wand2 }
+  { key: "runs", label: "Runs", icon: Wand2 },
+  { key: "suggestions", label: "Suggestions", icon: Sparkles }
 ];
+
+const agentSurfaceCopy: Record<AgentWorkspaceTab, { title: string; subtitle: string }> = {
+  chat: {
+    title: "Chat",
+    subtitle: "Direct conversation with SPA over local knowledge, Brain prompts, and recent context."
+  },
+  brain: {
+    title: "Brain",
+    subtitle: "Model/provider configuration and prompt skills that shape SPA's reasoning behavior."
+  },
+  rules: {
+    title: "Rules",
+    subtitle: "Assistant persona, behavior rules, autonomy boundaries, and tool-delegation preferences."
+  },
+  integrations: {
+    title: "Integrations",
+    subtitle: "External channels, connector health, pairing, credentials, and inbound routing."
+  },
+  "agent-api": {
+    title: "Agent API",
+    subtitle: "Future scoped tokens, routes, MCP/API health, and skill-to-SPA message delivery."
+  },
+  runs: {
+    title: "Runs",
+    subtitle: "Future pipeline runs, agent step history, retries, failures, and human review checkpoints."
+  },
+  suggestions: {
+    title: "Suggestions",
+    subtitle: "Reviewable proactive advice with evidence, prompts, target links, and approval-aware actions."
+  }
+};
+
+const suggestionKindCopy: Record<SuggestionKind, { label: string; tone: string; icon: typeof Sparkles; action: string; link: string }> = {
+  follow_up: {
+    label: "Follow-up",
+    tone: "Time-sensitive next step",
+    icon: Inbox,
+    action: "Open lead",
+    link: "Inbox"
+  },
+  knowledge_gap: {
+    label: "Knowledge gap",
+    tone: "Missing context to resolve",
+    icon: CircleAlert,
+    action: "Open gap",
+    link: "Gaps"
+  },
+  report_review: {
+    label: "Report review",
+    tone: "Improve report quality",
+    icon: ClipboardList,
+    action: "Open project",
+    link: "Project Reports"
+  },
+  tool: {
+    label: "Tool delegation",
+    tone: "Better handled by another tool",
+    icon: Wand2,
+    action: "Copy prompt",
+    link: "Agent Chat"
+  },
+  knowledge_map: {
+    label: "Knowledge map",
+    tone: "Organize related material",
+    icon: Network,
+    action: "Open whiteboard",
+    link: "Whiteboard"
+  },
+  merge_candidate: {
+    label: "Merge candidate",
+    tone: "Potential group/shared artifact",
+    icon: Sparkles,
+    action: "Copy merge prompt",
+    link: "Future group portal"
+  }
+};
 
 const searchPlaceholders: Partial<Record<ViewKey, string>> = {
   inbox: "Find leads",
@@ -277,27 +399,148 @@ function selectInitialBrainProvider(config: BrainConfigResponse): BrainProvider 
   );
 }
 
-const emptyDashboard: Dashboard = {
-  todayCount: 0,
-  inboxCount: 0,
-  weekCount: 0,
-  projectCount: 0,
-  openGaps: 0,
-  evidenceCount: 0
-};
+function buildProactiveSuggestions({
+  entries,
+  leads,
+  threads,
+  projects
+}: {
+  entries: MemoryEntry[];
+  leads: Lead[];
+  threads: Thread[];
+  projects: Project[];
+}): ProactiveSuggestion[] {
+  const suggestions: ProactiveSuggestion[] = [];
+  const openLead = leads.find((lead) => lead.status === "inbox" || lead.status === "triaged");
+  if (openLead) {
+    suggestions.push({
+      id: `follow-up-${openLead.id}`,
+      kind: "follow_up",
+      title: `Process "${openLead.summary || "new lead"}"`,
+      summary: "This lead is still waiting for routing. Decide whether it should become evidence, an idea, a gap, or a follow-up task.",
+      evidence: [
+        `Lead status: ${openLead.status}`,
+        truncateText(openLead.raw_content || openLead.summary, 120),
+        openLead.knowledge_tags.length ? `Knowledge tags: ${openLead.knowledge_tags.slice(0, 3).join(", ")}` : "No reviewed knowledge tag yet"
+      ],
+      prompt: `Process this Lead into the right artifact. Preserve source truth, identify whether it is evidence, idea, gap, decision, todo, or note, and recommend the next user-visible action:\n\n${openLead.raw_content}`,
+      confidence: "high",
+      approval: "local",
+      target: { kind: "lead", id: openLead.id }
+    });
+  }
+
+  const openGap = threads.find((thread) => thread.type === "gap" && thread.status === "open");
+  if (openGap) {
+    suggestions.push({
+      id: `gap-${openGap.id}`,
+      kind: "knowledge_gap",
+      title: `Clarify "${openGap.title}"`,
+      summary: "An unresolved gap is blocking cleaner knowledge compilation. Turn it into one precise question or a small evidence request.",
+      evidence: [
+        openGap.question || openGap.description || "Open gap without a clear question",
+        openGap.classification_tags[0] ? `Project/topic: ${openGap.classification_tags[0]}` : "No project/topic classification",
+        `Status: ${openGap.status}`
+      ],
+      prompt: `Help me resolve this knowledge gap. Ask the smallest useful clarification question and suggest what evidence would close it:\n\n${openGap.question || openGap.description || openGap.title}`,
+      confidence: "medium",
+      approval: "local",
+      target: { kind: "thread", id: openGap.id, threadType: openGap.type }
+    });
+  }
+
+  const activeProject = projects.find((project) => project.status === "active" && project.name !== "Inbox");
+  if (activeProject) {
+    const projectEvidence = entries.filter((entry) => entry.project === activeProject.name && entry.status !== "archived").slice(0, 4);
+    suggestions.push({
+      id: `report-${activeProject.id}`,
+      kind: "report_review",
+      title: `Check report readiness for ${activeProject.name}`,
+      summary: "A Project workspace should be able to produce a source-backed report. Review whether the recent evidence is enough before drafting.",
+      evidence:
+        projectEvidence.length > 0
+          ? projectEvidence.map((entry) => `${typeLabels[entry.type]}: ${truncateText(entry.summary || entry.raw_content, 92)}`)
+          : [`${activeProject.entry_count} total project entries`, "No recent reviewed evidence surfaced in this view"],
+      prompt: `Review report readiness for project "${activeProject.name}". Summarize available evidence, missing source material, risky claims, and the next best report action.`,
+      confidence: projectEvidence.length > 0 ? "medium" : "low",
+      approval: "local",
+      target: { kind: "project", id: activeProject.id, name: activeProject.name }
+    });
+  }
+
+  const evidenceEntry = entries.find((entry) => isEvidenceEntry(entry) && entry.status !== "archived");
+  if (evidenceEntry) {
+    suggestions.push({
+      id: `map-${evidenceEntry.id}`,
+      kind: "knowledge_map",
+      title: "Map recent evidence on a whiteboard",
+      summary: "This evidence can become easier to reason about spatially with related leads, gaps, and next questions around it.",
+      evidence: [
+        `${typeLabels[evidenceEntry.type]}: ${truncateText(evidenceEntry.summary || evidenceEntry.raw_content, 110)}`,
+        evidenceEntry.project ? `Project: ${evidenceEntry.project}` : "No project attached",
+        evidenceEntry.topics.length ? `Topics: ${evidenceEntry.topics.slice(0, 3).join(", ")}` : "No topic tags"
+      ],
+      prompt: `Create a whiteboard thinking map around this evidence. Include known facts, open questions, related local knowledge, and recommended next cards:\n\n${evidenceEntry.raw_content}`,
+      confidence: "medium",
+      approval: "local",
+      target: { kind: "whiteboard" }
+    });
+  }
+
+  const toolSource = [...leads, ...entries].find((item) =>
+    [item.summary, item.raw_content].join(" ").match(/code|bug|404|api|开发|编程|报错|实现|测试/i)
+  );
+  suggestions.push({
+    id: `tool-${toolSource?.id ?? "default"}`,
+    kind: "tool",
+    title: toolSource ? "Delegate technical investigation to Codex" : "Use a specialist tool when the task is technical",
+    summary: "When the next step is code inspection, reproduction, or a local implementation patch, SPA should package the source context as a tool prompt instead of only chatting.",
+    evidence: [
+      toolSource ? truncateText(toolSource.summary || toolSource.raw_content, 120) : "No active technical lead selected",
+      "Suggested tool: Codex/local code workspace",
+      "Requires user approval before invoking external or workspace-changing action"
+    ],
+    prompt: `Codex task prompt:\n\nInspect the local SPA codebase for the issue described below. Reproduce if possible, make the smallest safe fix, update PRD/change log if the behavior changes, and run typecheck/build.\n\nContext:\n${toolSource ? toolSource.raw_content : "Describe the technical issue here."}`,
+    confidence: toolSource ? "medium" : "low",
+    approval: "approval_required",
+    target: { kind: "agent", tab: "chat" }
+  });
+
+  const reviewedIdea = threads.find((thread) => thread.type === "idea" && thread.status !== "archived");
+  if (reviewedIdea || evidenceEntry) {
+    suggestions.push({
+      id: `merge-${reviewedIdea?.id ?? evidenceEntry?.id ?? "candidate"}`,
+      kind: "merge_candidate",
+      title: "Prepare a shareable merge candidate",
+      summary: "Some local thinking may later be promoted into a group portal, but it needs privacy review and a clean summary first.",
+      evidence: [
+        reviewedIdea ? `Idea: ${reviewedIdea.title}` : `Evidence: ${evidenceEntry?.summary ?? "candidate evidence"}`,
+        "Destination: future group/cloud portal",
+        "External sharing requires explicit approval"
+      ],
+      prompt: `Prepare this as a possible group merge candidate. Separate private context from shareable facts, list source evidence, open questions, suggested group action, and privacy risks.`,
+      confidence: "low",
+      approval: "external_approval",
+      target: reviewedIdea ? { kind: "thread", id: reviewedIdea.id, threadType: reviewedIdea.type } : { kind: "whiteboard" }
+    });
+  }
+
+  return suggestions.slice(0, 8);
+}
 
 export default function App() {
-  const [dashboard, setDashboard] = useState<Dashboard>(emptyDashboard);
+  const isDesktopShell = typeof window !== "undefined" && Boolean(window.poa);
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [threads, setThreads] = useState<Thread[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
-  const [topics, setTopics] = useState<TopicSummary[]>([]);
-  const [activeView, setActiveView] = useState<ViewKey>("today");
+  const [whiteboards, setWhiteboards] = useState<Whiteboard[]>([]);
+  const [activeView, setActiveView] = useState<ViewKey>("inbox");
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [selectedProjectId, setSelectedProjectId] = useState<string | undefined>();
   const [selectedLeadId, setSelectedLeadId] = useState<string | undefined>();
   const [selectedThreadId, setSelectedThreadId] = useState<string | undefined>();
+  const [selectedWhiteboardId, setSelectedWhiteboardId] = useState<string | undefined>();
   const [query, setQuery] = useState("");
   const [activeProject, setActiveProject] = useState<string | undefined>();
   const [activeAgentTab, setActiveAgentTab] = useState<AgentWorkspaceTab>("chat");
@@ -311,23 +554,25 @@ export default function App() {
     setLoading(true);
     setError(undefined);
     try {
-      const [nextDashboard, nextEntries, nextLeads, nextThreads, nextProjects, nextTopics] = await Promise.all([
-        loadDashboard(),
+      const [nextEntries, nextLeads, nextThreads, nextProjects, nextWhiteboards] = await Promise.all([
         loadEntries(),
         loadLeads(),
         loadThreads(),
         loadProjects(),
-        loadTopics()
+        loadWhiteboards()
       ]);
-      setDashboard(nextDashboard);
       setEntries(nextEntries);
       setLeads(nextLeads);
       setThreads(nextThreads);
       setProjects(nextProjects);
-      setTopics(nextTopics);
+      setWhiteboards(nextWhiteboards);
       setSelectedId((current) => current ?? nextEntries[0]?.id);
       setSelectedLeadId((current) => current ?? nextLeads[0]?.id);
       setSelectedThreadId((current) => current ?? nextThreads[0]?.id);
+      setSelectedWhiteboardId((current) => {
+        if (current && nextWhiteboards.some((board) => board.id === current)) return current;
+        return nextWhiteboards[0]?.id;
+      });
       setSelectedProjectId((current) => {
         const firstRealProject = nextProjects.find((project) => project.name !== "Inbox");
         const currentProject = nextProjects.find((project) => project.id === current);
@@ -371,19 +616,21 @@ export default function App() {
 
   const realProjects = useMemo(() => projects.filter((project) => project.name !== "Inbox"), [projects]);
   const activeSidebarProjects = useMemo(() => realProjects.filter((project) => project.status === "active"), [realProjects]);
+  const proactiveSuggestions = useMemo(
+    () => buildProactiveSuggestions({ entries, leads, threads, projects: realProjects }),
+    [entries, leads, realProjects, threads]
+  );
   const searchPlaceholder = searchPlaceholders[activeView];
   const pageCopy = viewCopy[activeView];
+  const agentCopy = agentSurfaceCopy[activeAgentTab];
   const showSearch = Boolean(searchPlaceholder) && !(activeView === "projects" && activeProject);
 
   const filteredEntries = useMemo(() => {
-    const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
     const queryText = activeView === "evidence" || activeView === "archive" ? query.trim().toLocaleLowerCase() : "";
 
     return entries.filter((entry) => {
       if (activeProject && entry.project !== activeProject) return false;
-      if (activeView === "today" && new Date(entry.created_at).getTime() < todayStart) return false;
-      if (activeView === "evidence" && entry.type !== "badcase" && entry.type !== "goodcase") return false;
+      if (activeView === "evidence" && !isEvidenceEntry(entry)) return false;
       if (activeView === "ideas" && entry.type !== "idea") return false;
       if (activeView === "gaps" && entry.type !== "gap") return false;
       if (activeView === "archive" && entry.status !== "archived") return false;
@@ -445,6 +692,7 @@ export default function App() {
   const selectedProject = realProjects.find((project) => project.id === selectedProjectId);
   const selectedLead = filteredLeads.find((lead) => lead.id === selectedLeadId) ?? filteredLeads[0];
   const selectedThread = filteredThreads.find((thread) => thread.id === selectedThreadId) ?? filteredThreads[0];
+  const selectedWhiteboard = whiteboards.find((board) => board.id === selectedWhiteboardId) ?? whiteboards[0];
 
   async function handleCreateLead(input: LeadCaptureFormState) {
     setSaving(true);
@@ -520,6 +768,9 @@ export default function App() {
       await refresh();
       if (result.threads[0]) {
         setActiveView(result.threads[0].type === "gap" ? "gaps" : "ideas");
+      } else if (result.entries[0]) {
+        setSelectedId(result.entries[0].id);
+        setActiveView("evidence");
       }
     } catch (processError) {
       setError(processError instanceof Error ? processError.message : "Process lead failed.");
@@ -600,6 +851,77 @@ export default function App() {
     }
   }
 
+  async function handleCreateWhiteboard(input: { title?: string; folder_path?: string; project?: string | null; canvas?: WhiteboardCanvas } = {}) {
+    setSaving(true);
+    setError(undefined);
+    try {
+      const board = await createWhiteboard({
+        title: input.title || "Untitled whiteboard",
+        folder_path: input.folder_path,
+        project: input.project ?? activeProject ?? "",
+        canvas: input.canvas
+      });
+      setWhiteboards((current) => upsertWhiteboard(current, board));
+      setSelectedWhiteboardId(board.id);
+      setActiveView("whiteboard");
+      setQuery("");
+      await refresh();
+    } catch (createError) {
+      setError(createError instanceof Error ? createError.message : "Create whiteboard failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveWhiteboard(board: Whiteboard) {
+    setSaving(true);
+    setError(undefined);
+    try {
+      const updated = await updateWhiteboard(board.id, {
+        title: board.title,
+        description: board.description,
+        folder_path: board.folder_path,
+        project: board.project,
+        status: board.status,
+        canvas: board.canvas
+      });
+      setWhiteboards((current) => upsertWhiteboard(current, updated));
+      setSelectedWhiteboardId(updated.id);
+      await refresh();
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Save whiteboard failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDeleteWhiteboard(board: Whiteboard) {
+    const confirmed = window.confirm(`Delete whiteboard "${board.title}"?`);
+    if (!confirmed) return;
+
+    setSaving(true);
+    setError(undefined);
+    try {
+      await deleteWhiteboard(board.id);
+      setWhiteboards((current) => current.filter((item) => item.id !== board.id));
+      setSelectedWhiteboardId((current) => (current === board.id ? undefined : current));
+      await refresh();
+    } catch (deleteError) {
+      setError(deleteError instanceof Error ? deleteError.message : "Delete whiteboard failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleExportWhiteboard(board: Whiteboard) {
+    setError(undefined);
+    try {
+      downloadTextExport(await exportWhiteboard(board.id));
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : "Export whiteboard failed.");
+    }
+  }
+
   function selectProject(project: Project | undefined) {
     setActiveProject(project?.name);
     setSelectedProjectId(project?.id);
@@ -607,8 +929,42 @@ export default function App() {
     setQuery("");
   }
 
+  function openSuggestionTarget(target: SuggestionTarget) {
+    if (target.kind === "lead") {
+      setSelectedLeadId(target.id);
+      setActiveView("inbox");
+      setActiveProject(undefined);
+      setQuery("");
+      return;
+    }
+    if (target.kind === "thread") {
+      setSelectedThreadId(target.id);
+      setActiveView(target.threadType === "gap" ? "gaps" : "ideas");
+      setActiveProject(undefined);
+      setQuery("");
+      return;
+    }
+    if (target.kind === "project") {
+      setSelectedProjectId(target.id);
+      setActiveProject(target.name);
+      setActiveView("projects");
+      setQuery("");
+      return;
+    }
+    if (target.kind === "whiteboard") {
+      setActiveView("whiteboard");
+      setActiveProject(undefined);
+      setQuery("");
+      return;
+    }
+    setActiveView("agent");
+    setActiveAgentTab(target.tab);
+    setActiveProject(undefined);
+    setQuery("");
+  }
+
   return (
-    <div className="app-shell">
+    <div className={isDesktopShell ? "app-shell desktop-shell" : "app-shell"}>
       <aside className="sidebar">
         <div className="brand">
           <img className="brand-mark" src={spaDoctorIcon} alt="" />
@@ -624,6 +980,52 @@ export default function App() {
               <div className="nav-section-title">{section.title}</div>
               {section.items.map((view) => {
                 const Icon = view.icon;
+                if (view.key === "agent") {
+                  return (
+                    <div className="nav-agent-group" key={view.key}>
+                      <button
+                        className={activeView === "agent" ? "nav-item active" : "nav-item"}
+                        type="button"
+                        onClick={() => {
+                          setActiveView("agent");
+                          setActiveAgentTab("chat");
+                          setActiveProject(undefined);
+                          setQuery("");
+                        }}
+                        title={view.label}
+                      >
+                        <Icon size={17} />
+                        <span>{view.label}</span>
+                      </button>
+                      <div className="nav-agent-list">
+                        {agentTabs.map((tab) => {
+                          const TabIcon = tab.icon;
+                          const isActiveAgentItem = activeView === "agent" && activeAgentTab === tab.key;
+                          return (
+                            <button
+                              className={isActiveAgentItem ? "nav-agent-item active" : "nav-agent-item"}
+                              key={tab.key}
+                              type="button"
+                              onClick={() => {
+                                setActiveView("agent");
+                                setActiveAgentTab(tab.key);
+                                setActiveProject(undefined);
+                                setQuery("");
+                              }}
+                              title={tab.label}
+                            >
+                              <TabIcon size={15} />
+                              <span>{tab.label}</span>
+                              {tab.key === "suggestions" && proactiveSuggestions.length > 0 ? (
+                                <b className="nav-sub-count">{proactiveSuggestions.length}</b>
+                              ) : null}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                }
                 if (view.key === "projects") {
                   const projectsOpen = activeView === "projects";
                   return (
@@ -689,8 +1091,10 @@ export default function App() {
       <main className="workspace">
         <header className="topbar">
           <div>
-            <h1>{activeProject ?? pageCopy.title}</h1>
-            <p className="view-subtitle">{activeProject ? "Project context for classification and artifact ownership." : pageCopy.subtitle}</p>
+            <h1>{activeProject ?? (activeView === "agent" ? agentCopy.title : pageCopy.title)}</h1>
+            <p className="view-subtitle">
+              {activeProject ? "Project context for classification and artifact ownership." : activeView === "agent" ? agentCopy.subtitle : pageCopy.subtitle}
+            </p>
           </div>
           <div className="topbar-actions">
             {showSearch ? (
@@ -715,36 +1119,31 @@ export default function App() {
 
         {activeView === "inbox" ? <InboxPipelineSummary leads={leads} threads={threads} /> : null}
 
-        {activeView === "today" ? (
-          <TodayCockpit
-            dashboard={dashboard}
-            leads={leads}
-            threads={threads}
+        {activeView === "agent" ? (
+          <AgentWorkspace
+            activeTab={activeAgentTab}
             entries={entries}
+            leads={leads}
             projects={realProjects}
-            onOpenView={(view) => {
-              setActiveView(view);
-              setActiveProject(undefined);
-              setQuery("");
-            }}
-            onOpenAgentTab={(tab) => {
-              setActiveView("agent");
-              setActiveProject(undefined);
-              setActiveAgentTab(tab);
-              setQuery("");
-            }}
+            suggestions={proactiveSuggestions}
+            threads={threads}
+            onOpenTarget={openSuggestionTarget}
+            onSelectTab={setActiveAgentTab}
           />
-        ) : activeView === "agent" ? (
-          <AgentWorkspace activeTab={activeAgentTab} onSelectTab={setActiveAgentTab} />
-        ) : activeView === "weekly" ? (
-          <WeeklyPanel
-            dashboard={dashboard}
+        ) : activeView === "whiteboard" ? (
+          <WhiteboardPanel
+            whiteboards={whiteboards}
+            selectedBoard={selectedWhiteboard}
+            entries={entries}
             leads={leads}
             threads={threads}
-            entries={entries}
             projects={realProjects}
-            topics={topics}
-            onDraft={refresh}
+            disabled={saving}
+            onCreate={handleCreateWhiteboard}
+            onSelect={setSelectedWhiteboardId}
+            onSave={handleSaveWhiteboard}
+            onDelete={handleDeleteWhiteboard}
+            onExport={handleExportWhiteboard}
           />
         ) : activeView === "projects" && activeProject && selectedProject ? (
           <section className="project-workspace-shell">
@@ -764,9 +1163,7 @@ export default function App() {
           <div className="list-pane">
             <div className="pane-header">
               <div>
-                <strong>
-                  {listCount(activeView, filteredProjects.length, filteredLeads.length, filteredThreads.length, filteredEntries.length, dashboard.weekCount)}
-                </strong>
+                <strong>{listCount(activeView, filteredProjects.length, filteredLeads.length, filteredThreads.length, filteredEntries.length)}</strong>
                 <span>{listLabel(activeView)}</span>
               </div>
               {activeView === "projects" ? (
@@ -935,6 +1332,7 @@ export default function App() {
                 <LeadPanel
                   lead={selectedLead}
                   threads={threads.filter((thread) => thread.lead_id === selectedLead.id)}
+                  entries={entries}
                   disabled={saving}
                   onSave={handleSaveLead}
                   onProcess={handleProcessLead}
@@ -973,6 +1371,821 @@ export default function App() {
         )}
       </main>
     </div>
+  );
+}
+
+type WhiteboardKnowledgeItem = {
+  key: string;
+  source: WhiteboardSourceRef;
+  cardType: WhiteboardCard["type"];
+  label: string;
+};
+
+type WhiteboardDragState =
+  | {
+      kind: "card";
+      id: string;
+      clientX: number;
+      clientY: number;
+      startX: number;
+      startY: number;
+    }
+  | {
+      kind: "pan";
+      clientX: number;
+      clientY: number;
+      startX: number;
+      startY: number;
+    };
+
+type WhiteboardFolderNode = {
+  name: string;
+  path: string;
+  boards: Whiteboard[];
+  children: WhiteboardFolderNode[];
+};
+
+function WhiteboardPanel({
+  whiteboards,
+  selectedBoard,
+  entries,
+  leads,
+  threads,
+  projects,
+  disabled,
+  onCreate,
+  onSelect,
+  onSave,
+  onDelete,
+  onExport
+}: {
+  whiteboards: Whiteboard[];
+  selectedBoard?: Whiteboard;
+  entries: MemoryEntry[];
+  leads: Lead[];
+  threads: Thread[];
+  projects: Project[];
+  disabled: boolean;
+  onCreate: (input?: { title?: string; folder_path?: string; project?: string | null; canvas?: WhiteboardCanvas }) => Promise<void>;
+  onSelect: (id: string) => void;
+  onSave: (board: Whiteboard) => Promise<void>;
+  onDelete: (board: Whiteboard) => Promise<void>;
+  onExport: (board: Whiteboard) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<Whiteboard | undefined>(selectedBoard);
+  const [dirty, setDirty] = useState(false);
+  const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
+  const [boardQuery, setBoardQuery] = useState("");
+  const [activeFolderPath, setActiveFolderPath] = useState(selectedBoard?.folder_path ?? "Myworks");
+  const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
+  const [dragState, setDragState] = useState<WhiteboardDragState | undefined>();
+  const [editingCardId, setEditingCardId] = useState<string | undefined>();
+  const [renamingTabId, setRenamingTabId] = useState<string | undefined>();
+  const canvasRef = useRef<HTMLDivElement>(null);
+  const tabTitleInputRef = useRef<HTMLInputElement>(null);
+  const saveTimerRef = useRef<number | undefined>(undefined);
+  const latestDraftRef = useRef<Whiteboard | undefined>(selectedBoard);
+  const savedSnapshotRef = useRef("");
+  const cardInteractionRef = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    setDraft(selectedBoard);
+    setDirty(false);
+    setSaveState("saved");
+    setSelectedCardIds([]);
+    setDragState(undefined);
+    setEditingCardId(undefined);
+    setRenamingTabId(undefined);
+    latestDraftRef.current = selectedBoard;
+    savedSnapshotRef.current = selectedBoard ? serializeWhiteboardForSave(selectedBoard) : "";
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    if (selectedBoard?.folder_path) setActiveFolderPath(selectedBoard.folder_path);
+  }, [selectedBoard?.id]);
+
+  useEffect(() => {
+    latestDraftRef.current = draft;
+  }, [draft]);
+
+  useEffect(() => {
+    if (!renamingTabId) return;
+    const focusTimer = window.setTimeout(() => {
+      tabTitleInputRef.current?.focus();
+      tabTitleInputRef.current?.select();
+    }, 0);
+    return () => window.clearTimeout(focusTimer);
+  }, [renamingTabId, draft?.id]);
+
+  useEffect(() => {
+    if (!dirty || !draft || editingCardId) return;
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    saveTimerRef.current = window.setTimeout(() => {
+      void saveWhiteboardDraft();
+    }, 850);
+    return () => {
+      if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    };
+  }, [dirty, draft, editingCardId]);
+
+  const filteredBoards = useMemo(() => {
+    const text = boardQuery.trim().toLocaleLowerCase();
+    if (!text) return whiteboards;
+    return whiteboards.filter((board) =>
+      [board.title, board.description, board.folder_path, board.project].join(" ").toLocaleLowerCase().includes(text)
+    );
+  }, [boardQuery, whiteboards]);
+
+  const folderTree = useMemo(() => buildWhiteboardFolderTree(filteredBoards), [filteredBoards]);
+  const tabBoards = useMemo(() => {
+    const activeFolderBoards = whiteboards.filter((board) => board.folder_path === (draft?.folder_path ?? activeFolderPath)).slice(0, 7);
+    if (!draft || activeFolderBoards.some((board) => board.id === draft.id)) return activeFolderBoards;
+    return [draft, ...activeFolderBoards].slice(0, 8);
+  }, [activeFolderPath, draft, whiteboards]);
+
+  const knowledgeCount = entries.length + leads.length + threads.length;
+
+  const selectedCard = useMemo(() => {
+    if (!draft) return undefined;
+    const latestId = selectedCardIds[selectedCardIds.length - 1];
+    return draft.canvas.cards.find((card) => card.id === latestId);
+  }, [draft, selectedCardIds]);
+
+  function editDraft(updater: (current: Whiteboard) => Whiteboard) {
+    setDraft((current) => {
+      if (!current) return current;
+      setDirty(true);
+      setSaveState("dirty");
+      return updater(current);
+    });
+  }
+
+  function editCanvas(updater: (canvas: WhiteboardCanvas) => WhiteboardCanvas) {
+    editDraft((current) => ({
+      ...current,
+      canvas: updater(current.canvas)
+    }));
+  }
+
+  function addCard(
+    type: WhiteboardCard["type"],
+    title: string,
+    content = "",
+    source?: WhiteboardSourceRef,
+    position?: { x: number; y: number }
+  ) {
+    if (!draft) return;
+    const cardWidth = type === "question" ? 340 : 360;
+    const cardHeight = type === "question" ? 160 : 132;
+    const nextPosition = position ?? visibleWhiteboardCardPosition(cardWidth, cardHeight);
+    const card: WhiteboardCard = {
+      id: crypto.randomUUID(),
+      type,
+      x: nextPosition.x,
+      y: nextPosition.y,
+      width: cardWidth,
+      height: cardHeight,
+      title,
+      content,
+      source,
+      color: type === "question" ? "#fff4d6" : source ? "#eef7f1" : "#fffef9",
+      generated: false,
+      reviewed: false,
+      meta: source || content.trim() ? {} : { transient: true }
+    };
+    editCanvas((canvas) => ({ ...canvas, cards: [...canvas.cards, card] }));
+    setSelectedCardIds([card.id]);
+    setEditingCardId(card.id);
+  }
+
+  function addNoteAt(position?: { x: number; y: number }) {
+    addCard("text", "Untitled note", "", undefined, position);
+  }
+
+  function visibleWhiteboardCardPosition(width: number, height: number): { x: number; y: number } {
+    if (!draft || !canvasRef.current) return { x: 160, y: 140 };
+    const rect = canvasRef.current.getBoundingClientRect();
+    const zoom = draft.canvas.viewport.zoom || 1;
+    const cascade = (draft.canvas.cards.length % 4) * 18;
+    return {
+      x: Math.round((rect.width / 2 - draft.canvas.viewport.x) / zoom - width / 2 + cascade),
+      y: Math.round((rect.height / 2 - draft.canvas.viewport.y) / zoom - height / 2 + cascade)
+    };
+  }
+
+  function addKnowledgeCard(item: WhiteboardKnowledgeItem) {
+    addCard(item.cardType, item.source.title, item.source.excerpt, item.source);
+  }
+
+  function addGroup() {
+    if (!draft) return;
+    const position = nextWhiteboardCardPosition(draft.canvas);
+    editCanvas((canvas) => ({
+      ...canvas,
+      groups: [
+        ...canvas.groups,
+        {
+          id: crypto.randomUUID(),
+          title: "Group",
+          x: position.x - 40,
+          y: position.y - 34,
+          width: 720,
+          height: 420,
+          color: "#e9efe9"
+        }
+      ]
+    }));
+  }
+
+  function connectSelectedCards() {
+    if (!draft || selectedCardIds.length < 2) return;
+    const [from, to] = selectedCardIds.slice(-2);
+    if (from === to || draft.canvas.connections.some((connection) => connection.from_card_id === from && connection.to_card_id === to)) return;
+    const connection: WhiteboardConnection = {
+      id: crypto.randomUUID(),
+      from_card_id: from,
+      to_card_id: to,
+      label: "related",
+      directed: true,
+      color: "#6f7f78"
+    };
+    editCanvas((canvas) => ({ ...canvas, connections: [...canvas.connections, connection] }));
+  }
+
+  function updateSelectedCard(patch: Partial<WhiteboardCard>) {
+    if (!selectedCard) return;
+    editCanvas((canvas) => ({
+      ...canvas,
+      cards: canvas.cards.map((card) => (card.id === selectedCard.id ? { ...card, ...patch } : card))
+    }));
+  }
+
+  function deleteSelectedCard() {
+    if (!selectedCard) return;
+    editCanvas((canvas) => ({
+      ...canvas,
+      cards: canvas.cards.filter((card) => card.id !== selectedCard.id),
+      connections: canvas.connections.filter(
+        (connection) => connection.from_card_id !== selectedCard.id && connection.to_card_id !== selectedCard.id
+      )
+    }));
+    setSelectedCardIds((current) => current.filter((id) => id !== selectedCard.id));
+  }
+
+  function updateCard(cardId: string, patch: Partial<WhiteboardCard>) {
+    editCanvas((canvas) => ({
+      ...canvas,
+      cards: canvas.cards.map((card) => (card.id === cardId ? { ...card, ...patch } : card))
+    }));
+  }
+
+  function updateCardContent(card: WhiteboardCard, content: string) {
+    updateCard(card.id, {
+      content,
+      title: card.source ? card.title : summarizeWhiteboardNoteTitle(content),
+      meta: {
+        ...(card.meta ?? {}),
+        transient: false
+      }
+    });
+  }
+
+  async function saveWhiteboardDraft(boardOverride?: Whiteboard) {
+    const current = boardOverride ?? latestDraftRef.current;
+    if (!current || disabled) return;
+    const prepared = prepareWhiteboardForSave(current);
+    const serialized = serializeWhiteboardForSave(prepared);
+
+    if (serialized === savedSnapshotRef.current) {
+      setDraft(prepared);
+      setDirty(false);
+      setSaveState("saved");
+      return;
+    }
+
+    if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+    setSaveState("saving");
+    try {
+      await onSave(prepared);
+      savedSnapshotRef.current = serialized;
+      setDraft(prepared);
+      setDirty(false);
+      setSaveState("saved");
+    } catch {
+      setDirty(true);
+      setSaveState("error");
+    }
+  }
+
+  function finishCardEditing(saveNow = true) {
+    if (!editingCardId) return;
+    const current = latestDraftRef.current;
+    if (!current) {
+      setEditingCardId(undefined);
+      return;
+    }
+
+    const prepared = finalizeWhiteboardEditingCard(current, editingCardId);
+    const serialized = serializeWhiteboardForSave(prepared);
+    const hasChanged = serialized !== savedSnapshotRef.current;
+    setDraft(prepared);
+    setEditingCardId(undefined);
+    setSelectedCardIds((ids) => ids.filter((id) => prepared.canvas.cards.some((card) => card.id === id)));
+
+    if (!hasChanged) {
+      setDirty(false);
+      setSaveState("saved");
+      return;
+    }
+
+    setDirty(true);
+    setSaveState("dirty");
+    if (saveNow) void saveWhiteboardDraft(prepared);
+  }
+
+  function cycleSelectedCardColor() {
+    if (!selectedCard) return;
+    const palette = ["#fffef9", "#eef7f1", "#fff4d6", "#f6eefc", "#eef3ff"];
+    const currentIndex = palette.indexOf(selectedCard.color ?? "#fffef9");
+    updateSelectedCard({ color: palette[(currentIndex + 1) % palette.length] });
+  }
+
+  function handleCardPointerDown(event: React.PointerEvent<HTMLDivElement>, card: WhiteboardCard) {
+    if (event.button !== 0 || isInteractiveTarget(event.target)) return;
+    event.stopPropagation();
+    cardInteractionRef.current = card.id;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setSelectedCardIds((current) => {
+      if (event.shiftKey || event.metaKey) {
+        return current.includes(card.id) ? current.filter((id) => id !== card.id) : [...current.slice(-1), card.id];
+      }
+      return [card.id];
+    });
+    setDragState({
+      kind: "card",
+      id: card.id,
+      clientX: event.clientX,
+      clientY: event.clientY,
+      startX: card.x,
+      startY: card.y
+    });
+  }
+
+  function handleCanvasPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    if (!draft || event.button !== 0) return;
+    if (!isWhiteboardBlankCanvasTarget(event.target)) return;
+    cardInteractionRef.current = undefined;
+    finishCardEditing(true);
+    setSelectedCardIds([]);
+    setEditingCardId(undefined);
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDragState({
+      kind: "pan",
+      clientX: event.clientX,
+      clientY: event.clientY,
+      startX: draft.canvas.viewport.x,
+      startY: draft.canvas.viewport.y
+    });
+  }
+
+  function handleCanvasPointerUp() {
+    const interactedCardId = cardInteractionRef.current;
+    window.setTimeout(() => {
+      if (cardInteractionRef.current === interactedCardId) cardInteractionRef.current = undefined;
+    }, 0);
+    setDragState(undefined);
+  }
+
+  function handleCardEditorBlur(cardId: string) {
+    window.setTimeout(() => {
+      if (cardInteractionRef.current === cardId) return;
+      const activeElement = document.activeElement;
+      if (activeElement instanceof HTMLElement && activeElement.closest(`[data-whiteboard-card-id="${cardId}"]`)) return;
+      finishCardEditing(true);
+    }, 0);
+  }
+
+  function handleCanvasDoubleClick(event: React.MouseEvent<HTMLDivElement>) {
+    if (!draft || event.button !== 0 || !isWhiteboardBlankCanvasTarget(event.target)) return;
+    addNoteAt(screenToWhiteboardPoint(event));
+  }
+
+  function handleCanvasPointerMove(event: React.PointerEvent<HTMLDivElement>) {
+    if (!dragState || !draft) return;
+    if (dragState.kind === "pan") {
+      const dx = event.clientX - dragState.clientX;
+      const dy = event.clientY - dragState.clientY;
+      editCanvas((canvas) => ({
+        ...canvas,
+        viewport: {
+          ...canvas.viewport,
+          x: dragState.startX + dx,
+          y: dragState.startY + dy
+        }
+      }));
+      return;
+    }
+
+    const zoom = draft.canvas.viewport.zoom || 1;
+    const dx = (event.clientX - dragState.clientX) / zoom;
+    const dy = (event.clientY - dragState.clientY) / zoom;
+    editCanvas((canvas) => ({
+      ...canvas,
+      cards: canvas.cards.map((card) =>
+        card.id === dragState.id
+          ? {
+              ...card,
+              x: Math.round(dragState.startX + dx),
+              y: Math.round(dragState.startY + dy)
+            }
+          : card
+      )
+    }));
+  }
+
+  function handleCanvasWheel(event: React.WheelEvent<HTMLDivElement>) {
+    if (!draft) return;
+    event.preventDefault();
+    const nextZoom = clampNumber(draft.canvas.viewport.zoom + (event.deltaY > 0 ? -0.08 : 0.08), 0.35, 1.8);
+    editCanvas((canvas) => ({
+      ...canvas,
+      viewport: {
+        ...canvas.viewport,
+        zoom: Number(nextZoom.toFixed(2))
+      }
+    }));
+  }
+
+  function setZoom(delta: number) {
+    if (!draft) return;
+    editCanvas((canvas) => ({
+      ...canvas,
+      viewport: {
+        ...canvas.viewport,
+        zoom: Number(clampNumber(canvas.viewport.zoom + delta, 0.35, 1.8).toFixed(2))
+      }
+    }));
+  }
+
+  function resetView() {
+    editCanvas((canvas) => ({ ...canvas, viewport: { x: 0, y: 0, zoom: 1 } }));
+  }
+
+  function startTabRename(board: Whiteboard) {
+    if (disabled) return;
+    if (board.id !== draft?.id) onSelect(board.id);
+    setRenamingTabId(board.id);
+  }
+
+  function screenToWhiteboardPoint(event: { clientX: number; clientY: number }): { x: number; y: number } {
+    if (!draft || !canvasRef.current) return { x: 0, y: 0 };
+    const rect = canvasRef.current.getBoundingClientRect();
+    const zoom = draft.canvas.viewport.zoom || 1;
+    return {
+      x: Math.round((event.clientX - rect.left - draft.canvas.viewport.x) / zoom - 180),
+      y: Math.round((event.clientY - rect.top - draft.canvas.viewport.y) / zoom - 66)
+    };
+  }
+
+  function createBoardInActiveFolder() {
+    return onCreate({
+      title: nextUntitledWhiteboardTitle(whiteboards),
+      folder_path: activeFolderPath
+    });
+  }
+
+  function createFolder() {
+    const name = window.prompt("Folder name");
+    if (!name?.trim()) return;
+    setActiveFolderPath(joinWhiteboardFolder(activeFolderPath, name));
+  }
+
+  function renderFolderNode(node: WhiteboardFolderNode, depth = 0): React.ReactNode {
+    const isActiveFolder = activeFolderPath === node.path;
+    const Icon = depth === 0 || isActiveFolder ? FolderOpen : Folder;
+    return (
+      <div className="whiteboard-tree-node" key={node.path}>
+        <button
+          className={isActiveFolder ? "whiteboard-tree-folder active" : "whiteboard-tree-folder"}
+          type="button"
+          style={{ paddingLeft: 10 + depth * 14 }}
+          onClick={() => setActiveFolderPath(node.path)}
+        >
+          <Icon size={15} />
+          <span>{node.name}</span>
+        </button>
+        {node.boards.map((board) => (
+          <button
+            className={draft?.id === board.id ? "whiteboard-tree-file active" : "whiteboard-tree-file"}
+            key={board.id}
+            type="button"
+            style={{ paddingLeft: 26 + depth * 14 }}
+            onClick={() => onSelect(board.id)}
+          >
+            <FileText size={14} />
+            <span>{draft?.id === board.id ? draft.title : board.title}</span>
+          </button>
+        ))}
+        {node.children.map((child) => renderFolderNode(child, depth + 1))}
+      </div>
+    );
+  }
+
+  if (!draft) {
+    return (
+      <section className="whiteboard-page obsidian-mode">
+        <aside className="whiteboard-vault-pane">
+          <div className="whiteboard-vault-search">
+            <div className="search-box whiteboard-search">
+              <Search size={15} />
+              <input value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder="Search whiteboards" />
+            </div>
+            <button className="icon-button" type="button" title="New folder" onClick={createFolder}>
+              <Folder size={16} />
+            </button>
+          </div>
+          <div className="whiteboard-tree">{renderFolderNode(folderTree)}</div>
+          <div className="whiteboard-vault-footer">Myworks</div>
+        </aside>
+        <div className="whiteboard-main obsidian-canvas-shell">
+          <div className="whiteboard-tabbar">
+            <button className="whiteboard-new-tab" type="button" disabled={disabled} onClick={() => void createBoardInActiveFolder()}>
+              <Plus size={17} />
+            </button>
+          </div>
+          <div className="whiteboard-empty-shell">
+            <Network size={34} />
+            <h2>Whiteboard</h2>
+            <p>Create a named whiteboard, then click the canvas to start notes.</p>
+            <button className="primary-button" type="button" disabled={disabled} onClick={() => void createBoardInActiveFolder()}>
+              <Plus size={16} />
+              <span>New whiteboard</span>
+            </button>
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="whiteboard-page obsidian-mode">
+      <aside className="whiteboard-vault-pane">
+        <div className="whiteboard-vault-search">
+          <div className="search-box whiteboard-search">
+            <Search size={15} />
+            <input value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder="Search whiteboards" />
+          </div>
+          <button className="icon-button" type="button" title="New folder" onClick={createFolder}>
+            <Folder size={16} />
+          </button>
+        </div>
+        <div className="whiteboard-tree">{renderFolderNode(folderTree)}</div>
+        <div className="whiteboard-vault-footer">Myworks</div>
+      </aside>
+
+      <div className="whiteboard-main obsidian-canvas-shell">
+        <div className="whiteboard-tabbar">
+          {tabBoards.map((board) => {
+            const isActiveTab = board.id === draft.id;
+            const displayBoard = isActiveTab ? draft : board;
+            const isRenamingTab = isActiveTab && renamingTabId === board.id;
+            return (
+              <div className={isActiveTab ? "whiteboard-tab active" : "whiteboard-tab"} key={board.id}>
+                {isRenamingTab ? (
+                  <div className="whiteboard-tab-main renaming">
+                    <Network size={14} />
+                    <input
+                      ref={tabTitleInputRef}
+                      className="whiteboard-tab-title-input"
+                      value={draft.title}
+                      aria-label="Rename whiteboard tab"
+                      onChange={(event) => editDraft((current) => ({ ...current, title: event.target.value }))}
+                      onBlur={() => {
+                        setRenamingTabId(undefined);
+                        void saveWhiteboardDraft();
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") event.currentTarget.blur();
+                        if (event.key === "Escape") setRenamingTabId(undefined);
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    className="whiteboard-tab-main"
+                    type="button"
+                    title="Double-click to rename"
+                    onClick={() => onSelect(board.id)}
+                    onDoubleClick={(event) => {
+                      event.preventDefault();
+                      startTabRename(board);
+                    }}
+                  >
+                    <Network size={14} />
+                    <span>{displayBoard.title}</span>
+                  </button>
+                )}
+                <button className="whiteboard-tab-close" type="button" title="Delete whiteboard" onClick={() => void onDelete(displayBoard)}>
+                  <X size={13} />
+                </button>
+              </div>
+            );
+          })}
+          <button className="whiteboard-new-tab" type="button" disabled={disabled} onClick={() => void createBoardInActiveFolder()}>
+            <Plus size={17} />
+          </button>
+          <div className="whiteboard-tab-spacer" />
+          <button className="icon-button" type="button" title="Export .canvas" onClick={() => void onExport(draft)}>
+            <Download size={16} />
+          </button>
+          <button className="icon-button" type="button" title="More">
+            <MoreHorizontal size={16} />
+          </button>
+        </div>
+
+        <div className="whiteboard-canvas-title">
+          <input
+            value={draft.title}
+            onChange={(event) => editDraft((current) => ({ ...current, title: event.target.value }))}
+            onBlur={() => void saveWhiteboardDraft()}
+            aria-label="Whiteboard title"
+          />
+          <select
+            value={draft.folder_path}
+            onChange={(event) => {
+              const folderPath = event.target.value;
+              setActiveFolderPath(folderPath);
+              editDraft((current) => ({ ...current, folder_path: folderPath }));
+            }}
+            onBlur={() => void saveWhiteboardDraft()}
+            aria-label="Whiteboard folder"
+          >
+            {collectWhiteboardFolderPaths(whiteboards, activeFolderPath).map((folderPath) => (
+              <option value={folderPath} key={folderPath}>
+                {folderPath}
+              </option>
+            ))}
+          </select>
+          <select
+            value={draft.project}
+            onChange={(event) => editDraft((current) => ({ ...current, project: event.target.value }))}
+            onBlur={() => void saveWhiteboardDraft()}
+            aria-label="Whiteboard project"
+          >
+            <option value="">No project</option>
+            {projects.map((project) => (
+              <option value={project.name} key={project.id}>
+                {project.name}
+              </option>
+            ))}
+          </select>
+          <div className={`whiteboard-save-state ${saveState}`}>{whiteboardSaveStateLabel(saveState)}</div>
+        </div>
+
+        <div className="whiteboard-canvas-frame">
+          <div className="whiteboard-canvas-controls">
+            <button className="icon-button" type="button" title="New note" onClick={() => addNoteAt()}>
+              <Plus size={16} />
+            </button>
+            <button className="icon-button" type="button" title="Reset view" onClick={resetView}>
+              <RefreshCw size={16} />
+            </button>
+            <button className="icon-button" type="button" title="Zoom in" onClick={() => setZoom(0.1)}>
+              <ZoomIn size={16} />
+            </button>
+            <button className="icon-button" type="button" title="Zoom out" onClick={() => setZoom(-0.1)}>
+              <ZoomOut size={16} />
+            </button>
+          </div>
+          <div className="whiteboard-create-dock">
+            <button type="button" title="Create note" onClick={() => addNoteAt()}>
+              <FileText size={25} />
+            </button>
+            <button type="button" title="Create question" onClick={() => addCard("question", "Open question")}>
+              <Sparkles size={25} />
+            </button>
+            <button type="button" title={`${knowledgeCount} local sources available later`}>
+              <Tags size={25} />
+            </button>
+          </div>
+
+          <div
+            className="whiteboard-canvas"
+            ref={canvasRef}
+            onPointerDown={handleCanvasPointerDown}
+            onPointerMove={handleCanvasPointerMove}
+            onPointerUp={handleCanvasPointerUp}
+            onPointerLeave={() => setDragState(undefined)}
+            onDoubleClick={handleCanvasDoubleClick}
+            onWheel={handleCanvasWheel}
+          >
+            <div
+              className="whiteboard-world"
+              style={{
+                transform: `translate(${draft.canvas.viewport.x}px, ${draft.canvas.viewport.y}px) scale(${draft.canvas.viewport.zoom})`
+              }}
+            >
+              <svg className="whiteboard-edges" width="4200" height="3000" viewBox="-1000 -800 4200 3000" aria-hidden="true">
+                {draft.canvas.connections.map((connection) => {
+                  const from = draft.canvas.cards.find((card) => card.id === connection.from_card_id);
+                  const to = draft.canvas.cards.find((card) => card.id === connection.to_card_id);
+                  if (!from || !to) return null;
+                  const start = cardCenter(from);
+                  const end = cardCenter(to);
+                  const midX = (start.x + end.x) / 2;
+                  const midY = (start.y + end.y) / 2;
+                  return (
+                    <g key={connection.id}>
+                      <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke={connection.color ?? "#6f7f78"} strokeWidth="2" />
+                      {connection.label ? (
+                        <text x={midX} y={midY - 8} textAnchor="middle">
+                          {connection.label}
+                        </text>
+                      ) : null}
+                    </g>
+                  );
+                })}
+              </svg>
+
+              {draft.canvas.groups.map((group) => (
+                <div
+                  className="whiteboard-group"
+                  key={group.id}
+                  style={{
+                    left: group.x,
+                    top: group.y,
+                    width: group.width,
+                    height: group.height,
+                    background: group.color
+                  }}
+                >
+                  <span>{group.title}</span>
+                </div>
+              ))}
+
+              {selectedCard ? (
+                <div
+                  className="whiteboard-floating-toolbar"
+                  style={{
+                    left: selectedCard.x + selectedCard.width / 2 - 92,
+                    top: selectedCard.y - 58
+                  }}
+                >
+                  <button type="button" title="Delete card" onClick={deleteSelectedCard}>
+                    <Trash2 size={17} />
+                  </button>
+                  <button type="button" title="Color" onClick={cycleSelectedCardColor}>
+                    <Palette size={17} />
+                  </button>
+                  <button type="button" title="Connect selected cards" onClick={connectSelectedCards}>
+                    <Link2 size={17} />
+                  </button>
+                  <button type="button" title="Edit" onClick={() => setEditingCardId(selectedCard.id)}>
+                    <Pencil size={17} />
+                  </button>
+                </div>
+              ) : null}
+
+              {draft.canvas.cards.map((card) => (
+                <div
+                  className={selectedCardIds.includes(card.id) ? `whiteboard-card selected type-${card.type}` : `whiteboard-card type-${card.type}`}
+                  key={card.id}
+                  data-whiteboard-card-id={card.id}
+                  onPointerDownCapture={(event) => {
+                    if (event.button === 0) cardInteractionRef.current = card.id;
+                  }}
+                  onPointerDown={(event) => handleCardPointerDown(event, card)}
+                  style={{
+                    left: card.x,
+                    top: card.y,
+                    width: card.width,
+                    minHeight: card.height,
+                    background: card.color
+                  }}
+                  onDoubleClick={() => setEditingCardId(card.id)}
+                >
+                  <div className="whiteboard-card-head">
+                    <span>{whiteboardCardTypeLabel(card.type)}</span>
+                    {card.source ? <b>{card.source.kind}</b> : <span className="whiteboard-drag-dots">::</span>}
+                  </div>
+                  {card.source ? <strong>{card.title}</strong> : null}
+                  <textarea
+                    className="whiteboard-note-editor"
+                    value={card.content}
+                    placeholder="Type a note..."
+                    autoFocus={editingCardId === card.id}
+                    onFocus={() => {
+                      setSelectedCardIds([card.id]);
+                      setEditingCardId(card.id);
+                    }}
+                    onChange={(event) => updateCardContent(card, event.target.value)}
+                    onBlur={() => handleCardEditorBlur(card.id)}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
 
@@ -1083,216 +2296,6 @@ function LeadImagePreview({ lead, apiBase, mode }: { lead: Lead; apiBase: string
   );
 }
 
-function TodayCockpit({
-  dashboard,
-  leads,
-  threads,
-  entries,
-  projects,
-  onOpenView,
-  onOpenAgentTab
-}: {
-  dashboard: Dashboard;
-  leads: Lead[];
-  threads: Thread[];
-  entries: MemoryEntry[];
-  projects: Project[];
-  onOpenView: (view: ViewKey) => void;
-  onOpenAgentTab: (tab: AgentWorkspaceTab) => void;
-}) {
-  const activeLeads = leads.filter((lead) => lead.status !== "archived").slice(0, 4);
-  const activeThreadList = threads.filter((thread) => thread.status === "open" || thread.status === "in_review");
-  const activeThreads = activeThreadList.slice(0, 4);
-  const recentArtifacts = entries
-    .filter((entry) => entry.status !== "archived")
-    .slice()
-    .sort((left, right) => new Date(right.updated_at).getTime() - new Date(left.updated_at).getTime())
-    .slice(0, 5);
-  const activeProjectList = projects.filter((project) => project.status === "active");
-  const activeProjects = activeProjectList.slice(0, 4);
-
-  return (
-    <section className="today-cockpit">
-      <div className="cockpit-hero">
-        <div>
-          <span className="type-pill type-progress">{"Lead -> Pipeline/Agent -> Artifact"}</span>
-          <h2>Work cockpit</h2>
-          <p>Review fresh leads, run agent work where it matters, and keep durable artifacts moving.</p>
-        </div>
-        <div className="cockpit-actions">
-          <button className="primary-button" type="button" onClick={() => onOpenAgentTab("chat")}>
-            <MessageSquare size={16} />
-            <span>Chat</span>
-          </button>
-          <button className="primary-button" type="button" onClick={() => onOpenView("inbox")}>
-            <Inbox size={16} />
-            <span>Review Leads</span>
-          </button>
-          <button className="mini-button" type="button" onClick={() => onOpenView("weekly")}>
-            <FileText size={16} />
-            <span>Weekly Artifact</span>
-          </button>
-          <button className="mini-button" type="button" onClick={() => onOpenAgentTab("brain")}>
-            <BrainCircuit size={16} />
-            <span>Agent Setup</span>
-          </button>
-        </div>
-      </div>
-
-      <div className="cockpit-metric-groups" aria-label="Today grouped cockpit metrics">
-        <MetricGroup label="Attention">
-          <Metric label="Inbox leads" value={dashboard.inboxCount} />
-          <Metric label="Today leads" value={dashboard.todayCount} />
-        </MetricGroup>
-        <MetricGroup label="Pipeline">
-          <Metric label="Open threads" value={activeThreadList.length} />
-          <Metric label="Open gaps" value={dashboard.openGaps} />
-        </MetricGroup>
-        <MetricGroup label="Artifacts">
-          <Metric label="Week entries" value={dashboard.weekCount} />
-          <Metric label="Evidence entries" value={dashboard.evidenceCount} />
-        </MetricGroup>
-        <MetricGroup label="Context">
-          <Metric label="Active projects" value={activeProjectList.length} />
-        </MetricGroup>
-      </div>
-
-      <div className="cockpit-grid">
-        <section className="cockpit-panel">
-          <div className="panel-title">
-            <Inbox size={17} />
-            <strong>Lead Queue</strong>
-          </div>
-          <DataRows
-            emptyLabel="No active leads"
-            rows={activeLeads.map((lead) => ({
-              id: lead.id,
-              title: lead.summary || lead.raw_content,
-              meta: `${lead.source} · ${lead.status}`
-            }))}
-          />
-        </section>
-
-        <section className="cockpit-panel">
-          <div className="panel-title">
-            <BrainCircuit size={17} />
-            <strong>Agent Work</strong>
-          </div>
-          <DataRows
-            emptyLabel="No open agent outputs"
-            rows={activeThreads.map((thread) => ({
-              id: thread.id,
-              title: thread.title,
-              meta: `${thread.type} · ${thread.status}`
-            }))}
-          />
-        </section>
-
-        <section className="cockpit-panel">
-          <div className="panel-title">
-            <Database size={17} />
-            <strong>Recent Artifacts</strong>
-          </div>
-          <DataRows
-            emptyLabel="No recent artifacts"
-            rows={recentArtifacts.map((entry) => ({
-              id: entry.id,
-              title: entry.summary,
-              meta: `${typeLabels[entry.type]} · ${entry.project || "Unclassified"}`
-            }))}
-          />
-        </section>
-
-        <section className="cockpit-panel">
-          <div className="panel-title">
-            <ClipboardList size={17} />
-            <strong>Project Context</strong>
-          </div>
-          <DataRows
-            emptyLabel="No active projects"
-            rows={activeProjects.map((project) => ({
-              id: project.id,
-              title: project.name,
-              meta: `${project.kind} · ${project.entry_count} artifacts`
-            }))}
-          />
-        </section>
-      </div>
-    </section>
-  );
-}
-
-function WeeklyReadiness({
-  dashboard,
-  leads,
-  threads,
-  projects,
-  topics
-}: {
-  dashboard: Dashboard;
-  leads: Lead[];
-  threads: Thread[];
-  projects: Project[];
-  topics: TopicSummary[];
-}) {
-  const activeLeadCount = leads.filter((lead) => lead.status !== "archived").length;
-  const openGapCount = threads.filter((thread) => thread.type === "gap" && thread.status !== "archived" && thread.status !== "merged").length;
-  const rows = [
-    {
-      id: "signals",
-      title: `${dashboard.weekCount} weekly source signals`,
-      meta: "Reviewed memory available for draft generation"
-    },
-    {
-      id: "leads",
-      title: `${activeLeadCount} unmaterialized leads`,
-      meta: "Review before presenting them as durable outcomes"
-    },
-    {
-      id: "gaps",
-      title: `${openGapCount} open human questions`,
-      meta: "Resolve or keep visible in the weekly artifact"
-    },
-    {
-      id: "projects",
-      title: projects.slice(0, 3).map((project) => project.name).join(", ") || "No project context",
-      meta: "Top project filters"
-    },
-    {
-      id: "topics",
-      title: topics.slice(0, 3).map((topic) => topic.name).join(", ") || "No topic context",
-      meta: "Top topic filters"
-    }
-  ];
-
-  return (
-    <div className="readiness-list">
-      <div className="readiness-note">
-        <span className="type-pill type-progress">Weekly Sources</span>
-        <p>Drafts should pull from reviewed artifacts and keep unresolved leads visible.</p>
-      </div>
-      <DataRows rows={rows} emptyLabel="No weekly sources" />
-    </div>
-  );
-}
-
-function DataRows({ rows, emptyLabel }: { rows: Array<{ id: string; title: string; meta: string }>; emptyLabel: string }) {
-  if (rows.length === 0) {
-    return <div className="compact-empty">{emptyLabel}</div>;
-  }
-
-  return (
-    <div className="data-rows">
-      {rows.map((row) => (
-        <div className="data-row" key={row.id}>
-          <strong>{row.title}</strong>
-          <span>{row.meta}</span>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function EntryDetail({
   entry,
   disabled,
@@ -1398,6 +2401,7 @@ function EntryDetail({
 function LeadPanel({
   lead,
   threads,
+  entries,
   disabled,
   onSave,
   onProcess,
@@ -1405,6 +2409,7 @@ function LeadPanel({
 }: {
   lead: Lead;
   threads: Thread[];
+  entries: MemoryEntry[];
   disabled: boolean;
   onSave: (lead: Lead) => Promise<void>;
   onProcess: (lead: Lead) => Promise<void>;
@@ -1417,7 +2422,8 @@ function LeadPanel({
   }, [lead]);
 
   const activeThreads = threads.filter((thread) => thread.status !== "archived");
-  const artifactReason = inferLeadArtifactReason(draft, activeThreads);
+  const evidenceEntries = entries.filter((entry) => evidenceEntryMatchesLead(entry, draft));
+  const artifactReason = inferLeadArtifactReason(draft, activeThreads, evidenceEntries);
 
   return (
     <form
@@ -1484,10 +2490,23 @@ function LeadPanel({
             </div>
           ))}
           {activeThreads.length === 0 ? (
-            <div className="trace-empty">
-              <strong>No thread proposal yet</strong>
-              <span>{artifactReason}</span>
-            </div>
+            evidenceEntries.length > 0 ? (
+              evidenceEntries.map((entry) => (
+                <div className="proposal-card" key={entry.id}>
+                  <div className="entry-row-top">
+                    <span className={`type-pill type-${entry.type}`}>{typeLabels[entry.type]}</span>
+                    <span className={`status-dot status-${entry.status}`}>{statusLabels[entry.status]}</span>
+                  </div>
+                  <strong>{entry.summary}</strong>
+                  <span>default_evidence_artifact</span>
+                </div>
+              ))
+            ) : (
+              <div className="trace-empty">
+                <strong>No artifact yet</strong>
+                <span>{artifactReason}</span>
+              </div>
+            )
           ) : null}
         </div>
       </section>
@@ -1558,7 +2577,15 @@ function LeadPanel({
           { label: "Source", value: draft.source },
           { label: "Source lead", value: draft.id },
           { label: "Source fields", value: `raw_content, summary, source, status, knowledge_tags, classification_tags` },
-          { label: "Artifact outcome", value: activeThreads.length > 0 ? `${activeThreads.length} active thread proposal(s)` : artifactReason }
+          {
+            label: "Artifact outcome",
+            value:
+              activeThreads.length > 0
+                ? `${activeThreads.length} active thread proposal(s)`
+                : evidenceEntries.length > 0
+                  ? `${evidenceEntries.length} evidence artifact(s)`
+                  : artifactReason
+          }
         ]}
         chips={[
           { label: "knowledge", values: draft.knowledge_tags },
@@ -1575,39 +2602,84 @@ interface ChatPanelMessage extends ChatMessageInput {
   sourceCount?: number;
 }
 
+const agentChatHistoryKey = "spa.agent.chat.history.v1";
+const agentChatHistoryLimit = 200;
+const chatContextMessageLimit = 20;
+
+function trimAgentChatHistory(messages: ChatPanelMessage[]): ChatPanelMessage[] {
+  return messages.slice(-agentChatHistoryLimit);
+}
+
+function readStoredAgentChatHistory(): ChatPanelMessage[] {
+  if (typeof window === "undefined") return [];
+
+  try {
+    const rawHistory = window.localStorage.getItem(agentChatHistoryKey);
+    if (!rawHistory) return [];
+
+    const parsed = JSON.parse(rawHistory) as unknown;
+    if (!Array.isArray(parsed)) return [];
+
+    return trimAgentChatHistory(
+      parsed
+        .filter((item): item is Partial<ChatPanelMessage> => Boolean(item) && typeof item === "object")
+        .filter((item) => (item.role === "user" || item.role === "assistant") && typeof item.content === "string" && item.content.trim())
+        .map((item) => ({
+          id: typeof item.id === "string" ? item.id : createLocalId(),
+          role: item.role as ChatPanelMessage["role"],
+          content: item.content ?? "",
+          createdAt: typeof item.createdAt === "string" ? item.createdAt : new Date().toISOString(),
+          sourceCount: typeof item.sourceCount === "number" ? item.sourceCount : undefined
+        }))
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredAgentChatHistory(messages: ChatPanelMessage[]) {
+  if (typeof window === "undefined") return;
+
+  try {
+    window.localStorage.setItem(agentChatHistoryKey, JSON.stringify(trimAgentChatHistory(messages)));
+  } catch {
+    // Chat should remain usable even if localStorage is unavailable or full.
+  }
+}
+
 function AgentWorkspace({
   activeTab,
+  entries,
+  leads,
+  projects,
+  suggestions,
+  threads,
+  onOpenTarget,
   onSelectTab
 }: {
   activeTab: AgentWorkspaceTab;
+  entries: MemoryEntry[];
+  leads: Lead[];
+  projects: Project[];
+  suggestions: ProactiveSuggestion[];
+  threads: Thread[];
+  onOpenTarget: (target: SuggestionTarget) => void;
   onSelectTab: (tab: AgentWorkspaceTab) => void;
 }) {
   return (
     <section className="agent-workspace">
-      <div className="agent-tabs" role="tablist" aria-label="Agent workspace">
-        {agentTabs.map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              className={activeTab === tab.key ? "workspace-tab active" : "workspace-tab"}
-              key={tab.key}
-              type="button"
-              onClick={() => onSelectTab(tab.key)}
-              role="tab"
-              aria-selected={activeTab === tab.key}
-            >
-              <Icon size={16} />
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </div>
-
       <div className="agent-tab-body">
         {activeTab === "chat" ? (
           <ChatPanel />
         ) : activeTab === "brain" ? (
           <BrainPanel />
+        ) : activeTab === "rules" ? (
+          <AgentPlaceholderPanel
+            icon={ClipboardList}
+            eyebrow="Rules"
+            title="Assistant Rules"
+            description="Next surface for SPA persona, behavior rules, autonomy boundaries, privacy posture, and tool-delegation preferences."
+          />
         ) : activeTab === "integrations" ? (
           <IntegrationsPanel />
         ) : activeTab === "agent-api" ? (
@@ -1617,14 +2689,181 @@ function AgentWorkspace({
             title="Agent API"
             description="Future surface for scoped agent tokens, message routes, MCP/API health, and skill-to-SPA delivery."
           />
-        ) : (
+        ) : activeTab === "runs" ? (
           <AgentPlaceholderPanel
             icon={Wand2}
             eyebrow="Runs"
             title="Runs"
             description="Future surface for pipeline runs, step history, failures, retries, and human review checkpoints."
           />
+        ) : (
+          <SuggestionsPanel
+            entries={entries}
+            leads={leads}
+            projects={projects}
+            suggestions={suggestions}
+            threads={threads}
+            onOpenTarget={onOpenTarget}
+            onSelectTab={onSelectTab}
+          />
         )}
+      </div>
+    </section>
+  );
+}
+
+function SuggestionsPanel({
+  entries,
+  leads,
+  projects,
+  suggestions,
+  threads,
+  onOpenTarget,
+  onSelectTab
+}: {
+  entries: MemoryEntry[];
+  leads: Lead[];
+  projects: Project[];
+  suggestions: ProactiveSuggestion[];
+  threads: Thread[];
+  onOpenTarget: (target: SuggestionTarget) => void;
+  onSelectTab: (tab: AgentWorkspaceTab) => void;
+}) {
+  const [copiedId, setCopiedId] = useState<string | undefined>();
+  const counts = useMemo(() => {
+    return suggestions.reduce<Record<SuggestionKind, number>>(
+      (acc, suggestion) => {
+        acc[suggestion.kind] += 1;
+        return acc;
+      },
+      {
+        follow_up: 0,
+        knowledge_gap: 0,
+        report_review: 0,
+        tool: 0,
+        knowledge_map: 0,
+        merge_candidate: 0
+      }
+    );
+  }, [suggestions]);
+
+  async function copyPrompt(suggestion: ProactiveSuggestion) {
+    await navigator.clipboard?.writeText(suggestion.prompt);
+    setCopiedId(suggestion.id);
+    window.setTimeout(() => setCopiedId((current) => (current === suggestion.id ? undefined : current)), 1400);
+  }
+
+  return (
+    <section className="suggestions-panel">
+      <div className="suggestions-overview">
+        <div>
+          <span className="type-pill type-evidence">Suggestion System</span>
+          <h2>Evidence-backed proactive advice</h2>
+          <p>
+            Suggestions are not generic notifications. Each one should state its evidence, why it matters, the prompt SPA would use, and the target surface
+            or tool before the user acts.
+          </p>
+        </div>
+        <div className="suggestions-stats">
+          <strong>{suggestions.length}</strong>
+          <span>reviewable</span>
+        </div>
+      </div>
+
+      <div className="suggestion-kind-grid" aria-label="Suggestion categories">
+        {(Object.keys(suggestionKindCopy) as SuggestionKind[]).map((kind) => {
+          const copy = suggestionKindCopy[kind];
+          const Icon = copy.icon;
+          return (
+            <div className="suggestion-kind-tile" key={kind}>
+              <Icon size={17} />
+              <strong>{copy.label}</strong>
+              <span>{copy.tone}</span>
+              <b>{counts[kind]}</b>
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="suggestion-board">
+        {suggestions.map((suggestion) => {
+          const copy = suggestionKindCopy[suggestion.kind];
+          const Icon = copy.icon;
+          const primaryCopiesPrompt = suggestion.kind === "tool" || suggestion.kind === "merge_candidate";
+          return (
+            <article className={`suggestion-card suggestion-${suggestion.kind}`} key={suggestion.id}>
+              <div className="suggestion-card-head">
+                <div>
+                  <span className="suggestion-kind-label">
+                    <Icon size={15} />
+                    {copy.label}
+                  </span>
+                  <h3>{suggestion.title}</h3>
+                </div>
+                <span className={`suggestion-approval ${suggestion.approval}`}>{suggestionApprovalLabel(suggestion.approval)}</span>
+              </div>
+              <p>{suggestion.summary}</p>
+
+              <div className="suggestion-evidence">
+                <strong>Evidence</strong>
+                {suggestion.evidence.map((item) => (
+                  <span key={item}>{item}</span>
+                ))}
+              </div>
+
+              <div className="suggestion-prompt">
+                <div>
+                  <strong>Suggested prompt</strong>
+                  <span>{suggestion.confidence} confidence</span>
+                </div>
+                <pre>{suggestion.prompt}</pre>
+              </div>
+
+              <div className="suggestion-actions">
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={() => (primaryCopiesPrompt ? void copyPrompt(suggestion) : onOpenTarget(suggestion.target))}
+                >
+                  <span>{primaryCopiesPrompt && copiedId === suggestion.id ? "Copied" : copy.action}</span>
+                </button>
+                {!primaryCopiesPrompt ? (
+                  <button className="mini-button" type="button" onClick={() => void copyPrompt(suggestion)}>
+                    <Copy size={14} />
+                    <span>{copiedId === suggestion.id ? "Copied" : "Copy prompt"}</span>
+                  </button>
+                ) : null}
+                {suggestion.kind === "tool" ? (
+                  <button className="mini-button" type="button" onClick={() => onSelectTab("chat")}>
+                    <MessageSquare size={14} />
+                    <span>Open Chat</span>
+                  </button>
+                ) : primaryCopiesPrompt ? (
+                  <button className="mini-button" type="button" onClick={() => onOpenTarget(suggestion.target)}>
+                    <span>Open source</span>
+                  </button>
+                ) : null}
+                <button className="suggestion-link" type="button" onClick={() => onOpenTarget(suggestion.target)}>
+                  {copy.link}
+                </button>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+
+      {suggestions.length === 0 ? (
+        <div className="empty-detail">
+          <Sparkles size={28} />
+          <span>No suggestions yet</span>
+        </div>
+      ) : null}
+
+      <div className="suggestions-source-note">
+        <span>{leads.length} leads</span>
+        <span>{threads.length} threads</span>
+        <span>{entries.length} knowledge entries</span>
+        <span>{projects.length} projects</span>
       </div>
     </section>
   );
@@ -1654,7 +2893,7 @@ function AgentPlaceholderPanel({
 }
 
 function ChatPanel() {
-  const [messages, setMessages] = useState<ChatPanelMessage[]>([]);
+  const [messages, setMessages] = useState<ChatPanelMessage[]>(() => readStoredAgentChatHistory());
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<ChatMode>("ask");
   const [loading, setLoading] = useState(false);
@@ -1665,12 +2904,16 @@ function ChatPanel() {
     transcriptEndRef.current?.scrollIntoView({ block: "end" });
   }, [loading, messages.length]);
 
+  useEffect(() => {
+    writeStoredAgentChatHistory(messages);
+  }, [messages]);
+
   async function submit(event: FormEvent) {
     event.preventDefault();
     const content = input.trim();
     if (!content || loading) return;
 
-    const history = messages.map(({ role, content: messageContent }) => ({ role, content: messageContent }));
+    const history = messages.slice(-chatContextMessageLimit).map(({ role, content: messageContent }) => ({ role, content: messageContent }));
     const userMessage: ChatPanelMessage = {
       id: createLocalId(),
       role: "user",
@@ -1678,7 +2921,7 @@ function ChatPanel() {
       createdAt: new Date().toISOString()
     };
 
-    setMessages((current) => [...current, userMessage]);
+    setMessages((current) => trimAgentChatHistory([...current, userMessage]));
     setInput("");
     setError(undefined);
     setLoading(true);
@@ -1692,19 +2935,21 @@ function ChatPanel() {
         createdAt: new Date().toISOString(),
         sourceCount: response.context.source_count
       };
-      setMessages((current) => [...current, assistantMessage]);
+      setMessages((current) => trimAgentChatHistory([...current, assistantMessage]));
     } catch (chatError) {
       const message = chatError instanceof Error ? chatError.message : "Chat request failed.";
       setError(message);
-      setMessages((current) => [
-        ...current,
-        {
-          id: createLocalId(),
-          role: "assistant",
-          content: message,
-          createdAt: new Date().toISOString()
-        }
-      ]);
+      setMessages((current) =>
+        trimAgentChatHistory([
+          ...current,
+          {
+            id: createLocalId(),
+            role: "assistant",
+            content: message,
+            createdAt: new Date().toISOString()
+          }
+        ])
+      );
     } finally {
       setLoading(false);
     }
@@ -2091,6 +3336,7 @@ function IntegrationsPanel() {
   const [telegramTokenInput, setTelegramTokenInput] = useState("");
   const [telegramTokenEditing, setTelegramTokenEditing] = useState(false);
   const [pairingCode, setPairingCode] = useState<TelegramPairingCode | undefined>();
+  const [inboundMessages, setInboundMessages] = useState<InboundMessage[]>([]);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | undefined>();
 
@@ -2098,10 +3344,15 @@ function IntegrationsPanel() {
     let mounted = true;
     async function load() {
       try {
-        const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
+        const [nextConfig, nextStatus, nextInboundMessages] = await Promise.all([
+          loadTelegramConfig(),
+          loadTelegramStatus(),
+          loadInboundMessages({ limit: 8 })
+        ]);
         if (!mounted) return;
         setTelegramConfig(nextConfig);
         setTelegramStatus(nextStatus);
+        setInboundMessages(nextInboundMessages);
         setTelegramTokenInput("");
         setTelegramTokenEditing(false);
       } catch (error) {
@@ -2146,9 +3397,10 @@ function IntegrationsPanel() {
         auto_ack: telegramConfig.auto_ack,
         ...(telegramTokenEditing && telegramTokenInput.trim() ? { bot_token: telegramTokenInput } : {})
       });
-      const status = await loadTelegramStatus();
+      const [status, nextInboundMessages] = await Promise.all([loadTelegramStatus(), loadInboundMessages({ limit: 8 })]);
       setTelegramConfig(updated);
       setTelegramStatus(status);
+      setInboundMessages(nextInboundMessages);
       setTelegramTokenInput("");
       setTelegramTokenEditing(false);
       setMessage(updated.enabled ? "Telegram integration saved and polling." : "Telegram integration saved.");
@@ -2164,9 +3416,14 @@ function IntegrationsPanel() {
     setMessage(undefined);
     try {
       const result = await testTelegramConfig(telegramTokenEditing && telegramTokenInput.trim() ? telegramTokenInput : undefined);
-      const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
+      const [nextConfig, nextStatus, nextInboundMessages] = await Promise.all([
+        loadTelegramConfig(),
+        loadTelegramStatus(),
+        loadInboundMessages({ limit: 8 })
+      ]);
       setTelegramConfig(nextConfig);
       setTelegramStatus(nextStatus);
+      setInboundMessages(nextInboundMessages);
       setMessage(
         result.ok
           ? result.webhook_conflict
@@ -2201,9 +3458,14 @@ function IntegrationsPanel() {
     setMessage(undefined);
     try {
       const result = await syncTelegramNow();
-      const [nextConfig, nextStatus] = await Promise.all([loadTelegramConfig(), loadTelegramStatus()]);
+      const [nextConfig, nextStatus, nextInboundMessages] = await Promise.all([
+        loadTelegramConfig(),
+        loadTelegramStatus(),
+        loadInboundMessages({ limit: 8 })
+      ]);
       setTelegramConfig(nextConfig);
       setTelegramStatus(nextStatus);
+      setInboundMessages(nextInboundMessages);
       setMessage(
         result.ok
           ? `Telegram sync complete: ${result.updates_seen} updates, ${result.leads_created} Leads.`
@@ -2334,6 +3596,49 @@ function IntegrationsPanel() {
         ) : (
           <div className="empty-inline">Loading Telegram integration</div>
         )}
+      </section>
+
+      <section className="brain-section integration-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-evidence">Routes</span>
+            <h2>Recent inbound messages</h2>
+          </div>
+          <button
+            className="mini-button"
+            disabled={saving}
+            type="button"
+            onClick={async () => {
+              setSaving(true);
+              try {
+                setInboundMessages(await loadInboundMessages({ limit: 8 }));
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            <RefreshCw size={16} />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        <div className="inbound-message-list">
+          {inboundMessages.length > 0 ? (
+            inboundMessages.map((item) => (
+              <div className="inbound-message-row" key={item.id}>
+                <MessageSquare size={16} />
+                <div>
+                  <strong>{item.body || item.source_id || "Inbound event"}</strong>
+                  <span>{[item.source_type, item.sender, formatShortDate(item.received_at)].filter(Boolean).join(" · ")}</span>
+                </div>
+                <span>{item.route_mode}</span>
+                <span>{item.route_outcome ?? item.status}</span>
+              </div>
+            ))
+          ) : (
+            <div className="empty-inline">No inbound messages yet</div>
+          )}
+        </div>
       </section>
     </div>
   );
@@ -3470,708 +4775,12 @@ function ProjectAccessPanel({ project }: { project: Project }) {
   );
 }
 
-function WeeklyPanel({
-  dashboard,
-  leads,
-  threads,
-  entries,
-  projects,
-  topics,
-  onDraft
-}: {
-  dashboard: Dashboard;
-  leads: Lead[];
-  threads: Thread[];
-  entries: MemoryEntry[];
-  projects: Project[];
-  topics: TopicSummary[];
-  onDraft: () => Promise<void>;
-}) {
-  const [weekStart, setWeekStart] = useState(currentWeekStart());
-  const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
-  const [knowledgeTo, setKnowledgeTo] = useState(addInputDays(currentWeekStart(), 6));
-  const [selectedProjectNames, setSelectedProjectNames] = useState<string[]>([]);
-  const [activeWeeklyProjectName, setActiveWeeklyProjectName] = useState("");
-  const [selectedTemplateId, setSelectedTemplateId] = useState("");
-  const [projectTemplateIds, setProjectTemplateIds] = useState<Record<string, string>>({});
-  const [topicText, setTopicText] = useState("");
-  const [templates, setTemplates] = useState<WeeklyTemplate[]>([]);
-  const [reports, setReports] = useState<WeeklyReport[]>([]);
-  const [selectedReportId, setSelectedReportId] = useState<string | undefined>();
-  const [editor, setEditor] = useState<{
-    title: string;
-    status: WeeklyReportStatus;
-    content_markdown: string;
-    human_notes: string;
-  }>({
-    title: "",
-    status: "draft",
-    content_markdown: "",
-    human_notes: ""
-  });
-  const [busy, setBusy] = useState<string | undefined>();
-  const [reportsLoading, setReportsLoading] = useState(false);
-  const [message, setMessage] = useState("");
-  const [templateImportProjectName, setTemplateImportProjectName] = useState<string | undefined>();
-  const [reportImportProjectName, setReportImportProjectName] = useState<string | undefined>();
-  const templateImportRef = useRef<HTMLInputElement>(null);
-  const reportImportRef = useRef<HTMLInputElement>(null);
-
-  const weekDays = useMemo(() => buildWeekDays(weekStart), [weekStart]);
-  const selectedReport = reports.find((report) => report.id === selectedReportId);
-  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
-  const selectedReportTemplate = templates.find((template) => template.id === selectedReport?.template_id);
-  const selectedTopicNames = splitTopics(topicText);
-  const activeProjects = useMemo(() => projects.filter((project) => project.status === "active"), [projects]);
-  const activeWeeklyProject = activeProjects.find((project) => project.name === activeWeeklyProjectName);
-  const projectKnowledge = useMemo(
-    () =>
-      new Map(
-        activeProjects.map((project) => [
-          project.name,
-          entries
-            .filter((entry) => entry.project === project.name)
-            .filter((entry) => isEntryInsideDateWindow(entry, knowledgeFrom, knowledgeTo))
-            .filter((entry) => selectedTopicNames.length === 0 || selectedTopicNames.some((topic) => entry.topics.includes(topic)))
-        ])
-      ),
-    [activeProjects, entries, knowledgeFrom, knowledgeTo, selectedTopicNames]
-  );
-  const activeProjectKnowledge = activeWeeklyProjectName ? projectKnowledge.get(activeWeeklyProjectName) ?? [] : [];
-  const activeProjectReports = activeWeeklyProjectName
-    ? reports.filter((report) => report.project_names.includes(activeWeeklyProjectName))
-    : reports;
-  const activeProjectTemplateId = activeWeeklyProjectName ? projectTemplateIds[activeWeeklyProjectName] || selectedTemplateId : selectedTemplateId;
-  const activeProjectTemplate = templates.find((template) => template.id === activeProjectTemplateId);
-  const activeProjectSelected = activeWeeklyProjectName ? selectedProjectNames.includes(activeWeeklyProjectName) : false;
-  const selectedSourceCount = selectedProjectNames.reduce((count, name) => count + (projectKnowledge.get(name)?.length ?? 0), 0);
-  const canGenerate =
-    !busy && selectedProjectNames.length > 0 && selectedProjectNames.every((projectName) => Boolean(projectTemplateIds[projectName] || selectedTemplateId));
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadWeeklyTemplates().then((items) => {
-      if (cancelled) return;
-      setTemplates(items);
-      setSelectedTemplateId((current) => (current && items.some((item) => item.id === current) ? current : items[0]?.id ?? ""));
-      setProjectTemplateIds((current) => {
-        const fallback = items[0]?.id ?? "";
-        if (!fallback) return current;
-        const next = { ...current };
-        for (const project of activeProjects) {
-          if (!next[project.name]) next[project.name] = fallback;
-        }
-        return next;
-      });
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [activeProjects]);
-
-  useEffect(() => {
-    setSelectedProjectNames((current) => {
-      const activeNames = activeProjects.map((project) => project.name);
-      if (current.length === 0) return activeNames;
-      return current.filter((name) => activeNames.includes(name));
-    });
-    setProjectTemplateIds((current) => {
-      const fallback = selectedTemplateId || templates[0]?.id || "";
-      const next: Record<string, string> = {};
-      for (const project of activeProjects) {
-        next[project.name] = current[project.name] || fallback;
-      }
-      return next;
-    });
-  }, [activeProjects, selectedTemplateId, templates]);
-
-  useEffect(() => {
-    setActiveWeeklyProjectName((current) =>
-      current && activeProjects.some((project) => project.name === current) ? current : activeProjects[0]?.name ?? ""
-    );
-  }, [activeProjects]);
-
-  useEffect(() => {
-    void reloadReports();
-  }, [weekStart]);
-
-  useEffect(() => {
-    if (!activeWeeklyProjectName) return;
-    setSelectedReportId((current) => {
-      if (current && activeProjectReports.some((report) => report.id === current)) return current;
-      return activeProjectReports[0]?.id;
-    });
-  }, [activeWeeklyProjectName, reports]);
-
-  useEffect(() => {
-    if (!selectedReport) {
-      setEditor({ title: "", status: "draft", content_markdown: "", human_notes: "" });
-      return;
-    }
-    setEditor({
-      title: selectedReport.title,
-      status: selectedReport.status,
-      content_markdown: selectedReport.content_markdown || selectedReport.draft_markdown,
-      human_notes: selectedReport.human_notes
-    });
-  }, [selectedReport?.id, selectedReport?.updated_at]);
-
-  async function reloadReports(selectId?: string) {
-    setReportsLoading(true);
-    try {
-      const next = await loadWeeklyReports({ weekStart, limit: 100 });
-      setReports(next);
-      setSelectedReportId((current) => {
-        if (selectId) return selectId;
-        if (current && next.some((report) => report.id === current)) return current;
-        return next[0]?.id;
-      });
-    } finally {
-      setReportsLoading(false);
-    }
-  }
-
-  function setWeekFromDate(value: string) {
-    const nextWeekStart = startOfWeekInput(value);
-    setWeekStart(nextWeekStart);
-    setKnowledgeFrom(nextWeekStart);
-    setKnowledgeTo(addInputDays(nextWeekStart, 6));
-  }
-
-  function moveWeek(days: number) {
-    setWeekFromDate(addInputDays(weekStart, days));
-  }
-
-  function toggleProject(projectName: string) {
-    setSelectedProjectNames((current) =>
-      current.includes(projectName) ? current.filter((name) => name !== projectName) : [...current, projectName]
-    );
-  }
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (!canGenerate) {
-      setMessage("Choose at least one project and one template first.");
-      return;
-    }
-    await generateProjectReports(selectedProjectNames);
-  }
-
-  async function generateProjectReports(projectNames: string[]) {
-    if (projectNames.length === 0) {
-      setMessage("Choose at least one project first.");
-      return;
-    }
-    setBusy("generate");
-    setMessage("");
-    try {
-      const generated: WeeklyReport[] = [];
-      for (const projectName of projectNames) {
-        const templateId = projectTemplateIds[projectName] || selectedTemplateId;
-        if (!templateId) continue;
-        const report = await createWeeklyDraft({
-          weekStart,
-          knowledgeFrom,
-          knowledgeTo,
-          projects: [projectName],
-          topics: selectedTopicNames,
-          template_id: templateId
-        });
-        generated.push(report);
-      }
-      setReports((current) => generated.reduce((next, report) => upsertWeeklyReport(next, report), current));
-      setSelectedReportId(generated[0]?.id);
-      if (generated[0]?.project_names[0]) setActiveWeeklyProjectName(generated[0].project_names[0]);
-      await onDraft();
-      setMessage(`Generated ${generated.length} project weekly report${generated.length === 1 ? "" : "s"}.`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to generate weekly report.");
-    } finally {
-      setBusy(undefined);
-    }
-  }
-
-  async function saveReport() {
-    if (!selectedReport) return;
-    setBusy("save");
-    setMessage("");
-    try {
-      const saved = await updateWeeklyReport(selectedReport.id, {
-        title: editor.title,
-        status: editor.status,
-        draft_markdown: editor.content_markdown,
-        content_markdown: editor.content_markdown,
-        human_notes: editor.human_notes
-      });
-      setReports((current) => upsertWeeklyReport(current, saved));
-      setMessage("Weekly report saved.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to save weekly report.");
-    } finally {
-      setBusy(undefined);
-    }
-  }
-
-  async function reviewReport() {
-    if (!selectedReport) return;
-    setBusy("review");
-    setMessage("");
-    try {
-      const reviewed = await reviewWeeklyReport(selectedReport.id);
-      setReports((current) => upsertWeeklyReport(current, reviewed));
-      setMessage("Review generated.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to review weekly report.");
-    } finally {
-      setBusy(undefined);
-    }
-  }
-
-  async function exportReport(format: "markdown" | "docx") {
-    if (!selectedReport) return;
-    setBusy(`export-${format}`);
-    setMessage("");
-    try {
-      downloadWeeklyExport(await exportWeeklyReport(selectedReport.id, format));
-      setMessage(`Exported ${format}.`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to export weekly report.");
-    } finally {
-      setBusy(undefined);
-    }
-  }
-
-  async function importTemplateFile(file?: File, projectName?: string) {
-    if (!file) return;
-    setBusy("template-import");
-    setMessage("");
-    try {
-      const format = inferWeeklyFileFormat(file);
-      const template = await importWeeklyTemplate({
-        source_type: format === "docx" ? "docx" : "markdown",
-        filename: file.name,
-        name: stripFileExtension(file.name),
-        ...(format === "docx" ? { content_base64: await readFileAsBase64(file) } : { content: await file.text() })
-      });
-      setTemplates((current) => [template, ...current.filter((item) => item.id !== template.id)]);
-      setSelectedTemplateId(template.id);
-      setProjectTemplateIds((current) => {
-        const next = { ...current };
-        for (const targetProjectName of projectName ? [projectName] : selectedProjectNames.length > 0 ? selectedProjectNames : activeProjects.map((project) => project.name)) {
-          next[targetProjectName] = template.id;
-        }
-        return next;
-      });
-      setMessage("Template imported.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to import template.");
-    } finally {
-      setTemplateImportProjectName(undefined);
-      setBusy(undefined);
-    }
-  }
-
-  async function importReportFile(file?: File, projectName?: string) {
-    if (!file) return;
-    setBusy("report-import");
-    setMessage("");
-    try {
-      const format = inferWeeklyFileFormat(file);
-      const reportProjects = projectName ? [projectName] : selectedProjectNames;
-      const report = await importWeeklyReport({
-        format,
-        filename: file.name,
-        weekStart,
-        projects: reportProjects,
-        topics: selectedTopicNames,
-        template_id: reportProjects.length === 1 ? projectTemplateIds[reportProjects[0]] || selectedTemplateId || undefined : undefined,
-        status: "draft",
-        ...(format === "docx" ? { content_base64: await readFileAsBase64(file) } : { content: await file.text() })
-      });
-      setReports((current) => upsertWeeklyReport(current, report));
-      setSelectedReportId(report.id);
-      if (projectName) setActiveWeeklyProjectName(projectName);
-      await onDraft();
-      setMessage("Report imported.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to import report.");
-    } finally {
-      setReportImportProjectName(undefined);
-      setBusy(undefined);
-    }
-  }
-
-  return (
-    <form className="weekly-panel" onSubmit={submit}>
-      <input
-        ref={templateImportRef}
-        hidden
-        type="file"
-        accept=".md,.markdown,.docx"
-        onChange={(event) => {
-          void importTemplateFile(event.currentTarget.files?.[0], templateImportProjectName);
-          event.currentTarget.value = "";
-        }}
-      />
-      <input
-        ref={reportImportRef}
-        hidden
-        type="file"
-        accept=".md,.markdown,.docx"
-        onChange={(event) => {
-          void importReportFile(event.currentTarget.files?.[0], reportImportProjectName);
-          event.currentTarget.value = "";
-        }}
-      />
-
-      <div className="detail-head">
-        <div>
-          <span className="type-pill type-progress">Weekly</span>
-          <h2>{formatWeekRange(weekStart)}</h2>
-        </div>
-        <div className="detail-actions">
-          <button className="primary-button" disabled={!canGenerate} type="submit">
-            {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
-            <span>Generate</span>
-          </button>
-        </div>
-      </div>
-
-      {message ? <div className="info-banner">{message}</div> : null}
-
-      <section className="weekly-calendar">
-        <div className="calendar-nav-row">
-          <button className="mini-button" type="button" onClick={() => moveWeek(-7)}>
-            Prev
-          </button>
-          <label>
-            <span>Week</span>
-            <input type="date" value={weekStart} onChange={(event) => setWeekFromDate(event.target.value)} />
-          </label>
-          <button className="mini-button" type="button" onClick={() => moveWeek(7)}>
-            Next
-          </button>
-          <button className="mini-button" type="button" onClick={() => setWeekFromDate(currentWeekStart())}>
-            Today
-          </button>
-        </div>
-        <div className="week-day-grid">
-          {weekDays.map((day) => (
-            <button
-              className={knowledgeFrom === day.value && knowledgeTo === day.value ? "week-day active" : "week-day"}
-              key={day.value}
-              type="button"
-              onClick={() => {
-                setKnowledgeFrom(day.value);
-                setKnowledgeTo(day.value);
-              }}
-            >
-              <span>{day.label}</span>
-              <strong>{day.shortDate}</strong>
-            </button>
-          ))}
-          <button
-            className={knowledgeFrom === weekStart && knowledgeTo === addInputDays(weekStart, 6) ? "week-day active" : "week-day"}
-            type="button"
-            onClick={() => {
-              setKnowledgeFrom(weekStart);
-              setKnowledgeTo(addInputDays(weekStart, 6));
-            }}
-          >
-            <span>All</span>
-            <strong>Week</strong>
-          </button>
-        </div>
-      </section>
-
-      <section className="weekly-project-tabs-panel">
-        <div className="weekly-project-tabs-title">
-          <span className="type-pill type-decision">Active Projects</span>
-          <strong>{selectedProjectNames.length}/{activeProjects.length} selected</strong>
-        </div>
-        <div className="weekly-project-tabs" role="tablist" aria-label="Weekly projects">
-          {activeProjects.map((project) => {
-            const knowledgeCount = projectKnowledge.get(project.name)?.length ?? 0;
-            const projectReportCount = reports.filter((report) => report.project_names.includes(project.name)).length;
-            const isActive = activeWeeklyProjectName === project.name;
-            const isSelected = selectedProjectNames.includes(project.name);
-            return (
-              <button
-                className={isActive ? "weekly-project-tab active" : "weekly-project-tab"}
-                key={project.id}
-                type="button"
-                role="tab"
-                aria-selected={isActive}
-                onClick={() => setActiveWeeklyProjectName(project.name)}
-              >
-                <span className="weekly-project-tab-main">
-                  <strong>{project.name}</strong>
-                  <small>{isSelected ? "selected" : "excluded"}</small>
-                </span>
-                <span className="weekly-project-tab-meta">{knowledgeCount} knowledge · {projectReportCount} reports</span>
-              </button>
-            );
-          })}
-          {activeProjects.length === 0 ? <div className="compact-empty">No active projects</div> : null}
-        </div>
-        <div className="project-selection-actions weekly-project-actions">
-          <button className="mini-button" type="button" onClick={() => setSelectedProjectNames(activeProjects.map((project) => project.name))}>
-            All
-          </button>
-          <button className="mini-button" type="button" onClick={() => setSelectedProjectNames([])}>
-            Clear
-          </button>
-        </div>
-      </section>
-
-      <div className="weekly-layout">
-        <aside className="weekly-info-column">
-          {activeWeeklyProject ? (
-            <>
-              <section className="weekly-section">
-                <div className="section-head-row">
-                  <div>
-                    <span className="type-pill type-progress">Project</span>
-                    <h3>{activeWeeklyProject.name}</h3>
-                  </div>
-                  <button className={activeProjectSelected ? "selection-chip active" : "selection-chip"} type="button" onClick={() => toggleProject(activeWeeklyProject.name)}>
-                    {activeProjectSelected ? "Selected" : "Include"}
-                  </button>
-                </div>
-                <div className="weekly-scope-grid">
-                  <Metric label="Knowledge" value={activeProjectKnowledge.length} />
-                  <Metric label="Reports" value={activeProjectReports.length} />
-                  <Metric label="Selected total" value={selectedSourceCount} />
-                </div>
-                <button
-                  className="primary-button"
-                  disabled={Boolean(busy) || !activeProjectTemplateId}
-                  type="button"
-                  onClick={() => void generateProjectReports([activeWeeklyProject.name])}
-                >
-                  {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
-                  <span>Generate Project Report</span>
-                </button>
-              </section>
-
-              <section className="weekly-section">
-                <div className="section-head-row">
-                  <div>
-                    <span className="type-pill type-idea">Knowledge</span>
-                    <h3>{activeProjectKnowledge.length} items in window</h3>
-                  </div>
-                </div>
-                <div className="field-grid compact-fields">
-                  <label>
-                    <span>Topics</span>
-                    <input
-                      value={topicText}
-                      onChange={(event) => setTopicText(event.target.value)}
-                      placeholder={topics.slice(0, 3).map((topic) => topic.name).join(", ")}
-                    />
-                  </label>
-                  <label>
-                    <span>Knowledge from</span>
-                    <input type="date" value={knowledgeFrom} onChange={(event) => setKnowledgeFrom(event.target.value)} />
-                  </label>
-                  <label>
-                    <span>Knowledge to</span>
-                    <input type="date" value={knowledgeTo} onChange={(event) => setKnowledgeTo(event.target.value)} />
-                  </label>
-                </div>
-                <div className="project-knowledge-list">
-                  {activeProjectKnowledge.slice(0, 8).map((entry) => (
-                    <span key={entry.id}>{entry.summary}</span>
-                  ))}
-                  {activeProjectKnowledge.length === 0 ? <span>No confirmed knowledge in this window</span> : null}
-                </div>
-              </section>
-
-              <section className="weekly-section">
-                <div className="section-head-row">
-                  <div>
-                    <span className="type-pill type-decision">Template</span>
-                    <h3>{activeProjectTemplate?.name ?? selectedTemplate?.name ?? "None"}</h3>
-                  </div>
-                  <button
-                    className="mini-button"
-                    type="button"
-                    onClick={() => {
-                      setTemplateImportProjectName(activeWeeklyProject.name);
-                      templateImportRef.current?.click();
-                    }}
-                  >
-                    <FileUp size={15} />
-                    <span>Import</span>
-                  </button>
-                </div>
-                <label>
-                  <span>Weekly template</span>
-                  <select
-                    value={activeProjectTemplateId}
-                    onChange={(event) =>
-                      setProjectTemplateIds((current) => ({
-                        ...current,
-                        [activeWeeklyProject.name]: event.target.value
-                      }))
-                    }
-                  >
-                    {templates.map((template) => (
-                      <option value={template.id} key={template.id}>
-                        {template.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              </section>
-
-              <section className="weekly-report-list">
-                <div className="section-head-row">
-                  <div>
-                    <span className="type-pill type-progress">Reports</span>
-                    <h3>{reportsLoading ? "Loading" : activeProjectReports.length}</h3>
-                  </div>
-                  <button
-                    className="mini-button"
-                    disabled={Boolean(busy)}
-                    type="button"
-                    onClick={() => {
-                      setReportImportProjectName(activeWeeklyProject.name);
-                      reportImportRef.current?.click();
-                    }}
-                  >
-                    <FileUp size={15} />
-                    <span>Import</span>
-                  </button>
-                </div>
-
-                <div className="report-list-scroll">
-                  {activeProjectReports.map((report) => (
-                    <button
-                      className={report.id === selectedReportId ? "report-row active" : "report-row"}
-                      key={report.id}
-                      type="button"
-                      onClick={() => setSelectedReportId(report.id)}
-                    >
-                      <strong>{report.title}</strong>
-                      <span>{report.project_names.join(", ") || "No project"}</span>
-                      <span className={`status-dot status-${report.status}`}>{report.status}</span>
-                    </button>
-                  ))}
-                  {!reportsLoading && activeProjectReports.length === 0 ? <div className="compact-empty">No reports for this project/week</div> : null}
-                </div>
-              </section>
-            </>
-          ) : (
-            <div className="empty-detail">
-              <ClipboardList size={28} />
-              <span>No active projects</span>
-            </div>
-          )}
-        </aside>
-
-        <section className="weekly-editor">
-          {selectedReport ? (
-            <>
-              <div className="weekly-editor-head">
-                <div className="field-grid compact-fields">
-                  <label>
-                    <span>Title</span>
-                    <input value={editor.title} onChange={(event) => setEditor({ ...editor, title: event.target.value })} />
-                  </label>
-                  <label>
-                    <span>Status</span>
-                    <select
-                      value={editor.status}
-                      onChange={(event) => setEditor({ ...editor, status: event.target.value as WeeklyReportStatus })}
-                    >
-                      <option value="draft">draft</option>
-                      <option value="ready">ready</option>
-                    </select>
-                  </label>
-                </div>
-                <div className="detail-actions">
-                  <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void reviewReport()}>
-                    {busy === "review" ? <Loader2 size={15} className="spin" /> : <CheckCircle2 size={15} />}
-                    <span>Review</span>
-                  </button>
-                  <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void exportReport("markdown")}>
-                    <Download size={15} />
-                    <span>MD</span>
-                  </button>
-                  <button className="mini-button" disabled={Boolean(busy)} type="button" onClick={() => void exportReport("docx")}>
-                    <Download size={15} />
-                    <span>DOCX</span>
-                  </button>
-                  <button className="primary-button" disabled={Boolean(busy)} type="button" onClick={() => void saveReport()}>
-                    {busy === "save" ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-                    <span>Save</span>
-                  </button>
-                </div>
-              </div>
-
-              <textarea
-                className="weekly-output"
-                value={editor.content_markdown}
-                onChange={(event) => setEditor({ ...editor, content_markdown: event.target.value })}
-              />
-
-              <div className="weekly-review-grid">
-                <label>
-                  <span>Human notes</span>
-                  <textarea
-                    value={editor.human_notes}
-                    onChange={(event) => setEditor({ ...editor, human_notes: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>AI review</span>
-                  <textarea readOnly value={selectedReport.ai_review_markdown} />
-                </label>
-              </div>
-              <ArtifactTracePanel
-                title="Weekly Report Trace"
-                rows={[
-                  { label: "Projects", value: selectedReport.project_names.join(", ") || "none" },
-                  { label: "Template", value: selectedReportTemplate?.name ?? selectedTemplate?.name ?? selectedReport.template_id ?? "none" },
-                  { label: "Week", value: `${selectedReport.week_start} - ${selectedReport.week_end}` },
-                  { label: "Knowledge window", value: `${selectedReport.knowledge_from || selectedReport.week_start} - ${selectedReport.knowledge_to || selectedReport.week_end}` },
-                  { label: "Source entries", value: selectedReport.source_entry_ids.length },
-                  { label: "Human status", value: selectedReport.status }
-                ]}
-                chips={[
-                  { label: "projects", values: selectedReport.project_names },
-                  { label: "topics", values: selectedReport.topic_names }
-                ]}
-              />
-            </>
-          ) : (
-            <div className="empty-detail">
-              <FileText size={28} />
-              <span>Select or generate a report</span>
-            </div>
-          )}
-        </section>
-      </div>
-    </form>
-  );
-}
-
 function Metric({ label, value }: { label: string; value: number }) {
   return (
     <span className="metric">
       <b>{value}</b>
       {label}
     </span>
-  );
-}
-
-function MetricGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <section className="metric-group" aria-label={label}>
-      <span>{label}</span>
-      <div>{children}</div>
-    </section>
   );
 }
 
@@ -4186,11 +4795,10 @@ function createLocalId(): string {
   return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-function listCount(view: ViewKey, projects: number, leads: number, threads: number, entries: number, weekSignals: number): number {
+function listCount(view: ViewKey, projects: number, leads: number, threads: number, entries: number): number {
   if (view === "projects") return projects;
   if (view === "inbox") return leads;
   if (view === "ideas" || view === "gaps") return threads;
-  if (view === "weekly") return weekSignals;
   return entries;
 }
 
@@ -4198,9 +4806,261 @@ function listLabel(view: ViewKey): string {
   if (view === "projects") return "projects";
   if (view === "inbox") return "leads";
   if (view === "ideas" || view === "gaps") return "threads";
-  if (view === "weekly") return "source signals";
   if (view === "evidence") return "evidence";
   return "entries";
+}
+
+function buildWhiteboardKnowledgeItems(
+  entries: MemoryEntry[],
+  leads: Lead[],
+  threads: Thread[],
+  query: string
+): WhiteboardKnowledgeItem[] {
+  const text = query.trim().toLocaleLowerCase();
+  const items: WhiteboardKnowledgeItem[] = [
+    ...entries.slice(0, 120).map((entry) => ({
+      key: `memory:${entry.id}`,
+      cardType: "knowledge_ref" as const,
+      label: typeLabels[entry.type] ?? "Knowledge",
+      source: {
+        kind: "memory" as const,
+        id: entry.id,
+        title: entry.summary || entry.raw_content.slice(0, 60) || "Knowledge",
+        excerpt: truncateText(entry.raw_content || entry.summary, 260),
+        project: entry.project || undefined
+      }
+    })),
+    ...leads.slice(0, 80).map((lead) => ({
+      key: `lead:${lead.id}`,
+      cardType: "lead_ref" as const,
+      label: "Lead",
+      source: {
+        kind: "lead" as const,
+        id: lead.id,
+        title: lead.summary || lead.raw_content.slice(0, 60) || "Lead",
+        excerpt: truncateText(lead.raw_content || lead.summary, 260),
+        project: lead.classification_tags[0]
+      }
+    })),
+    ...threads.slice(0, 80).map((thread) => ({
+      key: `thread:${thread.id}`,
+      cardType: "thread_ref" as const,
+      label: thread.type === "gap" ? "Gap" : "Idea",
+      source: {
+        kind: "thread" as const,
+        id: thread.id,
+        title: thread.title || thread.description || "Thread",
+        excerpt: truncateText(thread.problem || thread.question || thread.answer || thread.description, 260),
+        project: thread.classification_tags[0]
+      }
+    }))
+  ];
+
+  return items
+    .filter((item) => {
+      if (!text) return true;
+      return [item.label, item.source.title, item.source.excerpt, item.source.project ?? ""]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(text);
+    })
+    .slice(0, 32);
+}
+
+function nextWhiteboardCardPosition(canvas: WhiteboardCanvas): { x: number; y: number } {
+  const index = canvas.cards.length;
+  const zoom = canvas.viewport.zoom || 1;
+  const visibleX = -canvas.viewport.x / zoom + 120;
+  const visibleY = -canvas.viewport.y / zoom + 120;
+  return {
+    x: Math.round(visibleX + (index % 3) * 340),
+    y: Math.round(visibleY + Math.floor(index / 3) * 230)
+  };
+}
+
+function isInteractiveTarget(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && Boolean(target.closest("button,input,textarea,select,a"));
+}
+
+function isWhiteboardBlankCanvasTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement || target instanceof SVGElement)) return false;
+  return (
+    target.classList.contains("whiteboard-canvas") ||
+    target.classList.contains("whiteboard-world") ||
+    target.classList.contains("whiteboard-edges")
+  );
+}
+
+function cardCenter(card: WhiteboardCard): { x: number; y: number } {
+  return {
+    x: card.x + card.width / 2,
+    y: card.y + card.height / 2
+  };
+}
+
+function whiteboardCardTypeLabel(type: WhiteboardCard["type"]): string {
+  if (type === "knowledge_ref") return "Knowledge";
+  if (type === "lead_ref") return "Lead";
+  if (type === "thread_ref") return "Thread";
+  if (type === "report_ref") return "Report";
+  if (type === "question") return "Question";
+  return "Text";
+}
+
+function whiteboardSaveStateLabel(state: "saved" | "dirty" | "saving" | "error"): string {
+  if (state === "saving") return "Saving";
+  if (state === "dirty") return "Unsaved";
+  if (state === "error") return "Save failed";
+  return "Saved";
+}
+
+function suggestionApprovalLabel(approval: ProactiveSuggestion["approval"]): string {
+  if (approval === "external_approval") return "External approval";
+  if (approval === "approval_required") return "Approval required";
+  return "Local action";
+}
+
+function upsertWhiteboard(boards: Whiteboard[], board: Whiteboard): Whiteboard[] {
+  return [board, ...boards.filter((item) => item.id !== board.id)].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+}
+
+function prepareWhiteboardForSave(board: Whiteboard): Whiteboard {
+  const removedIds = new Set(board.canvas.cards.filter(isDiscardableWhiteboardCard).map((card) => card.id));
+  const cards = board.canvas.cards
+    .filter((card) => !removedIds.has(card.id))
+    .map((card) => stripWhiteboardTransientMeta(card));
+
+  return {
+    ...board,
+    title: board.title.trim() || "Untitled whiteboard",
+    folder_path: normalizeWhiteboardFolderPath(board.folder_path),
+    project: board.project.trim(),
+    canvas: {
+      ...board.canvas,
+      cards,
+      connections: board.canvas.connections.filter(
+        (connection) => !removedIds.has(connection.from_card_id) && !removedIds.has(connection.to_card_id)
+      )
+    }
+  };
+}
+
+function finalizeWhiteboardEditingCard(board: Whiteboard, cardId: string): Whiteboard {
+  const card = board.canvas.cards.find((item) => item.id === cardId);
+  if (!card) return prepareWhiteboardForSave(board);
+  if (!isDiscardableWhiteboardCard(card)) return prepareWhiteboardForSave(board);
+
+  return {
+    ...board,
+    canvas: {
+      ...board.canvas,
+      cards: board.canvas.cards.filter((item) => item.id !== cardId),
+      connections: board.canvas.connections.filter((connection) => connection.from_card_id !== cardId && connection.to_card_id !== cardId)
+    }
+  };
+}
+
+function serializeWhiteboardForSave(board: Whiteboard): string {
+  return JSON.stringify(prepareWhiteboardForSave(board));
+}
+
+function isDiscardableWhiteboardCard(card: WhiteboardCard): boolean {
+  return Boolean(card.meta?.transient) && !card.source && !card.content.trim();
+}
+
+function stripWhiteboardTransientMeta(card: WhiteboardCard): WhiteboardCard {
+  if (!card.meta || !("transient" in card.meta)) return card;
+  const { transient: _transient, ...meta } = card.meta;
+  return {
+    ...card,
+    meta
+  };
+}
+
+function downloadTextExport(output: WhiteboardExport): void {
+  const blob = new Blob([output.content], { type: output.mime_type });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = output.filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(url);
+}
+
+function buildWhiteboardFolderTree(boards: Whiteboard[]): WhiteboardFolderNode {
+  const root: WhiteboardFolderNode = { name: "Myworks", path: "Myworks", boards: [], children: [] };
+  const nodes = new Map<string, WhiteboardFolderNode>([[root.path, root]]);
+
+  for (const board of boards) {
+    const parts = normalizeWhiteboardFolderPath(board.folder_path).split("/");
+    let current = root;
+    let currentPath = "";
+
+    for (const part of parts) {
+      currentPath = currentPath ? `${currentPath}/${part}` : part;
+      if (!nodes.has(currentPath)) {
+        const node: WhiteboardFolderNode = { name: part, path: currentPath, boards: [], children: [] };
+        nodes.set(currentPath, node);
+        current.children.push(node);
+      }
+      current = nodes.get(currentPath) as WhiteboardFolderNode;
+    }
+    current.boards.push(board);
+  }
+
+  sortWhiteboardTree(root);
+  return root;
+}
+
+function sortWhiteboardTree(node: WhiteboardFolderNode): void {
+  node.children.sort((a, b) => a.name.localeCompare(b.name));
+  node.boards.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  for (const child of node.children) sortWhiteboardTree(child);
+}
+
+function collectWhiteboardFolderPaths(boards: Whiteboard[], activeFolderPath: string): string[] {
+  const paths = new Set<string>(["Myworks", normalizeWhiteboardFolderPath(activeFolderPath)]);
+  for (const board of boards) paths.add(normalizeWhiteboardFolderPath(board.folder_path));
+  return [...paths].sort((a, b) => a.localeCompare(b));
+}
+
+function normalizeWhiteboardFolderPath(value?: string): string {
+  const normalized = (value ?? "Myworks")
+    .split("/")
+    .map((part) => part.trim().replace(/\s+/g, " "))
+    .filter(Boolean)
+    .join("/");
+  return normalized || "Myworks";
+}
+
+function joinWhiteboardFolder(parent: string, child: string): string {
+  return normalizeWhiteboardFolderPath(`${normalizeWhiteboardFolderPath(parent)}/${child}`);
+}
+
+function nextUntitledWhiteboardTitle(boards: Whiteboard[]): string {
+  const existing = new Set(boards.map((board) => board.title.trim().toLocaleLowerCase()));
+  for (let index = 1; index < 1000; index += 1) {
+    const title = index === 1 ? "Untitled whiteboard" : `Untitled whiteboard ${index}`;
+    if (!existing.has(title.toLocaleLowerCase())) return title;
+  }
+  return `Untitled whiteboard ${Date.now()}`;
+}
+
+function summarizeWhiteboardNoteTitle(content: string): string {
+  const firstLine = content.split(/\r?\n/).find((line) => line.trim())?.trim();
+  if (!firstLine) return "Untitled note";
+  return firstLine.length > 42 ? `${firstLine.slice(0, 39)}...` : firstLine;
+}
+
+function clampNumber(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
+}
+
+function truncateText(value: string, maxLength: number): string {
+  const text = value.trim().replace(/\s+/g, " ");
+  return text.length > maxLength ? `${text.slice(0, maxLength - 3)}...` : text;
 }
 
 function splitTopics(value?: string | string[]): string[] {
@@ -4228,13 +5088,22 @@ function leadMatchesProject(lead: Lead, projectName: string): boolean {
   return tagsMatchProject(lead.classification_tags, projectName) || metaMatchesProject(lead.meta, projectName);
 }
 
+function isEvidenceEntry(entry: MemoryEntry): boolean {
+  return entry.type === "evidence" || entry.type === "badcase" || entry.type === "goodcase";
+}
+
+function evidenceEntryMatchesLead(entry: MemoryEntry, lead: Lead): boolean {
+  return isEvidenceEntry(entry) && entry.source === lead.source && entry.raw_content === lead.raw_content;
+}
+
 function readStringMeta(meta: Record<string, unknown>, key: string): string | undefined {
   const value = meta[key];
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-function inferLeadArtifactReason(lead: Lead, threads: Thread[]): string {
+function inferLeadArtifactReason(lead: Lead, threads: Thread[], evidenceEntries: MemoryEntry[] = []): string {
   if (threads.length > 0) return `${threads.length} active thread proposal(s) exist for this lead.`;
+  if (evidenceEntries.length > 0) return `${evidenceEntries.length} evidence artifact(s) exist for this lead.`;
   if (lead.status === "inbox") return "Pipeline has not run for this lead yet.";
   if (lead.status === "archived") return "Lead is archived, so no active artifact is expected.";
   const tags = lead.knowledge_tags.map((tag) => tag.toLocaleLowerCase());

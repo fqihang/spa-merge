@@ -2,6 +2,7 @@ export const entryTypes = [
   "progress",
   "risk",
   "idea",
+  "evidence",
   "badcase",
   "goodcase",
   "decision",
@@ -38,6 +39,23 @@ export const weeklyImportFormats = ["markdown", "docx"] as const;
 
 export const projectAccessTokenScopes = ["knowledge:read", "weekly:read"] as const;
 
+export const whiteboardStatuses = ["active", "archived"] as const;
+
+export const whiteboardCardTypes = ["text", "knowledge_ref", "lead_ref", "thread_ref", "report_ref", "question"] as const;
+
+export const inboundRouteModes = ["chat", "capture", "command_only", "agent_action"] as const;
+
+export const inboundMessageStatuses = ["received", "routed", "ignored", "failed"] as const;
+
+export const inboundRouteOutcomes = [
+  "lead_created",
+  "chat_replied",
+  "command_handled",
+  "ignored",
+  "failed",
+  "agent_action_requested"
+] as const;
+
 export type EntryType = (typeof entryTypes)[number];
 export type EntryStatus = (typeof entryStatuses)[number];
 export type ProjectKind = (typeof projectKinds)[number];
@@ -50,6 +68,11 @@ export type WeeklyTemplateSourceType = (typeof weeklyTemplateSourceTypes)[number
 export type WeeklyTemplateParseStatus = (typeof weeklyTemplateParseStatuses)[number];
 export type WeeklyImportFormat = (typeof weeklyImportFormats)[number];
 export type ProjectAccessTokenScope = (typeof projectAccessTokenScopes)[number];
+export type WhiteboardStatus = (typeof whiteboardStatuses)[number];
+export type WhiteboardCardType = (typeof whiteboardCardTypes)[number];
+export type InboundRouteMode = (typeof inboundRouteModes)[number];
+export type InboundMessageStatus = (typeof inboundMessageStatuses)[number];
+export type InboundRouteOutcome = (typeof inboundRouteOutcomes)[number];
 
 export interface CaptureInput {
   content: string;
@@ -159,6 +182,67 @@ export interface LeadFilters {
   project?: string;
   q?: string;
   limit?: number;
+}
+
+export interface InboundAttachment {
+  kind?: string;
+  filename?: string;
+  mime_type?: string;
+  url?: string;
+  local_path?: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface InboundMessage {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  received_at: string;
+  source_type: string;
+  source_id?: string;
+  sender?: string;
+  route_mode: InboundRouteMode;
+  body: string;
+  attachments: InboundAttachment[];
+  raw_payload: Record<string, unknown>;
+  dedupe_key?: string;
+  status: InboundMessageStatus;
+  route_outcome?: InboundRouteOutcome;
+  result_kind?: string;
+  result_id?: string;
+  error?: string;
+}
+
+export interface InboundMessageInput {
+  received_at?: string;
+  source_type: string;
+  source_id?: string;
+  sender?: string;
+  route_mode?: InboundRouteMode;
+  body?: string;
+  attachments?: InboundAttachment[];
+  raw_payload?: Record<string, unknown>;
+  dedupe_key?: string;
+  status?: InboundMessageStatus;
+}
+
+export interface InboundMessageFilters {
+  source_type?: string;
+  status?: InboundMessageStatus;
+  route_mode?: InboundRouteMode;
+  q?: string;
+  limit?: number;
+}
+
+export interface InboundRouteInput {
+  route_mode?: InboundRouteMode;
+  project?: string | null;
+  topics?: string[];
+}
+
+export interface InboundRouteResult {
+  inbound: InboundMessage;
+  lead?: Lead;
 }
 
 export interface ThreadInput {
@@ -376,6 +460,107 @@ export interface ProjectAccessGrant {
   project_id: string;
   project_name: string;
   scopes: ProjectAccessTokenScope[];
+}
+
+export interface WhiteboardSourceRef {
+  kind: "memory" | "lead" | "thread" | "weekly_report";
+  id: string;
+  title: string;
+  excerpt: string;
+  project?: string;
+}
+
+export interface WhiteboardCard {
+  id: string;
+  type: WhiteboardCardType;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  title: string;
+  content: string;
+  color?: string;
+  source?: WhiteboardSourceRef;
+  generated?: boolean;
+  reviewed?: boolean;
+  meta?: Record<string, unknown>;
+}
+
+export interface WhiteboardConnection {
+  id: string;
+  from_card_id: string;
+  to_card_id: string;
+  label: string;
+  color?: string;
+  directed: boolean;
+}
+
+export interface WhiteboardGroup {
+  id: string;
+  title: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  color?: string;
+}
+
+export interface WhiteboardViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface WhiteboardCanvas {
+  cards: WhiteboardCard[];
+  connections: WhiteboardConnection[];
+  groups: WhiteboardGroup[];
+  viewport: WhiteboardViewport;
+}
+
+export interface Whiteboard {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  title: string;
+  description: string;
+  folder_path: string;
+  project: string;
+  status: WhiteboardStatus;
+  canvas: WhiteboardCanvas;
+}
+
+export interface WhiteboardInput {
+  title?: string;
+  description?: string;
+  folder_path?: string;
+  project?: string | null;
+  status?: WhiteboardStatus;
+  canvas?: WhiteboardCanvas;
+}
+
+export interface WhiteboardPatch {
+  title?: string;
+  description?: string;
+  folder_path?: string;
+  project?: string | null;
+  status?: WhiteboardStatus;
+  canvas?: WhiteboardCanvas;
+}
+
+export interface WhiteboardFilters {
+  folder_path?: string;
+  project?: string;
+  status?: WhiteboardStatus;
+  q?: string;
+  limit?: number;
+}
+
+export interface WhiteboardExport {
+  filename: string;
+  mime_type: string;
+  content: string;
+  encoding?: "utf8";
 }
 
 export interface TelegramPairedChat {

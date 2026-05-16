@@ -109,8 +109,8 @@ export function inferTemplateEntryTypes(section: WeeklyTemplateSection): EntryTy
   };
 
   if (/risk|block|阻塞|风险|协同|决策/.test(text)) add("risk", "gap", "decision");
-  if (/progress|done|进展|结果|产出|重点/.test(text)) add("progress", "goodcase", "decision");
-  if (/case|案例|复盘|lesson|沉淀/.test(text)) add("goodcase", "badcase", "gap");
+  if (/progress|done|进展|结果|产出|重点/.test(text)) add("progress", "evidence", "goodcase", "decision");
+  if (/evidence|source|素材|证据|case|案例|复盘|lesson|沉淀/.test(text)) add("evidence", "goodcase", "badcase", "gap");
   if (/next|todo|plan|下周|计划|follow/.test(text)) add("todo");
   if (/idea|机会|想法|建议/.test(text)) add("idea");
   if (/note|补充|其他/.test(text)) add("note");

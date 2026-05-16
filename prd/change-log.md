@@ -1,5 +1,45 @@
 # PRD Change Log
 
+## 2026-05-16
+
+- Added `prd/group-portal-lean-canvas.md` using the foundation-lean-canvas skill to stress-test the PIC-first two-lane portal thesis across problem, customer, UVP, solution, channels, revenue, costs, metrics, and unfair advantage.
+- Confirmed the simplified Cloud Group Portal V0 shape: a two-lane PIC review product for weekly report pushes and default-shared badcase/idea signals, not a generic group knowledge base or broad collaboration portal.
+- Refined Cloud Group Portal V0 merge inputs into two lanes: member weekly report pushes with visible pushed/not-pushed/late/review status, and default-shared PIC-managed signals such as badcases and ideas.
+- Clarified what Cloud Group Portal V0 should merge and produce: merge inputs are approved personal outputs such as ideas, evidence/badcases, decisions, gaps, report highlights, action candidates, and contract candidates; merge outputs are `GroupArtifact`, `MergeFeedback`, `ActionProposal`, `GroupContract`, or rejected/archive decisions with reasons.
+- Accepted `Merge Workbench` as the first Cloud Group Portal V0 prototype surface and mapped its components to PIC user cases: queue, proposal detail, provenance/redaction preview, decision chips, and embedded feedback composer.
+- Added `prd/group-portal-opportunity-review.md` using the define-opportunity-tree skill to review the PIC-first merge/feedback plan; recommended validating a `Merge Workbench` before implementing the full page inventory, and identified structured PIC feedback as the riskiest/highest-value opportunity.
+- Refined Cloud Group Portal V0 to be PIC-first: the MVP centers on the PIC's merge responsibility, structured `MergeFeedback`, convenient feedback routing, and conversion from approved merge proposals into group artifacts, action proposals, or contracts.
+- Added `prd/group-portal-user-stories.md` as a draft user-story map for Cloud Group Portal V0, using Group PIC, Group Member, and Group Admin personas; included stories for Group Home, Merge Inbox, Feedback, Artifacts, Reports, Contracts, Actions, Members, and Settings plus a suggested first vertical slice.
+- Added the requirement for a PM Discussion Partner skill/prompt mode: a foundation-style product discussion collaborator that helps clarify goals, assumptions, options, trade-offs, decisions, open questions, and the next artifact before handing off to formal PM artifact skills.
+- Defined the Cloud Group Portal V0 page inventory: Group Home, Merge Inbox, Artifacts, Weekly/Reports, Contracts, Action Proposals, Members, and Settings; explicitly excluded chat, social feed, raw personal notebook browsing, raw lead browsing, and generic file storage from V0.
+- Started Cloud Group Portal V0 preparation as a product/architecture track: define the V0 object model, roles/permissions, sync contract, PIC synthesis workflow, privacy gate, and simulated dataset while keeping production cloud sync gated by local merge/provenance/approval flows.
+- Merged the latest product planning into the active PRD direction: SPA's next spine is fragment capture -> inbound routing -> Lead/Chat/Command -> agent processing -> reviewed artifact -> Project Report/Proactive Suggestion/Merge Proposal.
+- Updated `prd/development-plan.md` with next development feature details for unified inbound routing, Agent Rules/persona, proactive suggestions, Project Reports source upgrade, ProvenanceLink, local MergeProposal, and later cloud group portal preparation.
+- Replaced the older recommended build order and release slices with the current product sequence, treating Project Workspace, Project Reports relocation, Agent shell, Brain save behavior, masked secrets, and Whiteboard MVP as baseline rather than the next main plan.
+- Started Slice A Routing Foundation implementation: added `InboundMessage` shared types, SQLite persistence, list/create/route APIs, Telegram inbound-route adapter, Agent Rules/Suggestions tab placeholders, and Agent > Integrations recent inbound route visibility.
+- Added `prd/group-communication-ost.md` to frame Personal Assistance mode for small-group communication with an Opportunity Solution Tree.
+- Added discovery requirements for personal-to-group merge, fragment-first capture, group contracts/reminders, group PIC action synthesis, and the local SPA plus cloud group portal architecture.
+- Added initial ecosystem scan notes for Codex, Claude Code, Cursor, and GitHub Copilot as candidate capture and integration surfaces for fragmented work signals.
+- Updated `prd/development-plan.md` with a 2026-05-16 planning rebase: current code baseline, superseded IA notes, and recommended next build sequence from personal fragment compiler to local merge proposals and later group portal.
+- Cleaned historical exploration cost out of active PRD docs: Project Reports replaced the old standalone Weekly module/page framing, `product-redesign.md` now uses the current IA, `development-plan.md` no longer plans Global Weekly, and `prd/inbox.md` no longer keeps consolidated raw IA notes as pending work.
+- Added assistant persona/rules and proactive suggestion requirements: SPA should behave like a high-knowledge personal assistant, expose configurable rules, recommend local/external tools or coworker follow-ups when source evidence supports it, and require approval before external action.
+- Superseded standalone Today and global Weekly navigation modules. Today/Week remain valid only as local date shortcuts or report controls.
+- Updated the primary left-navigation product story to `Inbox` -> `Artifacts` -> `Projects` -> `Agent`: Inbox receives Leads, Artifacts exposes reviewed outputs and lenses, Projects aggregates artifacts into business context and produces reports, and Agent provides advanced conversation/processing capabilities.
+- Clarified that weekly reports are Project-produced artifacts under Project Reports, not a first-level global module.
+- Updated the dedicated Weekly Reports PRD to describe Project-scoped report generation instead of opening a standalone Weekly workspace.
+- Implemented the renderer cleanup for this IA: removed Today/Weekly view keys, navigation items, page branches, obsolete Today/Global Weekly components, and unused page styles while keeping Project Reports intact.
+- Added Agent Chat transcript continuity: the desktop Chat UI now stores and restores the most recent 200 messages locally while still sending only the recent API-supported context window to Brain.
+- Added default Evidence materialization for processed Leads: when pipeline triage finds no idea/gap proposal, captured webpages/images/text references become visible neutral Evidence artifacts instead of disappearing behind a `triaged` status.
+- Added `prd/whiteboard.md` as the dedicated PRD for a standalone Obsidian-like Whiteboard page: a visual knowledge canvas for SPA cards, groups, relationships, and Brain-assisted thinking.
+- Implemented the Whiteboard MVP as a first-level page with SQLite-backed boards, canvas JSON persistence, source cards from local knowledge, text/question cards, groups, manual card connections, pan/zoom, inspector editing, save/delete, and `.canvas` export.
+- Corrected Whiteboard UX toward Obsidian Canvas: added whiteboard folder paths for a directory tree, top tab-style whiteboard switching/creation, and blank-canvas click-to-create editable note cards. These notes are future candidates for SPA pipeline compilation but are not auto-ingested in MVP.
+- Tightened Whiteboard note creation: single-clicking canvas no longer creates notes; creation now requires explicit controls or double-clicking true blank canvas space, preventing accidental notes when selecting or working around existing cards.
+- Replaced the form-like Whiteboard Save button with automatic note persistence: empty newly-created notes are discarded on edit exit, while non-empty notes save when the user clicks away or focuses another control; the UI now shows passive save state only.
+- Fixed Whiteboard creation/drag feel: explicit new-note controls now place notes near the center of the visible canvas, and dragging an empty transient note no longer causes it to disappear.
+- Added direct Whiteboard tab renaming: double-clicking the active tab title opens inline rename and keeps the tab, canvas title, directory tree label, and saved board title synchronized.
+- Moved Agent second-level navigation from the Agent page top tab row into the left Agent section, and turned Suggestions into a categorized review surface with evidence, type-specific prompts, action buttons, target links, confidence, and approval labels.
+- Fixed the desktop shell top safe area so sidebar branding and page titles no longer render under macOS traffic-light/titlebar controls, while keeping a draggable top strip for normal app-window behavior.
+
 ## 2026-05-15
 
 - Added `prd/product-redesign.md` after comparing SPA with Obsidian: SPA should borrow local-first trust, durable readable artifacts, linking, and extensibility, but remain a lead-initiated personal work agent rather than a Markdown note clone.

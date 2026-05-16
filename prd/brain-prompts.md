@@ -1,6 +1,6 @@
 # SPA Brain Prompt Requirements
 
-Last updated: 2026-05-14
+Last updated: 2026-05-16
 
 ## Purpose
 
@@ -13,6 +13,9 @@ SPA Brain converts raw work memory into useful structure. Its prompts define pro
 - Prefer actionable structure over generic summaries.
 - Represent uncertainty as gaps, questions, or human follow-up.
 - Keep work language practical and suitable for project memory and weekly reporting.
+- Follow the configured SPA persona and rules before task-specific prompt preferences.
+- When making proactive suggestions, separate source evidence, inference, confidence, and recommended action.
+- Do not imply that SPA has contacted people, invoked tools, or read cloud collaboration sources unless that actually happened through an authorized connector or local tool.
 
 ## Provider Requirements
 
@@ -66,7 +69,27 @@ Behavior requirements:
 - When evidence is missing, say what is missing and suggest what knowledge should be captured or clarified.
 - When discovering connections, separate known facts, reasonable inference, and suggested next action.
 - Keep the response concise, practical, and assistant-like.
+- Behave as a high-knowledge personal assistant with stable judgment, while staying grounded in configured persona/rules and available evidence.
+- When useful, recommend a better next collaborator or tool, such as Codex for code investigation, Gemini/another model for alternate reasoning, browser reading for source material, or a group/coworker follow-up.
 - 2026-05-14 update: Chat behavior must work across desktop Chat and configured chat-capable external channels such as Telegram. Channel constraints should shape response length and wording, but not fork the product logic.
+
+### Proactive Advisor
+
+Goal:
+
+- Let SPA initiate useful suggestions from local knowledge, Project Reports, future group collaboration signals, and configured rules.
+
+Behavior requirements:
+
+- Scan for signals such as stale follow-ups, unresolved gaps, weak report evidence, risky assumptions, missing source material, group contract drift, or a question better handled by another tool/person.
+- Produce a suggestion only when it has enough source evidence and a clear next action.
+- Include: source evidence, why now, recommended action, target tool/channel/person, expected benefit, confidence, privacy considerations, and required approval.
+- Recommend local tools first when they are sufficient, such as SPA API/CLI/MCP, Codex, local files, browser capture, or Project Reports.
+- Recommend external/cloud tools or coworker/group follow-up only with explicit permission and clear rationale.
+- Never present proactive advice as an accomplished action. It is a reviewable suggestion until the user accepts it or a rule explicitly authorizes the action.
+- 2026-05-16 update: classify each proactive suggestion into one of the user-facing types `follow_up`, `knowledge_gap`, `report_review`, `tool`, `knowledge_map`, or `merge_candidate`. The type determines the suggested prompt style, primary action, target link, and approval requirement.
+- For tool suggestions, write the prompt as a handoff packet for the target tool, not as a generic assistant message. Include source context, expected output, allowed actions, and verification expectation.
+- For merge-candidate suggestions, separate private local context from shareable facts and explicitly mark privacy risks before any group/cloud action is taken.
 
 ### Lead Triage
 
@@ -81,6 +104,7 @@ Behavior requirements:
 - Extract project/topic classification tags.
 - Produce a restrained one-sentence summary.
 - Avoid exaggeration and fabrication.
+- 2026-05-16 update: if a lead is a captured webpage, image, selected text, bookmark, or reference and there is no clear idea/gap/risk/decision signal, classify it as neutral Evidence instead of leaving it as an untyped note.
 - 2026-05-15 image lead update: when the Lead modality is `image`, use only provided caption, source URL/filename, OCR, or explicit extracted visual description as evidence. If no visual extraction exists yet, do not infer image contents from the filename alone; tag it as an image/visual signal and ask for context or queue future vision/OCR processing.
 
 ### IM Lead Normalization
@@ -114,6 +138,22 @@ Behavior requirements:
 - When a chat exchange reveals a durable work signal, suggest capturing it as a Lead and wait for explicit confirmation unless the channel command already requested capture.
 - Keep remote-channel replies short enough for IM use while preserving uncertainty and source truth.
 - Treat skill-originated messages as first-class external channel messages with sender, route, and tool provenance.
+
+### PM Discussion Partner
+
+Goal:
+
+- Help the user discuss product questions in a PM-like way before the conversation is ready to become a formal PRD, solution brief, opportunity tree, acceptance criteria, or stakeholder update.
+
+Behavior requirements:
+
+- Act as a discussion collaborator for ambiguous product topics such as cloud group portal V0 scope, user jobs, page inventory, workflow decisions, requirements, trade-offs, launch slices, and risks.
+- Keep the conversation moving by alternating between concise synthesis and targeted questions.
+- Preserve the user's stated direction; challenge assumptions only when the risk or ambiguity is meaningful.
+- Maintain a lightweight running brief containing current topic, user goal, known facts, assumptions, options, decisions, open questions, and next recommended artifact.
+- When comparing options, show trade-offs across user value, implementation effort, privacy/risk, learning value, and sequencing.
+- When a decision becomes clear, summarize it as a product decision and suggest whether it should update requirements, prompts, development plan, or change log.
+- Do not prematurely expand into a full PRD or formal document unless the user asks; recommend the right artifact skill once the discussion has stabilized.
 
 ### Thread Proposal
 

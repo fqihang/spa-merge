@@ -6,6 +6,7 @@ const typeHeadings: Record<EntryType, string> = {
   progress: "本周进展",
   decision: "关键决策",
   risk: "风险与阻塞",
+  evidence: "证据素材",
   badcase: "反向证据",
   goodcase: "正向证据",
   idea: "Idea",
@@ -38,7 +39,7 @@ export function buildWeeklyDraft(input: WeeklyDraftInput, entries: MemoryEntry[]
     lines.push(`## ${project}`);
     lines.push("");
 
-    for (const type of ["progress", "decision", "risk", "badcase", "goodcase", "gap", "todo", "idea", "note"] as EntryType[]) {
+    for (const type of ["progress", "decision", "risk", "evidence", "badcase", "goodcase", "gap", "todo", "idea", "note"] as EntryType[]) {
       const typedEntries = projectEntries.filter((entry) => entry.type === type);
       if (typedEntries.length === 0) continue;
 
@@ -133,7 +134,7 @@ function groupByProject(entries: MemoryEntry[]): Map<string, MemoryEntry[]> {
 }
 
 function buildHighlights(entries: MemoryEntry[]): string[] {
-  const importantTypes = new Set<EntryType>(["progress", "decision", "goodcase", "risk"]);
+  const importantTypes = new Set<EntryType>(["progress", "decision", "evidence", "goodcase", "risk"]);
   const highlights = entries
     .filter((entry) => importantTypes.has(entry.type))
     .slice(0, 6)
@@ -154,7 +155,7 @@ function missingSignals(entries: MemoryEntry[]): string[] {
 }
 
 function buildKnowledgeSection(entries: MemoryEntry[]): string[] {
-  const evidence = entries.filter((entry) => entry.type === "badcase" || entry.type === "goodcase" || entry.type === "gap");
+  const evidence = entries.filter((entry) => entry.type === "evidence" || entry.type === "badcase" || entry.type === "goodcase" || entry.type === "gap");
   if (evidence.length === 0) {
     return ["- 暂无明确证据或知识缺口素材。"];
   }

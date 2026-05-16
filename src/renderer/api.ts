@@ -9,6 +9,11 @@ import type {
   Dashboard,
   EntryFilters,
   ImageLeadInput,
+  InboundMessage,
+  InboundMessageFilters,
+  InboundMessageInput,
+  InboundRouteInput,
+  InboundRouteResult,
   Lead,
   LeadFilters,
   LeadInput,
@@ -27,6 +32,11 @@ import type {
   Thread,
   ThreadFilters,
   ThreadInput,
+  Whiteboard,
+  WhiteboardExport,
+  WhiteboardFilters,
+  WhiteboardInput,
+  WhiteboardPatch,
   TopicSummary,
   WeeklyReport,
   WeeklyReportExport,
@@ -71,6 +81,18 @@ export async function loadLeads(filters: LeadFilters = {}): Promise<Lead[]> {
   return apiGet(`/leads${buildQuery({ limit: 250, ...filters })}`);
 }
 
+export async function loadInboundMessages(filters: InboundMessageFilters = {}): Promise<InboundMessage[]> {
+  return apiGet(`/inbound/messages${buildQuery({ limit: 50, ...filters })}`);
+}
+
+export async function createInboundMessage(input: InboundMessageInput): Promise<InboundMessage> {
+  return apiSend("/inbound/messages", "POST", input);
+}
+
+export async function routeInboundMessage(id: string, input: InboundRouteInput = {}): Promise<InboundRouteResult> {
+  return apiSend(`/inbound/messages/${id}/route`, "POST", input);
+}
+
 export async function loadThreads(filters: ThreadFilters | "idea" | "gap" = {}): Promise<Thread[]> {
   const normalized = typeof filters === "string" ? { type: filters } : filters;
   return apiGet(`/threads${buildQuery({ limit: 250, ...normalized })}`);
@@ -78,6 +100,35 @@ export async function loadThreads(filters: ThreadFilters | "idea" | "gap" = {}):
 
 export async function loadProjects(): Promise<Project[]> {
   return apiGet("/projects");
+}
+
+export async function loadWhiteboards(filters: WhiteboardFilters = {}): Promise<Whiteboard[]> {
+  return apiGet(`/whiteboards${buildQuery({ limit: 100, ...filters })}`);
+}
+
+export async function loadWhiteboard(id: string): Promise<Whiteboard> {
+  return apiGet(`/whiteboards/${id}`);
+}
+
+export async function createWhiteboard(input: WhiteboardInput = {}): Promise<Whiteboard> {
+  return apiSend("/whiteboards", "POST", input);
+}
+
+export async function updateWhiteboard(id: string, patch: WhiteboardPatch): Promise<Whiteboard> {
+  return apiSend(`/whiteboards/${id}`, "PATCH", patch);
+}
+
+export async function deleteWhiteboard(id: string): Promise<void> {
+  const response = await fetch(`${await getApiBase()}/whiteboards/${id}`, {
+    method: "DELETE"
+  });
+  if (!response.ok) {
+    await readResponse(response);
+  }
+}
+
+export async function exportWhiteboard(id: string): Promise<WhiteboardExport> {
+  return apiGet(`/whiteboards/${id}/export`);
 }
 
 export async function loadTopics(): Promise<TopicSummary[]> {
@@ -182,7 +233,7 @@ export async function updateLead(id: string, patch: Partial<Lead>): Promise<Lead
   return apiSend(`/leads/${id}`, "PATCH", patch);
 }
 
-export async function processLead(id: string): Promise<{ lead: Lead; threads: Thread[] }> {
+export async function processLead(id: string): Promise<{ lead: Lead; threads: Thread[]; entries: MemoryEntry[] }> {
   return apiSend(`/leads/${id}/process`, "POST", {});
 }
 

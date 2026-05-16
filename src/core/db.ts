@@ -18,6 +18,15 @@ import type {
   EntryFilters,
   EntryStatus,
   EntryType,
+  InboundAttachment,
+  InboundMessage,
+  InboundMessageFilters,
+  InboundMessageInput,
+  InboundMessageStatus,
+  InboundRouteInput,
+  InboundRouteMode,
+  InboundRouteOutcome,
+  InboundRouteResult,
   Lead,
   LeadFilters,
   LeadInput,
@@ -42,6 +51,15 @@ import type {
   ThreadInput,
   ThreadStatus,
   ThreadType,
+  Whiteboard,
+  WhiteboardCard,
+  WhiteboardCanvas,
+  WhiteboardConnection,
+  WhiteboardExport,
+  WhiteboardFilters,
+  WhiteboardGroup,
+  WhiteboardInput,
+  WhiteboardPatch,
   WeeklyDraft,
   WeeklyDraftInput,
   WeeklyImportFormat,
@@ -55,7 +73,7 @@ import type {
   WeeklyTemplateInput,
   WeeklyTemplateSpaFormat
 } from "../shared/types";
-import { brainPromptKeys, brainProviderTypes, projectAccessTokenScopes } from "../shared/types";
+import { brainPromptKeys, brainProviderTypes, inboundMessageStatuses, inboundRouteModes, projectAccessTokenScopes } from "../shared/types";
 import { defaultBrainPrompts, defaultBrainProviderConfigs, maskApiKey } from "./brain";
 import { classifyEntry, normalizeTopic } from "./classifier";
 import { addDays, fromDateInputValue, startOfLocalDay, startOfLocalWeek, toDateInputValue, toIsoBoundary } from "./date";
@@ -66,6 +84,20 @@ const LEGACY_INBOX_PROJECT_NAME = "Inbox";
 
 type EntryRow = Omit<MemoryEntry, "topics">;
 type LeadRow = Omit<Lead, "meta" | "knowledge_tags" | "classification_tags"> & { meta_json: string };
+type InboundMessageRow = Omit<
+  InboundMessage,
+  "source_id" | "sender" | "attachments" | "raw_payload" | "dedupe_key" | "route_outcome" | "result_kind" | "result_id" | "error"
+> & {
+  source_id: string | null;
+  sender: string | null;
+  attachments_json: string;
+  raw_payload_json: string;
+  dedupe_key: string | null;
+  route_outcome: InboundRouteOutcome | null;
+  result_kind: string | null;
+  result_id: string | null;
+  error: string | null;
+};
 type ThreadRow = Omit<Thread, "lead_id" | "meta" | "knowledge_tags" | "classification_tags"> & {
   lead_id: string | null;
   meta_json: string;
@@ -102,6 +134,9 @@ type ProjectAccessTokenRow = Omit<
   expires_at: string | null;
   last_used_at: string | null;
   revoked_at: string | null;
+};
+type WhiteboardRow = Omit<Whiteboard, "canvas"> & {
+  canvas_json: string;
 };
 type TelegramConfigRow = {
   id: string;
@@ -296,6 +331,210 @@ export class MemoryStore {
     return lead;
   }
 
+  createInboundMessage(input: InboundMessageInput): InboundMessage {
+    const sourceType = input.source_type?.trim();
+    if (!sourceType) {
+      throw new Error("source_type is required");
+    }
+
+    const dedupeKey = input.dedupe_key?.trim();
+    if (dedupeKey) {
+      const existing = this.getInboundMessageByDedupeKey(dedupeKey);
+      if (existing) return existing;
+    }
+
+    const now = new Date().toISOString();
+    const inbound: InboundMessage = {
+      id: randomUUID(),
+      created_at: now,
+      updated_at: now,
+      received_at: input.received_at?.trim() || now,
+      source_type: sourceType,
+      source_id: input.source_id?.trim() || undefined,
+      sender: input.sender?.trim() || undefined,
+      route_mode: normalizeInboundRouteMode(input.route_mode),
+      body: input.body?.trim() || "",
+      attachments: normalizeInboundAttachments(input.attachments),
+      raw_payload: input.raw_payload ?? {},
+      dedupe_key: dedupeKey || undefined,
+      status: normalizeInboundMessageStatus(input.status),
+      route_outcome: undefined,
+      result_kind: undefined,
+      result_id: undefined,
+      error: undefined
+    };
+
+    this.db
+      .prepare(
+        `INSERT INTO inbound_messages (
+          id, created_at, updated_at, received_at, source_type, source_id, sender, route_mode,
+          body, attachments_json, raw_payload_json, dedupe_key, status, route_outcome, result_kind, result_id, error
+        ) VALUES (
+          @id, @created_at, @updated_at, @received_at, @source_type, @source_id, @sender, @route_mode,
+          @body, @attachments_json, @raw_payload_json, @dedupe_key, @status, NULL, NULL, NULL, NULL
+        )`
+      )
+      .run({
+        ...inbound,
+        source_id: inbound.source_id ?? null,
+        sender: inbound.sender ?? null,
+        attachments_json: JSON.stringify(inbound.attachments),
+        raw_payload_json: JSON.stringify(inbound.raw_payload),
+        dedupe_key: inbound.dedupe_key ?? null
+      });
+
+    return inbound;
+  }
+
+  listInboundMessages(filters: InboundMessageFilters = {}): InboundMessage[] {
+    const clauses: string[] = [];
+    const params: Record<string, unknown> = {
+      limit: Math.min(Math.max(filters.limit ?? 50, 1), 500)
+    };
+
+    if (filters.source_type) {
+      clauses.push("source_type = @source_type");
+      params.source_type = filters.source_type;
+    }
+    if (filters.status) {
+      clauses.push("status = @status");
+      params.status = filters.status;
+    }
+    if (filters.route_mode) {
+      clauses.push("route_mode = @route_mode");
+      params.route_mode = filters.route_mode;
+    }
+    if (filters.q) {
+      clauses.push("(body LIKE @q OR sender LIKE @q OR source_id LIKE @q)");
+      params.q = `%${filters.q}%`;
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = this.db
+      .prepare(`SELECT * FROM inbound_messages ${where} ORDER BY received_at DESC, created_at DESC LIMIT @limit`)
+      .all(params) as InboundMessageRow[];
+    return rows.map(hydrateInboundMessage);
+  }
+
+  getInboundMessage(id: string): InboundMessage | undefined {
+    const row = this.db.prepare("SELECT * FROM inbound_messages WHERE id = ?").get(id) as InboundMessageRow | undefined;
+    return row ? hydrateInboundMessage(row) : undefined;
+  }
+
+  getInboundMessageByDedupeKey(dedupeKey: string): InboundMessage | undefined {
+    const normalized = dedupeKey.trim();
+    if (!normalized) return undefined;
+    const row = this.db.prepare("SELECT * FROM inbound_messages WHERE dedupe_key = ?").get(normalized) as InboundMessageRow | undefined;
+    return row ? hydrateInboundMessage(row) : undefined;
+  }
+
+  routeInboundMessage(id: string, input: InboundRouteInput = {}): InboundRouteResult {
+    const inbound = this.getInboundMessage(id);
+    if (!inbound) {
+      throw new Error(`inbound message not found: ${id}`);
+    }
+
+    const routeMode = normalizeInboundRouteMode(input.route_mode ?? inbound.route_mode);
+    if (routeMode === "capture") {
+      if (inbound.result_kind === "lead" && inbound.result_id) {
+        const existingLead = this.getLead(inbound.result_id);
+        if (existingLead) return { inbound, lead: existingLead };
+      }
+
+      const lead = this.createLead({
+        content: inbound.body || summarizeInboundForLead(inbound),
+        source: inboundLeadSource(inbound),
+        project: input.project,
+        topics: input.topics,
+        meta: {
+          ...inbound.raw_payload,
+          inbound_message_id: inbound.id,
+          inbound_source_type: inbound.source_type,
+          inbound_source_id: inbound.source_id,
+          inbound_sender: inbound.sender,
+          inbound_route_mode: routeMode,
+          inbound_received_at: inbound.received_at,
+          inbound_attachments: inbound.attachments,
+          inbound_raw_payload: inbound.raw_payload
+        }
+      });
+      return {
+        inbound: this.updateInboundRouteState(inbound.id, {
+          status: "routed",
+          route_outcome: "lead_created",
+          result_kind: "lead",
+          result_id: lead.id
+        }),
+        lead
+      };
+    }
+
+    if (routeMode === "command_only") {
+      return {
+        inbound: this.updateInboundRouteState(inbound.id, {
+          status: "routed",
+          route_outcome: "command_handled"
+        })
+      };
+    }
+
+    if (routeMode === "agent_action") {
+      return {
+        inbound: this.updateInboundRouteState(inbound.id, {
+          status: "routed",
+          route_outcome: "agent_action_requested"
+        })
+      };
+    }
+
+    return {
+      inbound: this.updateInboundRouteState(inbound.id, {
+        status: "ignored",
+        route_outcome: "ignored",
+        error: "chat routing is not implemented in the local inbound router yet"
+      })
+    };
+  }
+
+  updateInboundRouteState(
+    id: string,
+    patch: {
+      status: InboundMessageStatus;
+      route_outcome?: InboundRouteOutcome;
+      result_kind?: string;
+      result_id?: string;
+      error?: string;
+    }
+  ): InboundMessage {
+    const existing = this.getInboundMessage(id);
+    if (!existing) {
+      throw new Error(`inbound message not found: ${id}`);
+    }
+
+    this.db
+      .prepare(
+        `UPDATE inbound_messages
+          SET updated_at = @updated_at,
+              status = @status,
+              route_outcome = @route_outcome,
+              result_kind = @result_kind,
+              result_id = @result_id,
+              error = @error
+          WHERE id = @id`
+      )
+      .run({
+        id,
+        updated_at: new Date().toISOString(),
+        status: patch.status,
+        route_outcome: patch.route_outcome ?? null,
+        result_kind: patch.result_kind?.trim() || null,
+        result_id: patch.result_id?.trim() || null,
+        error: patch.error?.trim() || null
+      });
+
+    return this.getInboundMessage(id) as InboundMessage;
+  }
+
   listLeads(filters: LeadFilters = {}): Lead[] {
     const clauses: string[] = [];
     const params: Record<string, unknown> = {
@@ -371,7 +610,7 @@ export class MemoryStore {
     return updated;
   }
 
-  processLead(id: string): { lead: Lead; threads: Thread[] } {
+  processLead(id: string): { lead: Lead; threads: Thread[]; entries: MemoryEntry[] } {
     const lead = this.getLead(id);
     if (!lead) {
       throw new Error(`lead not found: ${id}`);
@@ -398,11 +637,16 @@ export class MemoryStore {
     );
 
     const threads = [...existingThreads, ...createdThreads];
+    const evidenceEntries = threads.length === 0 ? this.materializeDefaultEvidenceForLead(lead) : [];
     const updatedLead = this.updateLead(lead.id, {
-      status: threads.length > 0 ? "threaded" : "triaged",
-      knowledge_tags: normalizeTagList([...lead.knowledge_tags, ...proposals.map((proposal) => proposal.type)])
+      status: threads.length > 0 ? "threaded" : evidenceEntries.length > 0 ? "merged" : "triaged",
+      knowledge_tags: normalizeTagList([
+        ...lead.knowledge_tags,
+        ...proposals.map((proposal) => proposal.type),
+        ...(evidenceEntries.length > 0 ? ["evidence"] : [])
+      ])
     });
-    return { lead: updatedLead, threads };
+    return { lead: updatedLead, threads, entries: evidenceEntries };
   }
 
   getLead(id: string): Lead | undefined {
@@ -646,7 +890,7 @@ export class MemoryStore {
       weekCount: this.count("COALESCE(occurred_at, created_at) >= ?", week),
       projectCount: this.countProjects(),
       openGaps: this.countThreads("type = ? AND status != ?", "gap", "archived"),
-      evidenceCount: this.count("type IN ('badcase', 'goodcase')")
+      evidenceCount: this.count("type IN ('evidence', 'badcase', 'goodcase')")
     };
   }
 
@@ -779,6 +1023,176 @@ export class MemoryStore {
   getProjectByName(name: string): Project | undefined {
     const normalized = normalizeProjectName(name);
     return this.listProjects().find((project) => project.name === normalized);
+  }
+
+  listWhiteboards(filters: WhiteboardFilters = {}): Whiteboard[] {
+    const conditions: string[] = [];
+    const params: Record<string, unknown> = {
+      limit: Math.min(Math.max(filters.limit ?? 100, 1), 500),
+      status: filters.status ?? "active"
+    };
+
+    conditions.push("status = @status");
+
+    if (filters.project?.trim()) {
+      conditions.push("project = @project");
+      params.project = filters.project.trim();
+    }
+
+    if (filters.folder_path?.trim()) {
+      conditions.push("folder_path = @folder_path");
+      params.folder_path = normalizeWhiteboardFolder(filters.folder_path);
+    }
+
+    if (filters.q?.trim()) {
+      conditions.push(
+        "(lower(title) LIKE @q OR lower(description) LIKE @q OR lower(folder_path) LIKE @q OR lower(project) LIKE @q OR lower(canvas_json) LIKE @q)"
+      );
+      params.q = `%${filters.q.trim().toLocaleLowerCase()}%`;
+    }
+
+    const rows = this.db
+      .prepare(
+        `SELECT *
+          FROM whiteboards
+          WHERE ${conditions.join(" AND ")}
+          ORDER BY updated_at DESC
+          LIMIT @limit`
+      )
+      .all(params) as WhiteboardRow[];
+
+    return rows.map(hydrateWhiteboard);
+  }
+
+  createWhiteboard(input: WhiteboardInput = {}): Whiteboard {
+    const now = new Date().toISOString();
+    const id = randomUUID();
+    const title = input.title?.trim() || "Untitled whiteboard";
+    const board: WhiteboardRow = {
+      id,
+      created_at: now,
+      updated_at: now,
+      title,
+      description: input.description?.trim() ?? "",
+      folder_path: normalizeWhiteboardFolder(input.folder_path),
+      project: input.project?.trim() ?? "",
+      status: input.status ?? "active",
+      canvas_json: JSON.stringify(normalizeWhiteboardCanvas(input.canvas))
+    };
+
+    this.db
+      .prepare(
+        `INSERT INTO whiteboards (id, created_at, updated_at, title, description, folder_path, project, status, canvas_json)
+          VALUES (@id, @created_at, @updated_at, @title, @description, @folder_path, @project, @status, @canvas_json)`
+      )
+      .run(board);
+
+    return hydrateWhiteboard(board);
+  }
+
+  getWhiteboard(id: string): Whiteboard | undefined {
+    const row = this.db.prepare("SELECT * FROM whiteboards WHERE id = ?").get(id) as WhiteboardRow | undefined;
+    return row ? hydrateWhiteboard(row) : undefined;
+  }
+
+  updateWhiteboard(id: string, patch: WhiteboardPatch): Whiteboard {
+    const existing = this.getWhiteboard(id);
+    if (!existing) {
+      throw new Error(`whiteboard not found: ${id}`);
+    }
+
+    const updated: WhiteboardRow = {
+      id,
+      created_at: existing.created_at,
+      updated_at: new Date().toISOString(),
+      title: patch.title === undefined ? existing.title : patch.title.trim() || "Untitled whiteboard",
+      description: patch.description === undefined ? existing.description : patch.description.trim(),
+      folder_path: patch.folder_path === undefined ? existing.folder_path : normalizeWhiteboardFolder(patch.folder_path),
+      project: patch.project === undefined ? existing.project : patch.project?.trim() ?? "",
+      status: patch.status ?? existing.status,
+      canvas_json: JSON.stringify(normalizeWhiteboardCanvas(patch.canvas ?? existing.canvas))
+    };
+
+    this.db
+      .prepare(
+        `UPDATE whiteboards
+          SET updated_at = @updated_at,
+              title = @title,
+              description = @description,
+              folder_path = @folder_path,
+              project = @project,
+              status = @status,
+              canvas_json = @canvas_json
+          WHERE id = @id`
+      )
+      .run(updated);
+
+    return hydrateWhiteboard(updated);
+  }
+
+  deleteWhiteboard(id: string): void {
+    const result = this.db.prepare("DELETE FROM whiteboards WHERE id = ?").run(id);
+    if (result.changes === 0) {
+      throw new Error(`whiteboard not found: ${id}`);
+    }
+  }
+
+  exportWhiteboard(id: string): WhiteboardExport {
+    const board = this.getWhiteboard(id);
+    if (!board) {
+      throw new Error(`whiteboard not found: ${id}`);
+    }
+
+    const nodes = board.canvas.cards.map((card) => ({
+      id: card.id,
+      type: "text",
+      x: Math.round(card.x),
+      y: Math.round(card.y),
+      width: Math.round(card.width),
+      height: Math.round(card.height),
+      text: [card.title, card.content].filter(Boolean).join("\n\n"),
+      color: card.color,
+      data: {
+        spa_type: card.type,
+        source: card.source,
+        generated: card.generated ?? false,
+        reviewed: card.reviewed ?? false,
+        meta: card.meta ?? {}
+      }
+    }));
+    const edges = board.canvas.connections.map((connection) => ({
+      id: connection.id,
+      fromNode: connection.from_card_id,
+      toNode: connection.to_card_id,
+      label: connection.label,
+      color: connection.color,
+      data: {
+        directed: connection.directed
+      }
+    }));
+
+    return {
+      filename: `${slugify(board.title || "whiteboard")}.canvas`,
+      mime_type: "application/json",
+      encoding: "utf8",
+      content: JSON.stringify(
+        {
+          nodes,
+          edges,
+          groups: board.canvas.groups,
+          data: {
+            spa_whiteboard_id: board.id,
+            title: board.title,
+            description: board.description,
+            folder_path: board.folder_path,
+            project: board.project,
+            exported_at: new Date().toISOString()
+          }
+        },
+        null,
+        2
+      )
+    };
   }
 
   listTopics(): Array<{ name: string; count: number }> {
@@ -1555,6 +1969,26 @@ export class MemoryStore {
         meta_json TEXT NOT NULL DEFAULT '{}'
       );
 
+      CREATE TABLE IF NOT EXISTS inbound_messages (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        received_at TEXT NOT NULL,
+        source_type TEXT NOT NULL,
+        source_id TEXT,
+        sender TEXT,
+        route_mode TEXT NOT NULL DEFAULT 'capture',
+        body TEXT NOT NULL DEFAULT '',
+        attachments_json TEXT NOT NULL DEFAULT '[]',
+        raw_payload_json TEXT NOT NULL DEFAULT '{}',
+        dedupe_key TEXT,
+        status TEXT NOT NULL DEFAULT 'received',
+        route_outcome TEXT,
+        result_kind TEXT,
+        result_id TEXT,
+        error TEXT
+      );
+
       CREATE TABLE IF NOT EXISTS lead_knowledge_tags (
         lead_id TEXT NOT NULL REFERENCES leads(id) ON DELETE CASCADE,
         tag TEXT NOT NULL REFERENCES knowledge_tags(name) ON DELETE CASCADE,
@@ -1683,6 +2117,18 @@ export class MemoryStore {
         revoked_at TEXT
       );
 
+      CREATE TABLE IF NOT EXISTS whiteboards (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        title TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        folder_path TEXT NOT NULL DEFAULT 'Myworks',
+        project TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'active',
+        canvas_json TEXT NOT NULL DEFAULT '{}'
+      );
+
       CREATE TABLE IF NOT EXISTS telegram_config (
         id TEXT PRIMARY KEY,
         created_at TEXT NOT NULL,
@@ -1737,6 +2183,11 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
       CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
       CREATE INDEX IF NOT EXISTS idx_leads_source ON leads(source);
+      CREATE INDEX IF NOT EXISTS idx_inbound_messages_received_at ON inbound_messages(received_at);
+      CREATE INDEX IF NOT EXISTS idx_inbound_messages_source_type ON inbound_messages(source_type);
+      CREATE INDEX IF NOT EXISTS idx_inbound_messages_status ON inbound_messages(status);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_inbound_messages_dedupe ON inbound_messages(dedupe_key)
+        WHERE dedupe_key IS NOT NULL AND dedupe_key != '';
       CREATE INDEX IF NOT EXISTS idx_threads_type ON threads(type);
       CREATE INDEX IF NOT EXISTS idx_threads_status ON threads(status);
     `);
@@ -1751,6 +2202,7 @@ export class MemoryStore {
     this.ensureColumn("weekly_reports", "content_markdown", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "ai_review_markdown", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "human_notes", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("whiteboards", "folder_path", "TEXT NOT NULL DEFAULT 'Myworks'");
     this.backfillWeeklyReportColumns();
     this.backfillEntryOccurredAt();
     this.db.exec(`
@@ -1759,6 +2211,10 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_weekly_reports_status ON weekly_reports(status);
       CREATE INDEX IF NOT EXISTS idx_project_access_tokens_project ON project_access_tokens(project_id);
       CREATE INDEX IF NOT EXISTS idx_project_access_tokens_hash ON project_access_tokens(token_hash);
+      CREATE INDEX IF NOT EXISTS idx_whiteboards_status ON whiteboards(status);
+      CREATE INDEX IF NOT EXISTS idx_whiteboards_folder_path ON whiteboards(folder_path);
+      CREATE INDEX IF NOT EXISTS idx_whiteboards_project ON whiteboards(project);
+      CREATE INDEX IF NOT EXISTS idx_whiteboards_updated_at ON whiteboards(updated_at);
       CREATE INDEX IF NOT EXISTS idx_telegram_paired_chats_enabled ON telegram_paired_chats(enabled);
       CREATE INDEX IF NOT EXISTS idx_telegram_processed_updates_message ON telegram_processed_updates(chat_id, message_id);
     `);
@@ -1982,6 +2438,58 @@ export class MemoryStore {
     return Number(row.count);
   }
 
+  private materializeDefaultEvidenceForLead(lead: Lead): MemoryEntry[] {
+    const existingRows = this.db
+      .prepare(
+        `SELECT *
+          FROM entries
+          WHERE type = 'evidence'
+            AND source = @source
+            AND raw_content = @raw_content
+          ORDER BY created_at DESC
+          LIMIT 10`
+      )
+      .all({ source: lead.source, raw_content: lead.raw_content }) as EntryRow[];
+    const existingEntries = existingRows.map((row) => this.hydrate(row));
+    if (existingEntries.length > 0) {
+      return existingEntries;
+    }
+
+    const now = new Date().toISOString();
+    const entry: MemoryEntry = {
+      id: randomUUID(),
+      created_at: now,
+      updated_at: now,
+      occurred_at: readStringMeta(lead.meta, "occurred_at") ?? lead.created_at,
+      source: lead.source,
+      raw_content: lead.raw_content,
+      summary: lead.summary || summarizeLead(lead.raw_content),
+      project: normalizeProjectAssignment(readStringMeta(lead.meta, "project")),
+      type: "evidence",
+      status: "confirmed",
+      confidence: 0.58,
+      topics: buildEvidenceTopics(lead)
+    };
+
+    const transaction = this.db.transaction(() => {
+      this.ensureProject(entry.project);
+      this.db
+        .prepare(
+          `INSERT INTO entries (
+            id, created_at, updated_at, occurred_at, source, raw_content, summary, project, type, status, confidence
+          ) VALUES (
+            @id, @created_at, @updated_at, @occurred_at, @source, @raw_content, @summary, @project, @type, @status, @confidence
+          )`
+        )
+        .run(entry);
+      this.replaceTopics(entry.id, entry.topics);
+      this.saveFts(entry);
+    });
+    transaction();
+
+    return [entry];
+  }
+
   private ensureProject(name: string, kind: ProjectKind = "project"): string | undefined {
     const normalized = normalizeProjectName(name);
     if (!normalized) return undefined;
@@ -2033,6 +2541,7 @@ export class MemoryStore {
       ["progress", "Work progress, delivery, rollout, or measurable result."],
       ["risk", "Potential blocker, dependency, concern, or operational risk."],
       ["idea", "A proposal, product thought, improvement idea, or opportunity."],
+      ["evidence", "Neutral captured source material, reference, webpage, image, observation, or proof point."],
       ["gap", "Incomplete information, clarification need, or knowledge gap."],
       ["badcase", "Negative evidence: failure example, regression, incident, pain point, or lesson source."],
       ["goodcase", "Positive evidence: successful example, reusable pattern, proof point, or positive signal."],
@@ -2243,6 +2752,192 @@ function parseStringArray(value: string): string[] {
   return parseJsonArray(value)
     .map((item) => (typeof item === "string" ? item.trim() : ""))
     .filter(Boolean);
+}
+
+function hydrateInboundMessage(row: InboundMessageRow): InboundMessage {
+  const { source_id, sender, attachments_json, raw_payload_json, dedupe_key, route_outcome, result_kind, result_id, error, ...rest } = row;
+  return {
+    ...rest,
+    source_id: source_id ?? undefined,
+    sender: sender ?? undefined,
+    attachments: normalizeInboundAttachments(parseJsonArray(attachments_json)),
+    raw_payload: parseJsonObject(raw_payload_json),
+    dedupe_key: dedupe_key ?? undefined,
+    route_outcome: route_outcome ?? undefined,
+    result_kind: result_kind ?? undefined,
+    result_id: result_id ?? undefined,
+    error: error ?? undefined
+  };
+}
+
+function normalizeInboundRouteMode(value?: string): InboundRouteMode {
+  return inboundRouteModes.includes(value as InboundRouteMode) ? (value as InboundRouteMode) : "capture";
+}
+
+function normalizeInboundMessageStatus(value?: string): InboundMessageStatus {
+  return inboundMessageStatuses.includes(value as InboundMessageStatus) ? (value as InboundMessageStatus) : "received";
+}
+
+function normalizeInboundAttachments(value: unknown): InboundAttachment[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const source = item as Record<string, unknown>;
+    return [
+      {
+        kind: readOptionalString(source.kind),
+        filename: readOptionalString(source.filename),
+        mime_type: readOptionalString(source.mime_type),
+        url: readOptionalString(source.url),
+        local_path: readOptionalString(source.local_path),
+        meta: source.meta && typeof source.meta === "object" && !Array.isArray(source.meta) ? (source.meta as Record<string, unknown>) : undefined
+      }
+    ];
+  });
+}
+
+function inboundLeadSource(inbound: InboundMessage): string {
+  if (inbound.source_type === "telegram") return "im:telegram";
+  if (inbound.source_type.startsWith("im:")) return inbound.source_type;
+  if (inbound.source_type.startsWith("inbound:")) return inbound.source_type;
+  return `inbound:${inbound.source_type}`;
+}
+
+function summarizeInboundForLead(inbound: InboundMessage): string {
+  const attachmentKinds = inbound.attachments.map((attachment) => attachment.kind).filter(Boolean).join(", ");
+  return attachmentKinds ? `Captured ${attachmentKinds} from ${inbound.source_type}` : `Captured message from ${inbound.source_type}`;
+}
+
+function hydrateWhiteboard(row: WhiteboardRow): Whiteboard {
+  const { canvas_json, ...rest } = row;
+  return {
+    ...rest,
+    folder_path: normalizeWhiteboardFolder(rest.folder_path),
+    canvas: normalizeWhiteboardCanvas(parseJsonObject(canvas_json))
+  };
+}
+
+function normalizeWhiteboardFolder(value?: string): string {
+  const normalized = (value ?? "Myworks")
+    .split("/")
+    .map((part) => part.trim().replace(/\s+/g, " "))
+    .filter(Boolean)
+    .join("/");
+  return normalized || "Myworks";
+}
+
+function normalizeWhiteboardCanvas(value?: WhiteboardCanvas | Record<string, unknown>): WhiteboardCanvas {
+  const input = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const cards = Array.isArray(input.cards) ? input.cards.map(normalizeWhiteboardCard).filter(Boolean) : [];
+  const connections = Array.isArray(input.connections)
+    ? input.connections.map(normalizeWhiteboardConnection).filter(Boolean)
+    : [];
+  const groups = Array.isArray(input.groups) ? input.groups.map(normalizeWhiteboardGroup).filter(Boolean) : [];
+  const viewportInput = input.viewport && typeof input.viewport === "object" && !Array.isArray(input.viewport)
+    ? (input.viewport as Record<string, unknown>)
+    : {};
+
+  return {
+    cards: cards as WhiteboardCard[],
+    connections: connections as WhiteboardConnection[],
+    groups: groups as WhiteboardGroup[],
+    viewport: {
+      x: normalizeNumber(viewportInput.x, 0),
+      y: normalizeNumber(viewportInput.y, 0),
+      zoom: clamp(normalizeNumber(viewportInput.zoom, 1), 0.35, 1.8)
+    }
+  };
+}
+
+function normalizeWhiteboardCard(value: unknown): WhiteboardCard | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const input = value as Record<string, unknown>;
+  const id = normalizeString(input.id) || randomUUID();
+  const type = normalizeWhiteboardCardType(input.type);
+  const source = normalizeWhiteboardSource(input.source);
+  return {
+    id,
+    type,
+    x: normalizeNumber(input.x, 0),
+    y: normalizeNumber(input.y, 0),
+    width: clamp(normalizeNumber(input.width, 280), 180, 720),
+    height: clamp(normalizeNumber(input.height, 180), 120, 620),
+    title: normalizeString(input.title) || source?.title || "Untitled card",
+    content: normalizeString(input.content) || source?.excerpt || "",
+    color: normalizeString(input.color) || undefined,
+    source,
+    generated: typeof input.generated === "boolean" ? input.generated : false,
+    reviewed: typeof input.reviewed === "boolean" ? input.reviewed : false,
+    meta: input.meta && typeof input.meta === "object" && !Array.isArray(input.meta) ? (input.meta as Record<string, unknown>) : {}
+  };
+}
+
+function normalizeWhiteboardConnection(value: unknown): WhiteboardConnection | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const input = value as Record<string, unknown>;
+  const from = normalizeString(input.from_card_id);
+  const to = normalizeString(input.to_card_id);
+  if (!from || !to) return undefined;
+  return {
+    id: normalizeString(input.id) || randomUUID(),
+    from_card_id: from,
+    to_card_id: to,
+    label: normalizeString(input.label),
+    color: normalizeString(input.color) || undefined,
+    directed: typeof input.directed === "boolean" ? input.directed : true
+  };
+}
+
+function normalizeWhiteboardGroup(value: unknown): WhiteboardGroup | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const input = value as Record<string, unknown>;
+  return {
+    id: normalizeString(input.id) || randomUUID(),
+    title: normalizeString(input.title) || "Group",
+    x: normalizeNumber(input.x, 0),
+    y: normalizeNumber(input.y, 0),
+    width: clamp(normalizeNumber(input.width, 640), 240, 1600),
+    height: clamp(normalizeNumber(input.height, 420), 180, 1200),
+    color: normalizeString(input.color) || undefined
+  };
+}
+
+function normalizeWhiteboardSource(value: unknown): Whiteboard["canvas"]["cards"][number]["source"] | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const input = value as Record<string, unknown>;
+  const kind = normalizeString(input.kind);
+  if (kind !== "memory" && kind !== "lead" && kind !== "thread" && kind !== "weekly_report") return undefined;
+  const id = normalizeString(input.id);
+  if (!id) return undefined;
+  return {
+    kind,
+    id,
+    title: normalizeString(input.title) || "Source",
+    excerpt: normalizeString(input.excerpt),
+    project: normalizeString(input.project) || undefined
+  };
+}
+
+function normalizeWhiteboardCardType(value: unknown): WhiteboardCard["type"] {
+  return value === "knowledge_ref" ||
+    value === "lead_ref" ||
+    value === "thread_ref" ||
+    value === "report_ref" ||
+    value === "question"
+    ? value
+    : "text";
+}
+
+function normalizeString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function normalizeNumber(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
 }
 
 function hydrateWeeklyTemplate(row: WeeklyTemplateRow): WeeklyTemplate {
@@ -2580,6 +3275,21 @@ function inferQuestionText(content: string): string {
     return content.split(/\n/).find((line) => /[?？]/.test(line))?.trim() ?? "这里需要补充哪些关键信息？";
   }
   return "这里需要 human 补充哪些事实、边界或决策信息？";
+}
+
+function buildEvidenceTopics(lead: Lead): string[] {
+  return normalizeTagList(["evidence", ...lead.knowledge_tags, ...lead.classification_tags]).filter(
+    (tag) => tag.toLocaleLowerCase() !== "note"
+  );
+}
+
+function readStringMeta(meta: Record<string, unknown>, key: string): string | undefined {
+  const value = meta[key];
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function readOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 export function resolveDbPath(): string {

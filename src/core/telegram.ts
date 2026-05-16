@@ -250,7 +250,24 @@ export class TelegramIntegrationWorker {
     }
 
     const parsed = parseTelegramMessage(message);
+    const inbound = this.store.createInboundMessage({
+      received_at: new Date(message.date * 1000).toISOString(),
+      source_type: "telegram",
+      source_id: String(update.update_id),
+      sender: displayName(message.from, message.chat),
+      route_mode: parsed.command === "lead" ? "capture" : parsed.command ? "command_only" : "capture",
+      body: parsed.command === "lead" ? parsed.commandText : parsed.text,
+      attachments: buildTelegramInboundAttachments(message, parsed),
+      raw_payload: buildTelegramLeadMeta(update, message, parsed),
+      dedupe_key: `telegram:${update.update_id}:${chatId}:${message.message_id}`
+    });
+
     if (!parsed.text && !parsed.command) {
+      this.store.updateInboundRouteState(inbound.id, {
+        status: "ignored",
+        route_outcome: "ignored",
+        error: "telegram message has no supported text or command"
+      });
       this.store.recordTelegramProcessedMessage({
         update_id: update.update_id,
         chat_id: chatId,
@@ -261,6 +278,10 @@ export class TelegramIntegrationWorker {
 
     if (parsed.command === "start") {
       await this.handleStartCommand(update, message, parsed.commandText);
+      this.store.updateInboundRouteState(inbound.id, {
+        status: "routed",
+        route_outcome: "command_handled"
+      });
       return {};
     }
 
@@ -269,6 +290,11 @@ export class TelegramIntegrationWorker {
       if (message.chat.type === "private") {
         await this.sendAckIfPossible(message, "Telegram chat is not paired with SPA yet.");
       }
+      this.store.updateInboundRouteState(inbound.id, {
+        status: "ignored",
+        route_outcome: "ignored",
+        error: "telegram chat is not paired"
+      });
       this.store.recordTelegramProcessedMessage({
         update_id: update.update_id,
         chat_id: chatId,
@@ -279,6 +305,10 @@ export class TelegramIntegrationWorker {
 
     if (parsed.command === "help") {
       await this.sendAckIfPossible(message, "Send any direct message to capture a Lead. You can also use /lead followed by the text.");
+      this.store.updateInboundRouteState(inbound.id, {
+        status: "routed",
+        route_outcome: "command_handled"
+      });
       this.store.recordTelegramProcessedMessage({
         update_id: update.update_id,
         chat_id: chatId,
@@ -289,6 +319,10 @@ export class TelegramIntegrationWorker {
 
     if (parsed.command === "status") {
       await this.sendAckIfPossible(message, "SPA Telegram capture is connected.");
+      this.store.updateInboundRouteState(inbound.id, {
+        status: "routed",
+        route_outcome: "command_handled"
+      });
       this.store.recordTelegramProcessedMessage({
         update_id: update.update_id,
         chat_id: chatId,
@@ -300,6 +334,11 @@ export class TelegramIntegrationWorker {
     const content = parsed.command === "lead" ? parsed.commandText : parsed.text;
     if (!content.trim()) {
       await this.sendAckIfPossible(message, "Add text after /lead to capture it.");
+      this.store.updateInboundRouteState(inbound.id, {
+        status: "failed",
+        route_outcome: "failed",
+        error: "empty lead command"
+      });
       this.store.recordTelegramProcessedMessage({
         update_id: update.update_id,
         chat_id: chatId,
@@ -308,11 +347,16 @@ export class TelegramIntegrationWorker {
       return {};
     }
 
-    const lead = this.store.createLead({
-      content,
-      source: "im:telegram",
-      meta: buildTelegramLeadMeta(update, message, parsed)
-    });
+    const routed = this.store.routeInboundMessage(inbound.id, { route_mode: "capture" });
+    const lead = routed.lead;
+    if (!lead) {
+      this.store.recordTelegramProcessedMessage({
+        update_id: update.update_id,
+        chat_id: chatId,
+        message_id: message.message_id
+      });
+      return {};
+    }
     this.store.recordTelegramProcessedMessage({
       update_id: update.update_id,
       chat_id: chatId,
@@ -450,6 +494,22 @@ function buildTelegramLeadMeta(
       has_caption: parsed.hasCaption
     }
   };
+}
+
+function buildTelegramInboundAttachments(
+  message: TelegramMessage,
+  parsed: ReturnType<typeof parseTelegramMessage>
+): Array<{ kind?: string; meta?: Record<string, unknown> }> {
+  if (!parsed.mediaType) return [];
+  return [
+    {
+      kind: parsed.mediaType,
+      meta: {
+        has_caption: parsed.hasCaption,
+        message_id: message.message_id
+      }
+    }
+  ];
 }
 
 function displayName(user: TelegramUser | undefined, chat: TelegramChat): string | undefined {

@@ -13,6 +13,7 @@ interface Classification {
 const LEGACY_INBOX_PROJECT_NAME = "Inbox";
 
 const keywordTypeMap: Array<[EntryType, RegExp]> = [
+  ["evidence", /(evidence|证据|素材|网页|webpage|bookmark|收藏|截图|图片|image|reference|参考)/i],
   ["badcase", /(badcase|bad case|踩坑|失败|事故|问题|翻车|不符合预期|延迟|误判|阻塞|卡住)/i],
   ["goodcase", /(goodcase|good case|成功案例|亮点|有效|复用|效果不错|work well|正反馈)/i],
   ["risk", /(risk|风险|隐患|可能影响|依赖|不确定|blocked|blocker|concern)/i],

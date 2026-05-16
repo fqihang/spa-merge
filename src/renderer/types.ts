@@ -4,6 +4,11 @@ import type {
   EntryStatus,
   EntryType,
   ImageLeadInput,
+  InboundMessage,
+  InboundMessageFilters,
+  InboundMessageInput,
+  InboundRouteInput,
+  InboundRouteResult,
   Lead,
   LeadFilters,
   LeadInput,
@@ -41,7 +46,19 @@ import type {
   TelegramIntegrationStatus,
   TelegramIntegrationTestResult,
   TelegramPairingCode,
-  TelegramSyncResult
+  TelegramSyncResult,
+  Whiteboard,
+  WhiteboardCard,
+  WhiteboardCanvas,
+  WhiteboardConnection,
+  WhiteboardExport,
+  WhiteboardFilters,
+  WhiteboardGroup,
+  WhiteboardInput,
+  WhiteboardPatch,
+  WhiteboardSourceRef,
+  WhiteboardStatus,
+  WhiteboardViewport
 } from "../shared/types";
 
 export type {
@@ -50,6 +67,11 @@ export type {
   EntryStatus,
   EntryType,
   ImageLeadInput,
+  InboundMessage,
+  InboundMessageFilters,
+  InboundMessageInput,
+  InboundRouteInput,
+  InboundRouteResult,
   Lead,
   LeadFilters,
   LeadInput,
@@ -87,7 +109,19 @@ export type {
   TelegramIntegrationStatus,
   TelegramIntegrationTestResult,
   TelegramPairingCode,
-  TelegramSyncResult
+  TelegramSyncResult,
+  Whiteboard,
+  WhiteboardCard,
+  WhiteboardCanvas,
+  WhiteboardConnection,
+  WhiteboardExport,
+  WhiteboardFilters,
+  WhiteboardGroup,
+  WhiteboardInput,
+  WhiteboardPatch,
+  WhiteboardSourceRef,
+  WhiteboardStatus,
+  WhiteboardViewport
 };
 
 export interface TopicSummary {

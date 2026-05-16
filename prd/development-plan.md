@@ -1,6 +1,6 @@
 # SPA Development Plan
 
-Last updated: 2026-05-15
+Last updated: 2026-05-16
 
 ## Purpose
 
@@ -31,20 +31,217 @@ Already present or partially present:
 - Lead capture and Inbox.
 - Lead processing into initial idea/gap threads.
 - Projects as classification records with access tokens.
-- Weekly report generation, template import, editing, export, and review.
+- Project-scoped weekly report generation, template import, editing, export, and review.
 - Chat and Brain configuration.
 - Telegram integration work in progress.
 - PRD directory and product-redesign documentation.
+- 2026-05-16 code baseline: the renderer now has the revised top-level IA (`Inbox`, artifact lenses, `Whiteboard`, `Projects`, `Agent`, `Archive`), Project Reports live inside Project workspace, Brain config save uses a single active provider, saved API keys render as masked values, Telegram lives under Agent > Integrations, Chrome capture and macOS image capture exist, and typecheck passes.
+- 2026-05-16 Slice A start: `InboundMessage` persistence and API now exist; Telegram routes paired messages through inbound records before creating Leads; Agent > Integrations shows recent inbound routes; Agent also has Rules and Suggestions tab placeholders for the next conduct/proactivity slices.
 
 Known gaps:
 
-- Projects are not yet true workspaces.
-- Pipeline run and agent step concepts are not visible as first-class UI/data.
-- `triaged` can still feel cosmetic if the produced proposal is not visible.
-- Artifact provenance is incomplete or not consistently displayed.
-- Weekly is project-aware, but Project Reports are not yet the primary home.
-- Agent navigation and Integrations are not cleanly separated from Brain.
+- Pipeline run and agent step concepts are still not first-class UI/data.
+- Assistant persona/rules and proactive suggestions are now product requirements but are not implemented as first-class configuration or reviewable objects.
+- Personal-to-group objects (`Group`, `MergeProposal`, `GroupContract`, `ActionProposal`) are documented but not implemented.
+- Cloud Group Portal V0 preparation has started as product/architecture design only; cloud implementation and personal artifact upload are still gated by local merge, provenance, redaction, and approval flows.
+- Artifact provenance exists in places, especially threads and weekly reports, but there is no generic `ProvenanceLink` table yet.
+- Agent API and Runs are still placeholders.
 - Durable Markdown mirror / Obsidian bridge is not designed.
+
+## 2026-05-16 Planning Rebase
+
+Current product thesis:
+
+- SPA should first become a strong personal fragment compiler before building cloud group collaboration.
+- The next validation target is the loop from fragmented capture to weekly/report/action recall, because it proves individual value and creates the data supply for later group merge.
+- The group communication direction should be treated as an extension of the local artifact pipeline: personal fragments become reviewed local artifacts, reviewed artifacts become merge candidates, approved merge candidates enter the group portal.
+- The next engineering cycle should connect already-built surfaces into this loop rather than start another standalone module.
+
+Recommended next build sequence:
+
+1. Build the unified inbound routing layer.
+   - Add first-class `InboundMessage` and connector routing concepts around Telegram, Chrome capture, CLI, MCP, local APIs, and future skill messages.
+   - Normalize every external input into one route: inbound message -> Lead, chat turn, command, or future agent action.
+   - Keep the UI simple: Inbox and Agent Integrations should show source, route, capture surface, dedupe state, and resulting object.
+
+2. Add assistant persona, rules, and proactive suggestions.
+   - Add Agent > Rules for persona, behavior rules, autonomy boundaries, and tool-delegation preferences.
+   - Add a reviewable `ProactiveSuggestion` object before any automatic coworker/tool action.
+   - Make suggestions source-backed and distinguish local tools from external/cloud actions.
+
+3. Upgrade Project Reports into the proof of value.
+   - Make Project Reports include leads, threads, evidence, and unresolved gaps as source material, not only confirmed memory entries.
+   - Show "source quality" and "unconfirmed but relevant" warnings so weekly drafts preserve context without pretending everything is verified.
+   - Add a short daily or end-of-week review workflow that asks the user which captured fragments matter.
+
+4. Promote trace/provenance before new collaboration UI.
+   - Implement a lightweight `ProvenanceLink` model before cloud group sync.
+   - Backfill links from Lead -> Thread, Lead -> Evidence, MemoryEntry -> source Lead when available, and WeeklyReport -> source objects.
+   - Use this as the substrate for merge candidates, project export, and future group portal trust.
+
+5. Prototype personal-to-group merge locally first.
+   - Add local `MergeProposal` records before building the cloud portal.
+   - Generate proposals from weekly reports, ideas, badcases/evidence, and open gaps.
+   - Require explicit user approval and preserve source, author, project, confidence, and redaction status.
+
+6. Start cloud group portal V0 preparation, while keeping implementation gated.
+   - Define the V0 object model, permission model, sync contract, PIC synthesis workflow, and simulated test data now.
+   - Cloud V0 should receive approved merge proposals only when real sync is implemented.
+   - PIC workflow should synthesize merged proposals and member reports into action proposals with owner, rationale, evidence, and unresolved questions.
+   - Do not build realtime IM replacement features in V0.
+
+## Next Development Feature Details
+
+This section is the merged engineering handoff for the next product cycle. It supersedes older build-order notes where they conflict with the current product direction.
+
+### Feature 1: Unified Inbound Message And Routing
+
+Goal:
+
+- Make every external or local capture path enter SPA through one explainable route before it becomes a Lead, chat turn, command, or agent action.
+
+Scope:
+
+- Add `InboundMessage` persistence with source type, source id, sender, received time, body, attachments, route mode, raw payload, dedupe key, status, and resulting object reference.
+- Route current Telegram, Chrome capture, CLI/MCP, and local API inputs through this model gradually, without breaking existing endpoints.
+- Add route outcomes: `lead_created`, `chat_replied`, `command_handled`, `ignored`, `failed`, and future `agent_action_requested`.
+- Show recent inbound messages and routing health inside Agent > Integrations.
+- Show source/route/provenance on Inbox lead detail when a Lead came from an inbound message.
+
+Acceptance criteria:
+
+- Telegram `/lead`, Chrome page/text/image capture, and MCP/CLI capture can be traced to a normalized inbound source or compatible metadata adapter.
+- Duplicate Telegram or connector delivery does not create duplicate Leads.
+- The user can tell why a message became a Lead, chat response, command result, or ignored event.
+
+### Feature 2: Agent Rules And Persona MVP
+
+Goal:
+
+- Give SPA a configurable high-knowledge assistant persona and explicit behavior rules before adding stronger autonomy.
+
+Scope:
+
+- Add Agent > Rules as a first-class tab.
+- Add `AssistantPersona` fields for role, expertise, tone, judgment style, boundaries, preferred tools, and privacy posture.
+- Add `AssistantRule` records with title, scope, priority, enabled state, source, rule text, and optional trigger conditions.
+- Support scopes: global, project, connector, report, proactive suggestion, tool delegation, privacy, and group merge.
+- Inject active persona and relevant rules into Chat, Lead triage, Project Reports review, and Proactive Advisor prompts.
+
+Acceptance criteria:
+
+- A user can edit the SPA persona and create/disable/reorder rules.
+- Chat and suggestions visibly follow configured rules in at least one manual test case.
+- Rules are not mixed into Brain prompt-skill editing; Brain remains model/prompt behavior, Rules governs assistant conduct and autonomy.
+
+### Feature 3: Proactive Suggestions MVP
+
+Goal:
+
+- Let SPA initiate useful, reviewable advice without silently acting on the user's behalf.
+
+Scope:
+
+- Add `ProactiveSuggestion` records with kind, title, summary, evidence links, rationale, confidence, recommended action, target tool/channel/person, privacy note, required approval flag, status, and decision history.
+- Add a manual "Generate suggestions" action before background automation.
+- First suggestion types: ask Codex, ask Gemini or another model, follow up with a coworker/group, review weak report evidence, capture a missed Lead, open/resolve a Gap, and prepare a Merge Proposal.
+- Add UI cards under Agent, with accept, dismiss, snooze, and mark-done actions.
+- For v1, accepting a suggestion creates a local action artifact or copyable prompt; external send/contact/invoke remains user-approved.
+
+Acceptance criteria:
+
+- Every suggestion shows source evidence, why now, confidence, privacy consideration, and the proposed next action.
+- No suggestion claims that SPA contacted someone or invoked a tool unless the action actually happened.
+- Suggestions can be dismissed or snoozed without deleting their provenance.
+
+### Feature 4: Project Reports Source Upgrade
+
+Goal:
+
+- Make Project Reports the first visible proof that SPA reduces end-of-week recall burden.
+
+Scope:
+
+- Expand report source candidates beyond confirmed `MemoryEntry` records to include relevant Leads, Evidence, idea/gap Threads, unresolved Gaps, and recent inbound signals.
+- Add source-quality labels: confirmed, unconfirmed, unresolved, weak evidence, stale, or needs user review.
+- Add a source review step before generation so the user can include/exclude candidates.
+- Persist selected source references through metadata or `ProvenanceLink`.
+- Keep Project Reports inside a concrete Project; week/date controls remain local controls.
+
+Acceptance criteria:
+
+- A generated Project Report can cite confirmed knowledge and relevant unconfirmed fragments without presenting unconfirmed items as completed work.
+- The report editor shows source quality warnings before a report is marked `ready`.
+- Exported report bundles preserve enough source ids for later review and group merge.
+
+### Feature 5: ProvenanceLink And Trace Consistency
+
+Goal:
+
+- Create a generic relationship substrate for reports, suggestions, merge proposals, export, and later group portal trust.
+
+Scope:
+
+- Add a lightweight `ProvenanceLink` table with source kind/id, target kind/id, relationship type, created time, and metadata.
+- Backfill initial links: Lead -> Thread, Lead -> Evidence, MemoryEntry -> source Lead when known, WeeklyReport -> selected source objects, ProactiveSuggestion -> source objects.
+- Add a reusable Trace panel adapter for Lead, Thread, Evidence, Report, Suggestion, and future MergeProposal.
+
+Acceptance criteria:
+
+- Opening a report, suggestion, thread, or evidence item shows where it came from.
+- Provenance can be queried through API for future MCP/Agent tools.
+- Missing provenance is displayed as missing, not hidden.
+
+### Feature 6: Local MergeProposal MVP
+
+Goal:
+
+- Prepare the personal-to-group bridge locally before building cloud collaboration.
+
+Scope:
+
+- Add local `MergeProposal` records generated from Project Reports, strong ideas, badcases/evidence, gaps, and proactive suggestions.
+- Include source objects, proposed group, project, summary, recommended audience, redaction notes, confidence, and approval status.
+- Add a Project-level review surface for merge candidates.
+- User approval is required before anything leaves the local app.
+
+Acceptance criteria:
+
+- SPA can produce a local merge candidate from a Project Report or selected artifacts.
+- The user can approve, reject, edit, or redact a merge proposal.
+- Cloud portal work can consume approved local merge proposals later without redesigning the source model.
+
+### Feature 7: Cloud Group Portal V0 Preparation
+
+Goal:
+
+- Define the smallest future group surface now, while keeping production cloud implementation gated until the local merge flow is proven.
+
+Scope:
+
+- Prepare the V0 product and architecture contract in parallel with Features 1-6.
+- Defer production cloud implementation, sync, and upload until Features 1-6 are usable.
+- Define the V0 objects: `Group`, `GroupMember`, `GroupArtifact`, `MergeProposal`, `MergeFeedback`, `GroupContract`, and `ActionProposal`.
+- Treat V0 as PIC-first: optimize the first implementation around the PIC merge queue, merge decisions, structured feedback, and conversion into action or contract.
+- Use `Merge Workbench` as the first prototype surface: a single PIC review workspace with weekly report push lane, default-shared badcase/idea lane, proposal detail, provenance/redaction preview, decision chips, and embedded feedback composer.
+- Track weekly report push status by member/week/project so the PIC can see who pushed, who did not, who is late, and which reports need feedback or acceptance.
+- Define role/permission behavior for member, group PIC, and admin-level setup.
+- Define the cloud sync/input contract for approved local `MergeProposal` records, member report summaries, and group contracts.
+- Define a mock-data or fixture path so the PIC workflow can be evaluated before real cloud sync exists.
+- Cloud V0 accepts approved merge proposals, member report summaries, and group contracts.
+- PIC view synthesizes merge decisions, feedback, action proposals, and contracts with owner, rationale, source evidence, and unresolved questions.
+
+Acceptance criteria:
+
+- A short V0 spec exists with object definitions, required fields, lifecycle states, permissions, and privacy boundaries.
+- A simulated group dataset can exercise the PIC synthesis workflow without uploading private local SPA data.
+- The first V0 slice lets the PIC review simulated approved merge proposals, send structured feedback, accept selected proposals into artifacts, and create an action proposal or contract from the accepted material.
+- No realtime group chat replacement is built in V0.
+- No personal artifact is uploaded without explicit approval or a configured rule that the user can inspect.
+
+## Earlier Milestone Reference
+
+The milestone notes below remain useful as capability references, but the current execution priority is the merged feature sequence above. Items already implemented in the current code baseline should not be treated as new product scope.
 
 ## Milestone 0: Stabilize Product Spine And IA
 
@@ -54,19 +251,16 @@ Goal:
 
 Scope:
 
-- Confirm top-level navigation target: `Today`, `Inbox`, `Projects`, `Weekly`, `Artifacts`, `Agent`, `Archive`.
+- Confirm top-level navigation target: `Inbox`, `Artifacts`, `Whiteboard`, `Projects`, `Agent`, `Archive`.
 - Implement Project Workspace shell with tabs:
   - `Overview`
   - `Leads`
   - `Knowledge`
-  - `Threads`
   - `Reports`
-  - `Agent Runs`
   - `Access`
 - Keep existing Project create/edit/delete available inside Project `Overview` or settings area.
 - Move Project access token management into Project `Access`.
 - Move project-scoped weekly reports into Project `Reports` view.
-- Keep global Weekly as cross-project orchestration.
 
 Data/API impact:
 
@@ -162,11 +356,11 @@ Engineering notes:
 - A structured list is enough for v1. Do not build a force-directed graph yet.
 - Provenance should be queryable through API so future MCP/Agent tools can use it.
 
-## Milestone 3: Project Reports And Weekly Consolidation
+## Milestone 3: Project Reports
 
 Goal:
 
-- Make reporting project-native while preserving global weekly orchestration.
+- Make reporting project-native and useful as the first proof of SPA's fragment-compilation value.
 
 Scope:
 
@@ -176,9 +370,9 @@ Scope:
   - source knowledge window
   - report list
   - report editor/review/export
-- Global Weekly should orchestrate selected active Projects, but each generated report should land in the relevant Project Reports tab.
 - Project templates should support default selection per Project.
-- Report generation should show unconfirmed leads/gaps as warnings, not as completed progress.
+- Report generation should include confirmed knowledge plus relevant leads, threads, evidence, and unresolved gaps as source candidates.
+- Unconfirmed leads/gaps should be visible as source-quality warnings, not written as completed progress.
 
 Data/API impact:
 
@@ -189,7 +383,6 @@ Data/API impact:
 Acceptance criteria:
 
 - A Project report can be generated, edited, reviewed, exported, imported, and marked `draft` or `ready` from inside Project context.
-- The global Weekly page is understandable as cross-project generation, not the only report home.
 - The report Trace panel shows source knowledge and unresolved gaps.
 
 Engineering notes:
@@ -298,16 +491,14 @@ Engineering notes:
 
 ## Recommended Build Order
 
-1. Project Workspace shell.
-2. Project-scoped Reports integration.
-3. Lead detail Pipeline Result panel.
-4. Trace panel and lightweight provenance links.
-5. Weekly source trace and Project report generation refinement.
-6. Agent navigation shell.
-7. Move Integrations out of Brain.
-8. PipelineRun/AgentStep persistence if metadata approach becomes insufficient.
-9. Project Markdown export.
-10. Obsidian bridge / relationship map.
+1. Unified `InboundMessage` and connector routing.
+2. Agent > Rules and `AssistantPersona` MVP.
+3. `ProactiveSuggestion` data/API/UI with manual generation.
+4. Project Reports source upgrade for Leads, Evidence, Threads, Gaps, and source-quality review.
+5. Generic `ProvenanceLink` and consistent Trace panels.
+6. Local `MergeProposal` review flow inside Project context.
+7. Project export/Markdown trust layer using provenance-backed artifacts.
+8. Cloud group portal V0 only after approved local merge proposals exist.
 
 ## Testing Strategy
 
@@ -336,40 +527,50 @@ Regression scenarios:
 
 Recommended release slices:
 
-### Slice A: Project Workspace Beta
+### Slice A: Routing Foundation
 
-- Project tabs.
-- Access moved into Project Access.
-- Project report list visible.
-- No schema changes unless necessary.
+- `InboundMessage` schema and API.
+- Telegram/Chrome/API/MCP source adapters.
+- Agent > Integrations recent inbound messages and route status.
+- Inbox lead detail source/route display.
 
-### Slice B: Lead Pipeline Visibility
+### Slice B: Assistant Conduct Layer
 
-- Lead processing result panel.
-- Thread proposal links.
-- Better no-output explanation.
+- Agent > Rules tab.
+- `AssistantPersona` and `AssistantRule` persistence.
+- Rules applied to Chat and Proactive Advisor prompts.
+- No automatic external action.
 
-### Slice C: Traceable Reports
+### Slice C: Proactive Suggestion Loop
 
-- Trace panel.
-- Report source knowledge display.
-- Provenance records or metadata.
+- `ProactiveSuggestion` schema/API/UI.
+- Manual suggestion generation from local Project/Report/Lead/Gaps context.
+- Accept, dismiss, snooze, and done states.
+- Local action output such as copyable prompt, task artifact, gap, or merge candidate seed.
 
-### Slice D: Agent Workspace
+### Slice D: Report Recall Upgrade
 
-- Agent navigation.
-- Brain/Chat/Integrations organization.
-- Telegram setup migrated.
+- Project Reports source candidate review.
+- Include Leads, Evidence, Threads, and unresolved Gaps.
+- Source-quality warnings.
+- Source references persisted through metadata or `ProvenanceLink`.
 
-### Slice E: Export Trust Layer
+### Slice E: Provenance And Local Merge
 
-- Project Markdown export.
-- Obsidian-compatible folder shape.
+- Generic `ProvenanceLink`.
+- Trace panel consistency across reports, evidence, threads, and suggestions.
+- Local `MergeProposal` generation, review, approval, rejection, and redaction.
+
+### Slice F: Export And Group Portal Preparation
+
+- Project Markdown export from provenance-backed artifacts.
+- Approved merge proposal export/sync contract.
+- Cloud group portal V0 design after local flow validation.
 
 ## Open Engineering Decisions
 
-- Should Project tabs be component state or route state?
-- Should ProvenanceLink be a generic table immediately, or should v1 use metadata plus adapter functions?
-- Should PipelineRun/AgentStep be implemented before or after the first Pipeline Result UI?
-- Should global Weekly remain top-level permanently, or become an Agent/Project orchestration shortcut later?
-- Which artifact should be the first Markdown mirror target: reports, confirmed knowledge, or threads?
+- Should `InboundMessage` become the required write path immediately, or should current capture endpoints write compatibility metadata first and migrate gradually?
+- Should `ProvenanceLink` be introduced before Project Reports source review, or should source review first write metadata and backfill links in Slice E?
+- Should Proactive Suggestions run only on manual request in v1, or should there be a local scheduled scan with conservative notification rules?
+- Should accepted tool recommendations only create copyable prompts at first, or can approved local CLI/MCP invocations be triggered from SPA?
+- Which artifact should be the first Markdown mirror target after Project Reports: approved merge proposals, confirmed knowledge, or evidence?

@@ -1,49 +1,41 @@
-# Weekly Reports Module PRD
+# Project Reports PRD
 
-Last updated: 2026-05-13
+Last updated: 2026-05-16
 
-## Module Purpose
+## Purpose
 
-Weekly Reports is the SPA workspace for turning confirmed project knowledge into editable, reviewable, exportable weekly reports.
+Project Reports is the Project-scoped SPA workflow for turning captured work fragments into editable, reviewable, exportable reports.
 
-It is not a generic search page and not a free-text capture page. It is a project-reporting workflow:
-
-1. Select a week and the knowledge occurrence-time window.
-2. Select one or more Projects.
-3. Select or import a report template.
-4. Let SPA/AI generate a draft from confirmed knowledge.
-5. Let the user edit, review, export, import, and mark the report state.
+The first report artifact is a weekly report, but the product surface is not a standalone Weekly module. Week selection is a local report control inside a concrete Project.
 
 ## Product Positioning
 
-Weekly Reports should express SPA's core promise:
+Project Reports should prove SPA's core value:
 
-- Leads start the knowledge pipeline.
-- Confirmed knowledge is accumulated by project.
-- Weekly report generation becomes a visible agentic artifact, not a hidden text dump.
-- Human users remain in control of final wording and readiness state.
-
-The report is a durable artifact that future tools can read, compare, or merge after authorization.
+- Leads capture messy work signals before context is lost.
+- SPA compiles source material by Project and time window.
+- The user reviews what matters and edits the final artifact.
+- Reports preserve source trace so later personal review, group merge, and PIC synthesis can trust the output.
 
 ## User Jobs
 
-- Choose which week to work on without manually typing date ranges.
-- Search/report based on when knowledge happened, not only when it was captured.
-- Generate a weekly report for selected Projects from accumulated knowledge.
-- Reuse company/team-specific weekly report templates.
-- Import a DOCX or Markdown template and let SPA parse it into an internal format.
+- Choose a Project and reporting week without manually rebuilding context.
+- Review what happened in the selected occurrence-time window.
+- Include confirmed knowledge plus relevant leads, threads, evidence, and unresolved gaps.
+- Keep unconfirmed or weak-source material visible without presenting it as completed work.
+- Reuse Project-specific templates.
 - Edit AI-generated report content before saving.
-- Review the generated report with AI suggestions without automatic mutation.
+- Review the report with AI suggestions without automatic mutation.
 - Mark a report as `draft` or `ready`.
 - Export a report as Markdown or DOCX.
-- Import a completed Markdown or DOCX report back into SPA.
-- Allow future external tools to read project knowledge and weekly reports through project access tokens.
+- Import a completed Markdown or DOCX report back into the Project.
+- Export a Project/week Markdown bundle for durable reading and future group merge.
 
 ## Core Concepts
 
-### Weekly Report
+### Weekly Report Artifact
 
-A persisted report artifact.
+A persisted Project report artifact.
 
 Required fields:
 
@@ -70,9 +62,9 @@ Behavior:
 - `draft_markdown` is the generated starting point.
 - `content_markdown` is the user-editable current report body.
 - `ai_review_markdown` stores suggestions only; it must not overwrite human content.
-- `source_entry_ids` preserves traceability to confirmed knowledge.
+- `source_entry_ids` preserves traceability to confirmed knowledge. Future provenance should also link reports to source Leads, Threads, Evidence, and Gaps.
 
-### Weekly Template
+### Report Template
 
 A persisted template definition.
 
@@ -100,23 +92,11 @@ Behavior:
 
 - Markdown templates are parsed from headings.
 - DOCX templates are text-extracted first, then parsed into SPA template format.
-- Future AI parsing can replace or improve the local parser, but the persisted format remains stable.
+- Future AI parsing can improve the local parser, but the persisted format remains stable.
 
 ### Project Access Token
 
 A project-scoped token for future external access.
-
-Required fields:
-
-- `id`
-- `project_id`
-- `project_name`
-- `name`
-- `token_prefix`
-- `scopes`
-- `expires_at`
-- `last_used_at`
-- `revoked_at`
 
 Supported initial scopes:
 
@@ -131,36 +111,30 @@ Behavior:
 
 ## Primary Workflow
 
-### Generate Weekly Report
+### Generate Project Report
 
-1. User opens Weekly.
-2. User chooses a week from the calendar UI.
-3. SPA displays the week range and day shortcuts.
-4. User chooses a knowledge occurrence-time window.
-5. SPA displays active Projects for the selected week, selected by default.
-6. Each active Project shows its confirmed knowledge in the selected occurrence-time window.
-7. Each Project owns its Weekly Template selection and template import/management affordance.
-8. User can deselect Projects that should not produce a report.
-9. User optionally enters topic filters.
-10. User runs Generate.
-11. SPA fetches confirmed knowledge by `occurred_at` in the selected window.
-12. SPA filters knowledge by each selected Project and topics.
-13. SPA creates one persisted Weekly Report per selected Project with `draft` status.
-14. SPA opens the first generated or selected report in the editor.
+1. User opens a concrete Project and switches to Reports.
+2. User chooses the report week and occurrence-time source window.
+3. SPA shows source candidates for the Project: confirmed knowledge, relevant Leads, Evidence, idea/gap Threads, and unresolved gaps.
+4. SPA labels source quality, including unconfirmed or weak-source material.
+5. User selects or imports a report template.
+6. User runs Generate.
+7. SPA creates one persisted weekly report artifact for the Project with `draft` status.
+8. SPA opens the generated report in the editor.
 
 Acceptance criteria:
 
-- All active Projects are selected by default.
-- Generation is blocked until at least one Project is selected and every selected Project has a Weekly Template.
-- Generation creates project-scoped reports rather than one mixed report across all Projects.
-- Generated reports are reloadable after page refresh.
-- Generated reports preserve source entry ids.
-- Generation should not claim unconfirmed leads or ideas as completed progress.
+- Generation happens inside a Project context.
+- Generation creates a Project-scoped report rather than one mixed report across all Projects.
+- Generated reports reload after page refresh.
+- Generated reports preserve source ids or provenance links.
+- Unconfirmed leads or ideas may inform the draft, but must not be stated as completed results.
+- Source-quality warnings remain visible to the user before the report is marked `ready`.
 
 ### Edit And Save Report
 
-1. User selects a report from the weekly report list.
-2. User edits title, markdown content, human notes, and status.
+1. User selects a report from the Project report list.
+2. User edits title, Markdown content, human notes, and status.
 3. User saves.
 
 Acceptance criteria:
@@ -180,7 +154,7 @@ Acceptance criteria:
 Acceptance criteria:
 
 - Review must not automatically change `content_markdown`.
-- Review should flag missing next plan, risks, unresolved placeholders, weak metrics, or missing project attribution.
+- Review should flag missing next plan, risks, unresolved placeholders, weak metrics, missing project attribution, and unconfirmed source material.
 - Review text should clearly state that the human decides whether to edit.
 
 ### Template Import
@@ -189,67 +163,62 @@ Acceptance criteria:
 2. SPA stores the raw source content or extracted text.
 3. SPA parses it into `spa_format`.
 4. SPA marks parse status and parse notes.
-5. The imported template becomes selectable for generation.
+5. The imported template becomes selectable for Project report generation.
 
 Acceptance criteria:
 
 - Markdown import parses headings into sections.
 - DOCX import extracts text before parsing.
-- Failed or incomplete parsing should be visible through `parse_status` and `parse_notes`.
+- Failed or incomplete parsing is visible through `parse_status` and `parse_notes`.
 
-### Report Import
+### Report Import And Export
 
-1. User imports a finished `.md`, `.markdown`, or `.docx` report.
-2. SPA creates a Weekly Report for the selected week.
-3. SPA associates selected Projects, topics, and template if provided.
+Report import:
+
+1. User imports a finished `.md`, `.markdown`, or `.docx` report inside a Project.
+2. SPA creates a report artifact for the selected week.
+3. SPA associates the current Project, topics, and template if provided.
 4. The imported report starts as `draft` unless the user changes status.
 
-Acceptance criteria:
-
-- Imported report is persisted and visible in the selected week's report list.
-- Imported DOCX content is text-extracted.
-- Import should not destroy existing generated reports.
-
-### Export
+Report export:
 
 1. User selects a report.
 2. User exports as Markdown or DOCX.
+3. User can also export a Project/week Markdown bundle.
 
 Acceptance criteria:
 
+- Imported reports are persisted and visible in the selected Project's report list.
+- Imported DOCX content is text-extracted.
+- Import does not destroy existing generated reports.
 - Markdown export returns the current editable content.
-- DOCX export produces a valid `.docx` file payload.
-- Export filename should be derived from report title.
+- DOCX export produces a valid `.docx` payload.
+- Export filenames are derived from report title and Project/week context.
 
-## Weekly Page UI Requirements
+## Project Reports UI Requirements
 
-The Weekly page should include:
+The Project Reports surface should include:
 
-- Week/calendar selector at the top, spanning the full Weekly page width rather than living inside the right-side report panel.
-- Previous week, next week, and current week controls.
-- Day shortcuts for the selected week.
-- Knowledge occurrence-time window fields.
-- Active Project tabs selected by default for generation, with one Project as the currently open tab.
-- Per-Project knowledge previews for the selected week/window.
-- Per-Project template selector and template import action.
-- Optional topic filter field.
+- Week selector and occurrence-time source window.
+- Source candidate summary for the selected Project/window.
+- Source-quality warnings for unconfirmed Leads, unresolved Gaps, and weak evidence.
+- Template selector and template import action.
 - Generate action.
-- Weekly report list for the selected week.
-- Report editor with title, status, markdown body, human notes, and AI review.
-- Save, AI Review, Import Report, Export Markdown, and Export DOCX actions.
-- 2026-05-15 Project Workspace update: the Project Reports tab should provide the same minimum report lifecycle inside a single Project context: week selector, knowledge window, template selection/import, generate project report, import finished report, list week reports, edit/save, AI review, selected-report Markdown/DOCX export, and project/week Markdown bundle export.
+- Report list for the selected Project/week.
+- Report editor with title, status, Markdown body, human notes, and AI review.
+- Save, AI Review, Import Report, Export Markdown, Export DOCX, and Project/week Markdown bundle actions.
+- Trace panel showing Project, template, week, source window, source objects, and human status.
 
 UI principles:
 
-- Do not show a generic capture textbox on Weekly.
-- Do not show a global search box unless it directly searches weekly source knowledge or reports.
-- The page should make the reporting workflow obvious: Week -> Project Tab -> Project Knowledge/Template -> Generate Project Report -> Edit/Review/Export.
-- Below the top calendar, use a Project tab set as the main organizer. Inside the selected Project tab, show the project's knowledge, template management, project report list, and report operations; the right side shows the selected report for that Project and week.
-- Project tabs should be compact navigation tabs, not stretched cards. A single Project must keep an intrinsic tab width; many Projects should scroll horizontally without changing the page structure.
+- Do not show a generic capture textbox in Project Reports.
+- Do not show a global search box unless it searches report source candidates or reports.
+- The workflow should read: Project -> Week/window -> Source candidates -> Template -> Generate -> Edit/Review/Export.
+- Week and date controls are local time lenses, not top-level navigation modules.
 
 ## API Requirements
 
-Weekly endpoints:
+Report endpoints:
 
 - `POST /reports/weekly`
 - `GET /weekly/templates`
@@ -259,10 +228,10 @@ Weekly endpoints:
 - `GET /weekly/reports`
 - `GET /weekly/reports/:id`
 - `PATCH /weekly/reports/:id`
-- `GET /projects/:id/reports/weekly/export` for project-level Markdown bundle export.
 - `POST /weekly/reports/import`
 - `POST /weekly/reports/:id/review`
 - `GET /weekly/reports/:id/export`
+- `GET /projects/:id/reports/weekly/export`
 
 Project token endpoints:
 
@@ -270,32 +239,24 @@ Project token endpoints:
 - `POST /projects/:id/access-tokens`
 - `POST /projects/:id/access-tokens/:tokenId/revoke`
 
-## Data And Search Requirements
+## Data And Source Requirements
 
-- Weekly generation should search confirmed `MemoryEntry` records, not raw `Lead` records.
-- Search should use occurrence time (`occurred_at`) where possible.
-- Project filters should use real Project names, not UI surface names such as Inbox.
+- Project filters must use real Project names, not UI surface names such as Inbox.
 - Report project names are saved as a snapshot to preserve historical reporting context.
-- Source entry ids should remain available for later traceability and review.
-
-## Security And Access Requirements
-
-- Project access tokens are project-scoped.
-- Initial token scopes are read-only.
-- Token creation should show the raw token only once.
-- Tokens can be revoked.
-- Future external access should require a valid, unrevoked token with the required scope.
+- Source ids should remain available for later traceability and review.
+- Current implementation can store confirmed knowledge ids in `source_entry_ids`.
+- Next source model should add provenance for Lead, Thread, Evidence, and Gap sources.
+- Report generation should distinguish confirmed facts from unconfirmed source candidates.
 
 ## Non-Goals For Current Version
 
+- Standalone cross-project Weekly primary navigation.
 - Multi-user approval workflow.
 - Real-time collaboration.
 - Automatic merge into external reporting systems.
 - Full DOCX style preservation.
 - Template visual editor.
 - Token-authenticated public API exposure.
-
-These are future extensions; the current version establishes the local data model and product workflow.
 
 ## Open Questions
 

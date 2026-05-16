@@ -1,6 +1,6 @@
 # SPA Product Redesign
 
-Last updated: 2026-05-15
+Last updated: 2026-05-16
 
 ## Context
 
@@ -71,17 +71,17 @@ SPA wins when it does the work Obsidian asks the user to do manually: classify s
 
 Project is the main business context. A Project should feel like the user's working room for a topic, product, customer, research area, or initiative.
 
-Each Project should eventually contain:
+Each Project should eventually contain user-facing work areas:
 
 - `Overview`: status, recent activity, unresolved gaps, active reports, and next actions.
 - `Leads`: raw signals classified or likely related to this Project.
 - `Knowledge`: confirmed durable memory.
-- `Threads`: ideas, gaps, decisions, investigations, and follow-ups.
-- `Reports`: weekly reports and other generated documents.
-- `Agent Runs`: pipeline executions, agent steps, failures, retries, and human checkpoints.
+- `Reports`: Project-owned weekly reports and other generated documents.
 - `Access`: project-scoped tokens, external read permissions, and export/sync settings.
 
-Weekly and reporting should be project-scoped by default. A global Weekly page may exist, but it should behave as an orchestration layer over selected Project workspaces rather than a flat report database.
+Internal concepts such as threads, pipeline runs, and agent steps should appear through productized user language, such as Ideas & Questions or Trace, only when they help the user understand work progress or source evidence.
+
+Reporting is project-scoped by default. Week selection is a local control inside Project Reports, not a primary navigation surface.
 
 ### 2. Lead-Initiated Agent Pipeline
 
@@ -158,22 +158,30 @@ Agent should contain:
 
 - `Chat`: direct conversation over local knowledge.
 - `Brain`: model provider and prompt behavior.
+- `Rules`: assistant persona, behavior rules, autonomy boundaries, and proactive suggestion policy.
 - `Integrations`: Telegram, future IMs, webhooks, and external channels.
 - `Agent API`: tokens, routes, MCP/API status, skill message delivery.
 - `Runs`: pipeline run history, agent step detail, retries, failures, and human checkpoints.
 
 Brain should not own external integrations. Brain owns reasoning behavior. Integrations own channels, credentials, routing, pairing, and health.
 
+### 6. Assistant Persona And Proactivity
+
+SPA should feel like a high-knowledge personal assistant with stable judgment, not only a passive database UI.
+
+The user should be able to configure persona and behavior rules: what kind of assistant SPA should be, when it should ask first, how assertive it should be, what it must never do automatically, and when to recommend a local or external tool.
+
+Proactive suggestions are part of this identity. SPA can recommend asking Codex to inspect code, asking Gemini or another model for alternate reasoning, reading source material, following up with a coworker, or reviewing a group signal. These suggestions must remain evidence-backed and reviewable before any external action happens.
+
 ## Information Architecture
 
 Recommended top-level structure:
 
 ```txt
-Today
 Inbox
-Projects
-Weekly
 Artifacts
+Whiteboard
+Projects
 Agent
 Archive
 ```
@@ -182,14 +190,11 @@ Project-expanded structure:
 
 ```txt
 Projects
-  All
   Active Project A
     Overview
     Leads
     Knowledge
-    Threads
     Reports
-    Agent Runs
     Access
   Active Project B
 ```
@@ -200,19 +205,20 @@ Agent-expanded structure:
 Agent
   Chat
   Brain
+  Rules
   Integrations
   Agent API
   Runs
+  Suggestions
 ```
 
 Page ownership:
 
-- `Today`: cockpit and attention queue.
 - `Inbox`: raw lead capture and lead processing.
+- `Artifacts`: cross-project retrieval of reviewed outputs such as evidence, ideas, gaps, decisions, and reports.
+- `Whiteboard`: visual thinking surface for arranging SPA cards and relationships.
 - `Projects`: project workspace and durable project memory.
-- `Weekly`: week orchestration across selected Projects.
-- `Artifacts`: cross-project retrieval of confirmed outputs.
-- `Agent`: assistant configuration, channels, APIs, and run observability.
+- `Agent`: assistant conversation, configuration, rules, suggestions, channels, APIs, and run observability.
 - `Archive`: recovery and audit.
 
 ## UX Principles
@@ -222,7 +228,7 @@ Page ownership:
 - A page's primary control should match the page's primary job.
 - Project workspace should be the default context for reviewing project knowledge, reports, and agent output.
 - Inbox should make raw signals actionable, not look like a note list.
-- Weekly should start with week selection, then Project context, then template/report generation.
+- Project Reports should start from a concrete Project, then week/window selection, source review, template selection, generation, editing, review, and export.
 - Chat should feel like conversation, not an object browser.
 - Agent Runs should make automation explainable and reversible.
 - Visual density should match operational work: compact, scannable, not decorative.
@@ -292,7 +298,7 @@ Acceptance:
 - A user can open an artifact and see its source lead or knowledge.
 - A Project page feels like the primary workspace, not just a settings form.
 
-### Phase 2: Project Memory And Weekly
+### Phase 2: Project Memory And Reporting
 
 Goal:
 
@@ -300,8 +306,8 @@ Goal:
 
 Scope:
 
-- Project tabs: Overview, Leads, Knowledge, Threads, Reports, Agent Runs, Access.
-- Weekly generation lives inside Project Reports and is also available from global Weekly orchestration.
+- Project work areas: Overview, Leads, Knowledge, Reports, and Access.
+- Weekly report generation lives inside Project Reports only.
 - Project report templates.
 - Project-level knowledge quality summary.
 - Report traceability to source knowledge.
@@ -309,7 +315,7 @@ Scope:
 Acceptance:
 
 - A weekly report is generated for a Project, uses that Project's confirmed knowledge, and shows source trace.
-- Active Projects are selected by default only as orchestration; the actual work happens in each Project context.
+- Week selection remains a local reporting control, not a standalone module.
 
 ### Phase 3: Agent Workspace
 
@@ -373,14 +379,13 @@ Acceptance:
 3. Add a visible Pipeline Result area to Inbox lead detail.
 4. Ensure `triaged` leads show generated proposals or a clear "no artifact produced" explanation.
 5. Add trace metadata display for threads and weekly reports.
-6. Move Weekly toward Project Reports while keeping the global Weekly page as cross-project orchestration.
+6. Extend Project Reports so report generation uses leads, threads, evidence, gaps, and source-quality warnings.
 7. Create Agent navigation shell and plan migration of Brain/Chat/Integrations under it.
 8. Define Markdown export/mirror schema before implementing Obsidian bridge.
 
 ## Open Decisions
 
 - Should Project workspace tabs be top-level nested routing or in-page tabs for the first implementation?
-- Should global Weekly remain a top-level page after Project Reports mature?
 - Which artifacts should be mirrored to Markdown first: weekly reports, confirmed knowledge, or threads?
 - Should Markdown mirror be one-way export first, or two-way sync later?
 - What minimum PipelineRun model is required before the UI shows real agent run history?

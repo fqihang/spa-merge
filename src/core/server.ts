@@ -12,6 +12,7 @@ import type {
   ChatKnowledgeSource,
   ChatMessageInput,
   ChatMode,
+  WhiteboardCanvas,
   WeeklyTemplateSpaFormat
 } from "../shared/types";
 import { runOpenAICompatibleChatCompletion } from "./brain";
@@ -24,9 +25,12 @@ import {
   chatModes,
   entryStatuses,
   entryTypes,
+  inboundMessageStatuses,
+  inboundRouteModes,
   leadStatuses,
   projectAccessTokenScopes,
   projectKinds,
+  whiteboardStatuses,
   weeklyImportFormats,
   weeklyReportStatuses,
   weeklyTemplateParseStatuses,
@@ -179,6 +183,30 @@ const updateProjectSchema = z.object({
   status: projectStatusSchema.optional()
 });
 
+const whiteboardCanvasSchema = z.custom<WhiteboardCanvas>(
+  (value) => Boolean(value && typeof value === "object" && !Array.isArray(value)),
+  "Expected whiteboard canvas object"
+);
+
+const listWhiteboardsSchema = z.object({
+  folder_path: z.string().optional(),
+  project: z.string().optional(),
+  status: z.enum(whiteboardStatuses).optional(),
+  q: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(500).optional()
+});
+
+const createWhiteboardSchema = z.object({
+  title: z.string().optional(),
+  description: z.string().optional(),
+  folder_path: z.string().optional(),
+  project: z.string().nullable().optional(),
+  status: z.enum(whiteboardStatuses).optional(),
+  canvas: whiteboardCanvasSchema.optional()
+});
+
+const updateWhiteboardSchema = createWhiteboardSchema.partial();
+
 const createLeadSchema = z.object({
   content: z.string().min(1),
   source: z.string().optional(),
@@ -215,6 +243,49 @@ const listLeadsSchema = z.object({
   q: z.string().optional(),
   limit: z.coerce.number().int().positive().max(500).optional()
 });
+
+const inboundAttachmentSchema = z
+  .object({
+    kind: z.string().optional(),
+    filename: z.string().optional(),
+    mime_type: z.string().optional(),
+    url: z.string().optional(),
+    local_path: z.string().optional(),
+    meta: z.record(z.string(), z.unknown()).optional()
+  })
+  .strict();
+
+const createInboundMessageSchema = z
+  .object({
+    received_at: z.string().optional(),
+    source_type: z.string().min(1),
+    source_id: z.string().optional(),
+    sender: z.string().optional(),
+    route_mode: z.enum(inboundRouteModes).optional(),
+    body: z.string().optional(),
+    attachments: z.array(inboundAttachmentSchema).optional(),
+    raw_payload: z.record(z.string(), z.unknown()).optional(),
+    dedupe_key: z.string().optional(),
+    status: z.enum(inboundMessageStatuses).optional()
+  })
+  .strict();
+
+const listInboundMessagesSchema = z.object({
+  source_type: z.string().optional(),
+  status: z.enum(inboundMessageStatuses).optional(),
+  route_mode: z.enum(inboundRouteModes).optional(),
+  q: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(500).optional()
+});
+
+const routeInboundMessageSchema = z
+  .object({
+    route_mode: z.enum(inboundRouteModes).optional(),
+    project: z.string().nullable().optional(),
+    topics: z.array(z.string()).optional()
+  })
+  .strict()
+  .optional();
 
 const updateLeadSchema = z.object({
   raw_content: z.string().optional(),
@@ -553,6 +624,33 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.get("/inbound/messages", (request, response, next) => {
+    try {
+      const filters = listInboundMessagesSchema.parse(request.query);
+      response.json(store.listInboundMessages(filters));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/inbound/messages", (request, response, next) => {
+    try {
+      const input = createInboundMessageSchema.parse(request.body);
+      response.status(201).json(store.createInboundMessage(input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/inbound/messages/:id/route", (request, response, next) => {
+    try {
+      const input = routeInboundMessageSchema.parse(request.body) ?? {};
+      response.json(store.routeInboundMessage(request.params.id, input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/leads", (request, response, next) => {
     try {
       const filters = listLeadsSchema.parse(request.query);
@@ -646,6 +744,63 @@ export function createServer(store = new MemoryStore()) {
     try {
       store.deleteProject(request.params.id);
       response.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/whiteboards", (request, response, next) => {
+    try {
+      const filters = listWhiteboardsSchema.parse(request.query);
+      response.json(store.listWhiteboards(filters));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/whiteboards", (request, response, next) => {
+    try {
+      const input = createWhiteboardSchema.parse(request.body);
+      response.status(201).json(store.createWhiteboard(input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/whiteboards/:id", (request, response, next) => {
+    try {
+      const board = store.getWhiteboard(request.params.id);
+      if (!board) {
+        response.status(404).json({ error: `whiteboard not found: ${request.params.id}` });
+        return;
+      }
+      response.json(board);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/whiteboards/:id", (request, response, next) => {
+    try {
+      const patch = updateWhiteboardSchema.parse(request.body);
+      response.json(store.updateWhiteboard(request.params.id, patch));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete("/whiteboards/:id", (request, response, next) => {
+    try {
+      store.deleteWhiteboard(request.params.id);
+      response.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/whiteboards/:id/export", (request, response, next) => {
+    try {
+      response.json(store.exportWhiteboard(request.params.id));
     } catch (error) {
       next(error);
     }
