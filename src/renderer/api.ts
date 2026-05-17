@@ -4,6 +4,8 @@ import type {
   BrainPromptKey,
   BrainProvider,
   BrainTestResult,
+  ClipboardJudgeInput,
+  ClipboardJudgeResponse,
   ChatRequest,
   ChatResponse,
   Dashboard,
@@ -23,6 +25,10 @@ import type {
   ProjectAccessTokenCreated,
   ProjectAccessTokenInput,
   ProjectInput,
+  ProjectTopicKey,
+  ProjectTopicKeyInput,
+  ProjectTopicKeyPatch,
+  SuggestionScanResponse,
   TelegramIntegrationPatch,
   TelegramIntegrationPublicConfig,
   TelegramIntegrationStatus,
@@ -102,6 +108,27 @@ export async function loadProjects(): Promise<Project[]> {
   return apiGet("/projects");
 }
 
+export async function loadProjectTopicKeys(projectId: string): Promise<ProjectTopicKey[]> {
+  return apiGet(`/projects/${projectId}/topic-keys`);
+}
+
+export async function createProjectTopicKey(projectId: string, input: ProjectTopicKeyInput): Promise<ProjectTopicKey> {
+  return apiSend(`/projects/${projectId}/topic-keys`, "POST", input);
+}
+
+export async function updateProjectTopicKey(projectId: string, keyId: string, patch: ProjectTopicKeyPatch): Promise<ProjectTopicKey> {
+  return apiSend(`/projects/${projectId}/topic-keys/${keyId}`, "PATCH", patch);
+}
+
+export async function deleteProjectTopicKey(projectId: string, keyId: string): Promise<void> {
+  const response = await fetch(`${await getApiBase()}/projects/${projectId}/topic-keys/${keyId}`, {
+    method: "DELETE"
+  });
+  if (!response.ok) {
+    await readResponse(response);
+  }
+}
+
 export async function loadWhiteboards(filters: WhiteboardFilters = {}): Promise<Whiteboard[]> {
   return apiGet(`/whiteboards${buildQuery({ limit: 100, ...filters })}`);
 }
@@ -170,6 +197,10 @@ export async function sendChatMessage(input: ChatRequest): Promise<ChatResponse>
   return apiSend("/chat", "POST", input);
 }
 
+export async function scanSuggestions(input: { force?: boolean } = {}): Promise<SuggestionScanResponse> {
+  return apiSend("/suggestions/scan", "POST", input);
+}
+
 export async function loadTelegramConfig(): Promise<TelegramIntegrationPublicConfig> {
   return apiGet("/integrations/telegram/config");
 }
@@ -227,6 +258,10 @@ export async function createLead(input: LeadInput): Promise<Lead> {
 
 export async function createImageLead(input: ImageLeadInput): Promise<Lead> {
   return apiSend("/leads/image", "POST", input);
+}
+
+export async function judgeClipboard(input: ClipboardJudgeInput): Promise<ClipboardJudgeResponse> {
+  return apiSend("/brain/clipboard-judge", "POST", input);
 }
 
 export async function updateLead(id: string, patch: Partial<Lead>): Promise<Lead> {

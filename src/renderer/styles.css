@@ -70,6 +70,8 @@ button {
   flex-direction: column;
   gap: 18px;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   padding: 28px 14px 16px;
   border-right: 1px solid #dfe2d7;
 }
@@ -116,6 +118,9 @@ button {
 .nav-list {
   display: grid;
   gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .nav-section {
@@ -185,6 +190,20 @@ button {
   gap: 3px;
   margin-left: 28px;
   padding: 2px 0 4px;
+}
+
+.nav-agent-flat-list {
+  display: grid;
+  gap: 4px;
+}
+
+.nav-agent-settings-group {
+  display: grid;
+  gap: 4px;
+}
+
+.nav-agent-flat-list .nav-item span {
+  flex: 1;
 }
 
 .nav-agent-item {
@@ -391,6 +410,7 @@ h3 {
   height: 36px;
   padding: 0 12px;
   border-radius: 8px;
+  white-space: nowrap;
 }
 
 .icon-button {
@@ -449,45 +469,204 @@ h3 {
   border: 1px solid #d7e3d7;
 }
 
-.capture-band {
-  flex: 0 0 auto;
-  min-height: 188px;
-  margin-bottom: 16px;
+.content-grid.inbox-mail-grid {
+  grid-template-columns: minmax(500px, 1.22fr) minmax(320px, 0.78fr);
+  gap: 0;
+  overflow: hidden;
   background: #fffef9;
   border: 1px solid #dedbcf;
   border-radius: 8px;
 }
 
-.scope-summary {
-  display: flex;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  margin: -4px 0 16px;
-  padding: 10px 12px;
-  background: #fffef9;
-  border: 1px solid #dedbcf;
-  border-radius: 8px;
+.inbox-mail-grid .list-pane,
+.inbox-mail-grid .detail-pane {
+  border: 0;
+  border-radius: 0;
 }
 
-.scope-summary-head {
+.inbox-mail-grid .list-pane {
+  border-right: 1px solid #dedbcf;
+}
+
+.inbox-mail-grid .pane-header {
+  min-height: 44px;
+  background: #fffef9;
+}
+
+.gmail-lead-list {
+  min-height: 0;
+  overflow: auto;
+  padding: 0;
+}
+
+.gmail-lead-row {
+  display: grid;
+  grid-template-columns: minmax(128px, 0.32fr) minmax(0, 1fr) 86px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  min-height: 58px;
+  padding: 7px 12px;
+  color: #26332f;
+  background: #fffef9;
+  border: 0;
+  border-bottom: 1px solid #ebe6da;
+  text-align: left;
+}
+
+.gmail-lead-row:hover {
+  background: #f4f7fb;
+  box-shadow: inset 3px 0 #b9c7d8;
+}
+
+.gmail-lead-row.active {
+  background: #eaf1fb;
+  box-shadow: inset 3px 0 #3d6f9f;
+}
+
+.gmail-lead-sender {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   min-width: 0;
 }
 
-.scope-summary-head strong {
-  color: #23322f;
-  font-size: 13px;
+.gmail-lead-sender strong {
+  overflow: hidden;
+  color: #18211f;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.scope-summary-metrics {
+.gmail-source-dot {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  background: #8b9892;
+  border-radius: 999px;
+}
+
+.gmail-source-dot.source-clipboard {
+  background: #7c59d1;
+}
+
+.gmail-source-dot.source-im {
+  background: #1f8f72;
+}
+
+.gmail-source-dot.source-codex,
+.gmail-source-dot.source-agent {
+  background: #355f9e;
+}
+
+.gmail-source-dot.source-browser {
+  background: #e57a18;
+}
+
+.gmail-source-dot.source-file {
+  background: #9b6c24;
+}
+
+.gmail-source-dot.source-manual {
+  background: #5e8d7c;
+}
+
+.gmail-lead-content {
+  display: grid;
+  min-width: 0;
+  gap: 6px;
+}
+
+.gmail-lead-message {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 7px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.gmail-lead-message strong {
+  flex: 0 1 auto;
+  max-width: 52%;
+  overflow: hidden;
+  color: #17211e;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gmail-lead-message span {
+  flex: 1 1 auto;
+  overflow: hidden;
+  color: #5f6864;
+  font-size: 14px;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gmail-lead-tags {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.gmail-lead-tags span {
+  max-width: 128px;
+  overflow: hidden;
+  padding: 3px 9px;
+  color: #52615c;
+  background: #f2f5f8;
+  border: 1px solid #ccd6e1;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gmail-lead-side {
+  display: grid;
+  justify-items: end;
+  gap: 5px;
+  min-width: 0;
+}
+
+.gmail-lead-side time {
+  color: #69756f;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.lead-create-page {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  padding: 18px;
+  overflow: auto;
+  background: #fffef9;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+}
+
+.lead-create-page .capture-form {
+  min-height: 360px;
+  padding: 0;
+}
+
+.lead-create-page .capture-head {
+  display: none;
+}
+
+.lead-create-page .capture-form textarea {
+  min-height: 220px;
 }
 
 .capture-form {
@@ -547,6 +726,87 @@ h3 {
   gap: 10px;
 }
 
+.clipboard-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(24, 33, 31, 0.22);
+  backdrop-filter: blur(5px);
+}
+
+.clipboard-prompt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+  width: min(780px, 100%);
+  max-height: min(620px, calc(100vh - 48px));
+  padding: 12px;
+  background: #fffef9;
+  border: 1px solid #cddbd1;
+  border-radius: 8px;
+  box-shadow: 0 24px 70px rgba(24, 33, 31, 0.22);
+}
+
+.clipboard-prompt-body {
+  display: grid;
+  grid-template-columns: minmax(180px, 0.44fr) minmax(0, 0.56fr);
+  gap: 12px;
+  align-items: center;
+  min-width: 0;
+}
+
+.clipboard-prompt-copy {
+  min-width: 0;
+}
+
+.clipboard-prompt h2 {
+  margin: 8px 0 4px;
+  font-size: 18px;
+}
+
+.clipboard-prompt p {
+  margin: 0;
+  color: #617069;
+  line-height: 1.4;
+}
+
+.clipboard-preview {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  max-height: 156px;
+  padding: 10px;
+  overflow: auto;
+  background: #f7f7f2;
+  border: 1px solid #ebe6da;
+  border-radius: 8px;
+}
+
+.clipboard-preview img {
+  max-width: 100%;
+  max-height: 136px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+
+.clipboard-preview a,
+.clipboard-preview p {
+  width: 100%;
+  overflow-wrap: anywhere;
+  color: #2e6258;
+  font-size: 13px;
+}
+
+.clipboard-prompt-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 input,
 select {
   min-width: 0;
@@ -576,6 +836,229 @@ select:focus {
 
 .content-grid.project-workspace-grid {
   grid-template-columns: minmax(240px, 0.36fr) minmax(0, 1fr);
+}
+
+.content-grid.list-first-grid,
+.content-grid.inbox-list-grid,
+.content-grid.notes-list-grid,
+.content-grid.ideas-list-grid,
+.content-grid.gaps-list-grid {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0;
+  overflow: hidden;
+}
+
+.content-grid.list-first-grid .detail-pane,
+.content-grid.inbox-list-grid .detail-pane,
+.content-grid.notes-list-grid .detail-pane,
+.content-grid.ideas-list-grid .detail-pane,
+.content-grid.gaps-list-grid .detail-pane {
+  display: none;
+}
+
+.content-grid.list-first-grid .list-pane,
+.content-grid.inbox-list-grid .list-pane,
+.content-grid.notes-list-grid .list-pane,
+.content-grid.ideas-list-grid .list-pane,
+.content-grid.gaps-list-grid .list-pane,
+.list-first-pane {
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 8px;
+}
+
+.content-grid.list-first-grid .pane-header,
+.content-grid.inbox-list-grid .pane-header,
+.content-grid.notes-list-grid .pane-header,
+.content-grid.ideas-list-grid .pane-header,
+.content-grid.gaps-list-grid .pane-header,
+.list-first-pane .pane-header {
+  min-height: 42px;
+  background: #fffef9;
+}
+
+.content-grid.list-first-grid .entry-list,
+.content-grid.notes-list-grid .entry-list,
+.content-grid.ideas-list-grid .entry-list,
+.content-grid.gaps-list-grid .entry-list,
+.list-first-pane .entry-list {
+  padding: 0;
+}
+
+.content-grid.list-first-grid .entry-row,
+.content-grid.notes-list-grid .entry-row,
+.content-grid.ideas-list-grid .entry-row,
+.content-grid.gaps-list-grid .entry-row,
+.list-first-pane .entry-row {
+  grid-template-columns: minmax(132px, 0.22fr) minmax(0, 1fr) minmax(132px, 0.2fr);
+  grid-template-rows: auto auto;
+  align-items: center;
+  gap: 2px 12px;
+  min-height: 58px;
+  margin: 0;
+  padding: 8px 14px;
+  background: #fffef9;
+  border: 0;
+  border-bottom: 1px solid #ebe6da;
+  border-radius: 0;
+}
+
+.content-grid.list-first-grid .entry-row:hover,
+.content-grid.list-first-grid .entry-row.active,
+.content-grid.notes-list-grid .entry-row:hover,
+.content-grid.notes-list-grid .entry-row.active,
+.content-grid.ideas-list-grid .entry-row:hover,
+.content-grid.ideas-list-grid .entry-row.active,
+.content-grid.gaps-list-grid .entry-row:hover,
+.content-grid.gaps-list-grid .entry-row.active,
+.list-first-pane .entry-row:hover,
+.list-first-pane .entry-row.active {
+  background: #f4f7fb;
+  border-color: #ebe6da;
+  box-shadow: inset 3px 0 #b9c7d8;
+}
+
+.content-grid.list-first-grid .entry-row.active,
+.content-grid.notes-list-grid .entry-row.active,
+.content-grid.ideas-list-grid .entry-row.active,
+.content-grid.gaps-list-grid .entry-row.active,
+.list-first-pane .entry-row.active {
+  background: #eaf1fb;
+  box-shadow: inset 3px 0 #3d6f9f;
+}
+
+.content-grid.list-first-grid .entry-row-top,
+.content-grid.notes-list-grid .entry-row-top,
+.content-grid.ideas-list-grid .entry-row-top,
+.content-grid.gaps-list-grid .entry-row-top,
+.list-first-pane .entry-row-top {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  justify-content: flex-start;
+  min-width: 0;
+}
+
+.content-grid.list-first-grid .entry-row strong,
+.content-grid.notes-list-grid .entry-row strong,
+.content-grid.ideas-list-grid .entry-row strong,
+.content-grid.gaps-list-grid .entry-row strong,
+.list-first-pane .entry-row strong {
+  grid-column: 2;
+  grid-row: 1;
+  min-height: 0;
+  font-size: 14px;
+  line-height: 1.28;
+  -webkit-line-clamp: 1;
+}
+
+.content-grid.list-first-grid .row-description,
+.content-grid.notes-list-grid .row-description,
+.content-grid.ideas-list-grid .row-description,
+.content-grid.gaps-list-grid .row-description,
+.list-first-pane .row-description {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 0;
+  font-size: 13px;
+  line-height: 1.3;
+  -webkit-line-clamp: 1;
+}
+
+.content-grid.list-first-grid .entry-row-bottom,
+.content-grid.notes-list-grid .entry-row-bottom,
+.content-grid.ideas-list-grid .entry-row-bottom,
+.content-grid.gaps-list-grid .entry-row-bottom,
+.list-first-pane .entry-row-bottom {
+  grid-column: 3;
+  grid-row: 1 / span 2;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.content-grid.list-first-grid .entry-row-top time,
+.content-grid.list-first-grid .entry-row-bottom span,
+.content-grid.notes-list-grid .entry-row-top time,
+.content-grid.notes-list-grid .entry-row-bottom span,
+.content-grid.ideas-list-grid .entry-row-top time,
+.content-grid.ideas-list-grid .entry-row-bottom span,
+.content-grid.gaps-list-grid .entry-row-top time,
+.content-grid.gaps-list-grid .entry-row-bottom span,
+.list-first-pane .entry-row-top time,
+.list-first-pane .entry-row-bottom span {
+  font-size: 12px;
+}
+
+.content-grid.inbox-list-grid .gmail-lead-list {
+  padding: 0;
+}
+
+.content-grid.inbox-list-grid .gmail-lead-row {
+  grid-template-columns: minmax(132px, 0.22fr) minmax(0, 1fr) 96px;
+  min-height: 56px;
+  padding: 7px 14px;
+}
+
+.content-grid.inbox-list-grid .gmail-lead-message strong {
+  max-width: 42%;
+}
+
+.detail-page,
+.inbox-detail-page,
+.note-detail-page,
+.idea-detail-page,
+.gap-detail-page,
+.thread-detail-page {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: #fffef9;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+}
+
+.detail-page.detail-pane,
+.inbox-detail-page.detail-pane,
+.note-detail-page.detail-pane,
+.idea-detail-page.detail-pane,
+.gap-detail-page.detail-pane,
+.thread-detail-page.detail-pane {
+  padding: 18px;
+}
+
+.detail-page-header,
+.detail-page-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 42px;
+  margin-bottom: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #ebe6da;
+}
+
+.detail-page-title {
+  min-width: 0;
+}
+
+.detail-page-title h2,
+.detail-page-title p {
+  margin: 0;
+}
+
+.detail-page-title p {
+  margin-top: 4px;
+  color: #657069;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.detail-back-button {
+  flex: 0 0 auto;
 }
 
 .project-workspace-shell {
@@ -1413,6 +1896,57 @@ label span {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
   gap: 10px;
+}
+
+.project-key-create-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.project-key-checkbox {
+  min-height: 52px;
+  align-self: end;
+}
+
+.project-key-list {
+  display: grid;
+  gap: 8px;
+}
+
+.project-key-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px;
+  background: #fffef9;
+  border: 1px solid #ebe6da;
+  border-radius: 8px;
+}
+
+.project-key-row strong,
+.project-key-row span {
+  display: block;
+}
+
+.project-key-row span {
+  margin-top: 4px;
+  color: #69756f;
+  font-size: 12px;
+}
+
+.project-key-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.project-key-actions .checkbox-field {
+  white-space: nowrap;
 }
 
 .token-list {
@@ -2381,97 +2915,14 @@ label span {
   overflow: auto;
 }
 
-.suggestions-overview {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 16px;
-  background: #fffef9;
-  border: 1px solid #dedbcf;
-  border-radius: 8px;
-}
-
-.suggestions-overview h2 {
-  margin-top: 10px;
-}
-
-.suggestions-overview p {
-  max-width: 780px;
-  margin: 8px 0 0;
-  color: #62706a;
-  line-height: 1.45;
-}
-
-.suggestions-stats {
-  display: grid;
-  place-items: center;
-  align-self: start;
-  min-width: 86px;
-  min-height: 72px;
-  color: #244b45;
-  background: #edf5ee;
-  border: 1px solid #d8e4da;
-  border-radius: 8px;
-}
-
-.suggestions-stats strong {
-  font-size: 24px;
-  line-height: 1;
-}
-
-.suggestions-stats span {
-  color: #64716b;
-  font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-}
-
-.suggestion-kind-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 8px;
-}
-
-.suggestion-kind-tile {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 7px;
-  min-height: 66px;
-  padding: 10px;
-  color: #293632;
-  background: #fbfaf4;
-  border: 1px solid #e8e2d7;
-  border-radius: 8px;
-}
-
-.suggestion-kind-tile strong,
-.suggestion-kind-tile span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.suggestion-kind-tile span {
-  grid-column: 2 / 4;
-  color: #69756f;
-  font-size: 11px;
-}
-
-.suggestion-kind-tile b {
-  min-width: 22px;
-  padding: 2px 6px;
-  color: #244b45;
-  background: #e1eee5;
-  border-radius: 999px;
-  font-size: 11px;
-  text-align: center;
-}
-
 .suggestion-board {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
+}
+
+.suggestion-board.compact-list {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .suggestion-card {
@@ -2482,6 +2933,11 @@ label span {
   border: 1px solid #dedbcf;
   border-left: 4px solid #9fb8aa;
   border-radius: 8px;
+}
+
+.suggestion-card.compact {
+  gap: 10px;
+  padding: 13px 14px;
 }
 
 .suggestion-card p {
@@ -2540,6 +2996,11 @@ label span {
   border-radius: 8px;
 }
 
+.suggestion-evidence.compact {
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  padding: 8px 10px;
+}
+
 .suggestion-evidence strong,
 .suggestion-prompt strong {
   color: #1d2b28;
@@ -2592,6 +3053,10 @@ label span {
   gap: 8px;
 }
 
+.suggestion-actions.compact {
+  flex-wrap: nowrap;
+}
+
 .suggestion-actions .primary-button,
 .suggestion-actions .mini-button {
   display: inline-flex;
@@ -2612,6 +3077,30 @@ label span {
 
 .suggestion-link:hover {
   text-decoration: underline;
+}
+
+.suggestion-confidence {
+  margin-left: auto;
+  color: #68746e;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.suggestion-empty {
+  min-height: 170px;
+  padding: 28px;
+  border: 1px dashed #d9d5c8;
+  border-radius: 8px;
+}
+
+.suggestion-empty p {
+  max-width: 520px;
+  margin: 4px auto 0;
+  color: #68746e;
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
 }
 
 .suggestion-follow_up {
@@ -2636,21 +3125,6 @@ label span {
 
 .suggestion-merge_candidate {
   border-left-color: #9c6558;
-}
-
-.suggestions-source-note {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  color: #65716b;
-  font-size: 12px;
-}
-
-.suggestions-source-note span {
-  padding: 5px 8px;
-  background: #f4f4ed;
-  border: 1px solid #e8e2d7;
-  border-radius: 999px;
 }
 
 .chat-panel {
@@ -3180,8 +3654,93 @@ label span {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
+  .clipboard-modal-overlay {
+    align-items: end;
+    padding: 14px;
+  }
+
+  .clipboard-prompt,
+  .clipboard-prompt-body {
+    grid-template-columns: 1fr;
+  }
+
+  .clipboard-prompt-actions {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
   .content-grid {
     grid-template-columns: 1fr;
+  }
+
+  .content-grid.inbox-mail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .content-grid.list-first-grid,
+  .content-grid.inbox-list-grid,
+  .content-grid.notes-list-grid,
+  .content-grid.ideas-list-grid,
+  .content-grid.gaps-list-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .inbox-mail-grid .list-pane {
+    border-right: 0;
+    border-bottom: 1px solid #dedbcf;
+  }
+
+  .content-grid.list-first-grid .entry-row,
+  .content-grid.notes-list-grid .entry-row,
+  .content-grid.ideas-list-grid .entry-row,
+  .content-grid.gaps-list-grid .entry-row,
+  .list-first-pane .entry-row,
+  .content-grid.inbox-list-grid .gmail-lead-row {
+    grid-template-columns: 1fr;
+    gap: 5px;
+    min-height: 78px;
+  }
+
+  .content-grid.list-first-grid .entry-row-top,
+  .content-grid.list-first-grid .entry-row strong,
+  .content-grid.list-first-grid .row-description,
+  .content-grid.list-first-grid .entry-row-bottom,
+  .content-grid.notes-list-grid .entry-row-top,
+  .content-grid.notes-list-grid .entry-row strong,
+  .content-grid.notes-list-grid .row-description,
+  .content-grid.notes-list-grid .entry-row-bottom,
+  .content-grid.ideas-list-grid .entry-row-top,
+  .content-grid.ideas-list-grid .entry-row strong,
+  .content-grid.ideas-list-grid .row-description,
+  .content-grid.ideas-list-grid .entry-row-bottom,
+  .content-grid.gaps-list-grid .entry-row-top,
+  .content-grid.gaps-list-grid .entry-row strong,
+  .content-grid.gaps-list-grid .row-description,
+  .content-grid.gaps-list-grid .entry-row-bottom,
+  .list-first-pane .entry-row-top,
+  .list-first-pane .entry-row strong,
+  .list-first-pane .row-description,
+  .list-first-pane .entry-row-bottom {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
+  .content-grid.list-first-grid .entry-row-bottom,
+  .content-grid.notes-list-grid .entry-row-bottom,
+  .content-grid.ideas-list-grid .entry-row-bottom,
+  .content-grid.gaps-list-grid .entry-row-bottom,
+  .list-first-pane .entry-row-bottom {
+    justify-content: flex-start;
+  }
+
+  .content-grid.inbox-list-grid .gmail-lead-message {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .content-grid.inbox-list-grid .gmail-lead-message strong {
+    max-width: 100%;
   }
 
   .whiteboard-page {
@@ -3227,18 +3786,11 @@ label span {
   .whiteboard-title-edit,
   .chat-suggestions,
   .chat-composer,
+  .project-key-create-row,
+  .project-key-row,
   .token-create-row,
 	  .token-once {
 	    grid-template-columns: 1fr;
-	  }
-
-	  .scope-summary {
-	    flex-direction: column;
-	    align-items: flex-start;
-	  }
-
-	  .scope-summary-metrics {
-	    justify-content: flex-start;
 	  }
 
   .brain-section-head,

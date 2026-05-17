@@ -1,5 +1,6 @@
-const { app, BrowserWindow, Menu, Tray, globalShortcut, ipcMain, nativeImage } = require("electron");
+const { app, BrowserWindow, Menu, Tray, clipboard, globalShortcut, ipcMain, nativeImage } = require("electron");
 const { spawn } = require("node:child_process");
+const { createHash } = require("node:crypto");
 const net = require("node:net");
 const path = require("node:path");
 
@@ -48,6 +49,15 @@ async function createMainWindow() {
     }
   });
 
+  mainWindow.webContents.on("before-input-event", (event, input) => {
+    const key = String(input.key || "").toLowerCase();
+    if (key !== "v") return;
+    if (!input.control && !input.meta) return;
+    if (input.alt || input.shift) return;
+    event.preventDefault();
+    mainWindow?.webContents.send("clipboard-capture-shortcut");
+  });
+
   if (isDev) {
     await mainWindow.loadURL("http://127.0.0.1:5173");
   } else {
@@ -74,10 +84,7 @@ function createTray() {
       { type: "separator" },
       {
         label: "Quit SPA",
-        click: () => {
-          app.isQuitting = true;
-          app.quit();
-        }
+        click: requestQuit
       }
     ])
   );
@@ -108,6 +115,11 @@ function showMainWindow() {
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.show();
   mainWindow.focus();
+}
+
+function requestQuit() {
+  app.isQuitting = true;
+  app.quit();
 }
 
 async function startCoreService() {
@@ -167,6 +179,98 @@ async function waitForPort(port, timeoutMs) {
 }
 
 ipcMain.handle("get-api-base", () => apiBase);
+ipcMain.handle("read-clipboard-candidate", () => readClipboardCandidate());
+
+function readClipboardCandidate() {
+  const image = clipboard.readImage();
+  if (!image.isEmpty()) {
+    const size = image.getSize();
+    const dataUrl = image.toDataURL();
+    if (dataUrl.length > 32) {
+      return {
+        kind: "image",
+        signature: hashClipboardValue(`image:${dataUrl}`),
+        dataUrl,
+        mimeType: mimeTypeFromDataUrl(dataUrl),
+        width: size.width,
+        height: size.height,
+        preview: `Clipboard screenshot ${size.width} x ${size.height}`
+      };
+    }
+  }
+
+  const documentCandidate = readClipboardDocumentCandidate();
+  if (documentCandidate) return documentCandidate;
+
+  const text = clipboard.readText().trim();
+  if (text.length < 3) return undefined;
+  const kind = isLikelyUrl(text) ? "link" : "text";
+  return {
+    kind,
+    signature: hashClipboardValue(`${kind}:${text}`),
+    text,
+    preview: text.length > 500 ? `${text.slice(0, 497)}...` : text
+  };
+}
+
+function readClipboardDocumentCandidate() {
+  const fileReference = [clipboard.read("public.file-url"), clipboard.read("text/uri-list"), clipboard.readText()]
+    .map(normalizeClipboardFileReference)
+    .find(Boolean);
+  if (!fileReference) return undefined;
+
+  const filename = path.basename(fileReference);
+  return {
+    kind: "document",
+    signature: hashClipboardValue(`document:${fileReference}`),
+    text: `Local document reference\nName: ${filename}\nPath: ${fileReference}`,
+    filename,
+    path: fileReference,
+    preview: filename || fileReference
+  };
+}
+
+function normalizeClipboardFileReference(value) {
+  if (!value || typeof value !== "string") return undefined;
+  const firstLine = value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find((line) => line && !line.startsWith("#"));
+  if (!firstLine) return undefined;
+
+  if (firstLine.startsWith("file://")) {
+    try {
+      return decodeURIComponent(new URL(firstLine).pathname);
+    } catch {
+      return undefined;
+    }
+  }
+
+  if (path.isAbsolute(firstLine) && isLikelyDocumentPath(firstLine)) return firstLine;
+  return undefined;
+}
+
+function isLikelyDocumentPath(value) {
+  return /\.(pdf|docx?|pptx?|xlsx?|csv|tsv|txt|md|rtf|pages|numbers|key|json|html?|png|jpe?g|webp)$/i.test(value);
+}
+
+function hashClipboardValue(value) {
+  return createHash("sha256").update(value).digest("hex").slice(0, 24);
+}
+
+function mimeTypeFromDataUrl(dataUrl) {
+  const match = dataUrl.match(/^data:([^;,]+)[;,]/);
+  return match?.[1] || "image/png";
+}
+
+function isLikelyUrl(value) {
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" || parsed.protocol === "file:";
+  } catch {
+    return false;
+  }
+}
 
 app.whenReady().then(async () => {
   if (process.platform === "darwin") {
@@ -185,7 +289,7 @@ app.whenReady().then(async () => {
           { label: "Quick Capture", accelerator: "CommandOrControl+Shift+Space", click: focusCapture },
           { label: "Open SPA", click: showMainWindow },
           { type: "separator" },
-          { role: "quit" }
+          { label: "Quit SPA", accelerator: "CommandOrControl+Q", click: requestQuit }
         ]
       },
       { role: "editMenu" },
@@ -193,6 +297,14 @@ app.whenReady().then(async () => {
       { role: "windowMenu" }
     ])
   );
+});
+
+app.on("activate", () => {
+  showMainWindow();
+});
+
+app.on("before-quit", () => {
+  app.isQuitting = true;
 });
 
 app.on("will-quit", () => {

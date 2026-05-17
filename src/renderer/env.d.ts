@@ -1,7 +1,28 @@
+type ClipboardCaptureCandidate =
+  | {
+      kind: "image";
+      signature: string;
+      preview: string;
+      dataUrl: string;
+      mimeType: string;
+      width: number;
+      height: number;
+    }
+  | {
+      kind: "text" | "link" | "document";
+      signature: string;
+      preview: string;
+      text: string;
+      filename?: string;
+      path?: string;
+    };
+
 interface Window {
   poa?: {
     apiBase?: string;
     getApiBase?: () => Promise<string>;
+    readClipboardCandidate?: () => Promise<ClipboardCaptureCandidate | undefined>;
     onFocusCapture?: (callback: () => void) => () => void;
+    onClipboardCaptureShortcut?: (callback: () => void) => () => void;
   };
 }

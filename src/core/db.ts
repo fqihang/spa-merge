@@ -40,6 +40,11 @@ import type {
   ProjectAccessTokenScope,
   ProjectInput,
   ProjectKind,
+  ProjectTopicKey,
+  ProjectTopicKeyInput,
+  ProjectTopicKeyKind,
+  ProjectTopicKeyMatchType,
+  ProjectTopicKeyPatch,
   TelegramBotIdentity,
   TelegramIntegrationConfig,
   TelegramIntegrationPatch,
@@ -73,7 +78,15 @@ import type {
   WeeklyTemplateInput,
   WeeklyTemplateSpaFormat
 } from "../shared/types";
-import { brainPromptKeys, brainProviderTypes, inboundMessageStatuses, inboundRouteModes, projectAccessTokenScopes } from "../shared/types";
+import {
+  brainPromptKeys,
+  brainProviderTypes,
+  inboundMessageStatuses,
+  inboundRouteModes,
+  projectAccessTokenScopes,
+  projectTopicKeyKinds,
+  projectTopicKeyMatchTypes
+} from "../shared/types";
 import { defaultBrainPrompts, defaultBrainProviderConfigs, maskApiKey } from "./brain";
 import { classifyEntry, normalizeTopic } from "./classifier";
 import { addDays, fromDateInputValue, startOfLocalDay, startOfLocalWeek, toDateInputValue, toIsoBoundary } from "./date";
@@ -135,6 +148,12 @@ type ProjectAccessTokenRow = Omit<
   last_used_at: string | null;
   revoked_at: string | null;
 };
+type ProjectTopicKeyRow = Omit<ProjectTopicKey, "project_name" | "enabled" | "merge_trigger" | "merge_target_key"> & {
+  project_name: string;
+  enabled: 0 | 1;
+  merge_trigger: 0 | 1;
+  merge_target_key: string | null;
+};
 type WhiteboardRow = Omit<Whiteboard, "canvas"> & {
   canvas_json: string;
 };
@@ -195,6 +214,14 @@ interface ThreadPatch {
   knowledge_tags?: string[];
   classification_tags?: string[];
   meta?: Record<string, unknown>;
+}
+
+interface ProjectTopicKeyHints {
+  matches: ProjectTopicKey[];
+  knowledge_tags: string[];
+  classification_tags: string[];
+  merge_trigger_keys: string[];
+  merge_target_keys: string[];
 }
 
 export class MemoryStore {
@@ -295,13 +322,16 @@ export class MemoryStore {
     });
     const now = new Date().toISOString();
     const id = randomUUID();
+    const keyHints = this.inferProjectTopicKeyHints(input.content);
     const knowledgeTags = normalizeTagList([
       ...(input.knowledge_tags ?? []),
-      ...buildKnowledgeTags(classification.type, classification.topics)
+      ...buildKnowledgeTags(classification.type, classification.topics),
+      ...keyHints.knowledge_tags
     ]);
     const classificationTags = normalizeClassificationTags([
       ...(input.classification_tags ?? []),
-      ...buildClassificationTags(input.project ?? classification.project, input.topics ?? classification.topics)
+      ...buildClassificationTags(input.project ?? classification.project, input.topics ?? classification.topics),
+      ...keyHints.classification_tags
     ]);
     const lead: Lead = {
       id,
@@ -311,7 +341,7 @@ export class MemoryStore {
       raw_content: input.content.trim(),
       summary: input.summary?.trim() || classification.summary,
       status: input.status ?? "inbox",
-      meta: input.meta ?? {},
+      meta: mergeLeadMetaWithProjectTopicHints(input.meta ?? {}, keyHints),
       knowledge_tags: knowledgeTags,
       classification_tags: classificationTags
     };
@@ -998,6 +1028,106 @@ export class MemoryStore {
 
     transaction();
     return this.getProject(id) as Project;
+  }
+
+  listProjectTopicKeys(projectId?: string): ProjectTopicKey[] {
+    const params: Record<string, unknown> = {};
+    const where = projectId ? "WHERE ptk.project_id = @project_id" : "";
+    if (projectId) params.project_id = projectId;
+    const rows = this.db
+      .prepare(
+        `SELECT ptk.*, p.name AS project_name
+          FROM project_topic_keys ptk
+          JOIN projects p ON p.id = ptk.project_id
+          ${where}
+          ORDER BY p.name ASC, ptk.kind ASC, ptk.key ASC`
+      )
+      .all(params) as ProjectTopicKeyRow[];
+    return rows.map(hydrateProjectTopicKey);
+  }
+
+  createProjectTopicKey(projectId: string, input: ProjectTopicKeyInput): ProjectTopicKey {
+    const project = this.getProject(projectId);
+    if (!project) throw new Error(`project not found: ${projectId}`);
+    const normalizedKey = normalizeProjectTopicKey(input.key);
+    if (!normalizedKey) throw new Error("project/topic key is required");
+
+    const now = new Date().toISOString();
+    const record: Omit<ProjectTopicKey, "project_name"> = {
+      id: randomUUID(),
+      project_id: project.id,
+      created_at: now,
+      updated_at: now,
+      key: normalizedKey,
+      label: input.label?.trim() || normalizedKey,
+      kind: normalizeProjectTopicKeyKind(input.kind),
+      match_type: normalizeProjectTopicKeyMatchType(input.match_type),
+      enabled: input.enabled ?? true,
+      merge_trigger: input.merge_trigger ?? false,
+      merge_target_key: input.merge_target_key?.trim() || undefined
+    };
+
+    this.db
+      .prepare(
+        `INSERT INTO project_topic_keys (
+          id, project_id, created_at, updated_at, key, label, kind, match_type, enabled, merge_trigger, merge_target_key
+        ) VALUES (
+          @id, @project_id, @created_at, @updated_at, @key, @label, @kind, @match_type, @enabled, @merge_trigger, @merge_target_key
+        )`
+      )
+      .run({
+        ...record,
+        enabled: record.enabled ? 1 : 0,
+        merge_trigger: record.merge_trigger ? 1 : 0,
+        merge_target_key: record.merge_target_key ?? null
+      });
+
+    return this.listProjectTopicKeys(project.id).find((item) => item.id === record.id) as ProjectTopicKey;
+  }
+
+  updateProjectTopicKey(projectId: string, keyId: string, patch: ProjectTopicKeyPatch): ProjectTopicKey {
+    const existing = this.listProjectTopicKeys(projectId).find((item) => item.id === keyId);
+    if (!existing) throw new Error(`project/topic key not found: ${keyId}`);
+    const nextKey = patch.key === undefined ? existing.key : normalizeProjectTopicKey(patch.key);
+    if (!nextKey) throw new Error("project/topic key is required");
+
+    const updated: ProjectTopicKey = {
+      ...existing,
+      updated_at: new Date().toISOString(),
+      key: nextKey,
+      label: patch.label === undefined ? existing.label : patch.label.trim() || nextKey,
+      kind: normalizeProjectTopicKeyKind(patch.kind ?? existing.kind),
+      match_type: normalizeProjectTopicKeyMatchType(patch.match_type ?? existing.match_type),
+      enabled: patch.enabled ?? existing.enabled,
+      merge_trigger: patch.merge_trigger ?? existing.merge_trigger,
+      merge_target_key: patch.merge_target_key === undefined ? existing.merge_target_key : patch.merge_target_key.trim() || undefined
+    };
+
+    this.db
+      .prepare(
+        `UPDATE project_topic_keys
+          SET updated_at = @updated_at,
+              key = @key,
+              label = @label,
+              kind = @kind,
+              match_type = @match_type,
+              enabled = @enabled,
+              merge_trigger = @merge_trigger,
+              merge_target_key = @merge_target_key
+          WHERE id = @id AND project_id = @project_id`
+      )
+      .run({
+        ...updated,
+        enabled: updated.enabled ? 1 : 0,
+        merge_trigger: updated.merge_trigger ? 1 : 0,
+        merge_target_key: updated.merge_target_key ?? null
+      });
+
+    return this.listProjectTopicKeys(projectId).find((item) => item.id === keyId) as ProjectTopicKey;
+  }
+
+  deleteProjectTopicKey(projectId: string, keyId: string): void {
+    this.db.prepare("DELETE FROM project_topic_keys WHERE id = ? AND project_id = ?").run(keyId, projectId);
   }
 
   deleteProject(id: string): void {
@@ -1945,6 +2075,21 @@ export class MemoryStore {
         status TEXT NOT NULL DEFAULT 'active'
       );
 
+      CREATE TABLE IF NOT EXISTS project_topic_keys (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        key TEXT NOT NULL,
+        label TEXT NOT NULL DEFAULT '',
+        kind TEXT NOT NULL DEFAULT 'project',
+        match_type TEXT NOT NULL DEFAULT 'contains',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        merge_trigger INTEGER NOT NULL DEFAULT 0,
+        merge_target_key TEXT,
+        UNIQUE(project_id, key)
+      );
+
       CREATE TABLE IF NOT EXISTS store_meta (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
@@ -2181,6 +2326,9 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_entries_type ON entries(type);
       CREATE INDEX IF NOT EXISTS idx_projects_name ON projects(name);
       CREATE INDEX IF NOT EXISTS idx_projects_status ON projects(status);
+      CREATE INDEX IF NOT EXISTS idx_project_topic_keys_project ON project_topic_keys(project_id);
+      CREATE INDEX IF NOT EXISTS idx_project_topic_keys_key ON project_topic_keys(key);
+      CREATE INDEX IF NOT EXISTS idx_project_topic_keys_enabled ON project_topic_keys(enabled);
       CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
       CREATE INDEX IF NOT EXISTS idx_leads_source ON leads(source);
       CREATE INDEX IF NOT EXISTS idx_inbound_messages_received_at ON inbound_messages(received_at);
@@ -2438,6 +2586,22 @@ export class MemoryStore {
     return Number(row.count);
   }
 
+  private inferProjectTopicKeyHints(content: string): ProjectTopicKeyHints {
+    const matches = this.listProjectTopicKeys()
+      .filter((key) => key.enabled)
+      .filter((key) => matchesProjectTopicKey(content, key));
+    const knowledgeTags = normalizeTagList(matches.filter((key) => key.kind === "topic").map((key) => key.label || key.key));
+    const classificationTags = normalizeClassificationTags(matches.map((key) => key.project_name));
+    const mergeTriggerMatches = matches.filter((key) => key.merge_trigger);
+    return {
+      matches,
+      knowledge_tags: knowledgeTags,
+      classification_tags: classificationTags,
+      merge_trigger_keys: mergeTriggerMatches.map((key) => key.key),
+      merge_target_keys: normalizeTagList(mergeTriggerMatches.map((key) => key.merge_target_key ?? "").filter(Boolean))
+    };
+  }
+
   private materializeDefaultEvidenceForLead(lead: Lead): MemoryEntry[] {
     const existingRows = this.db
       .prepare(
@@ -2541,10 +2705,10 @@ export class MemoryStore {
       ["progress", "Work progress, delivery, rollout, or measurable result."],
       ["risk", "Potential blocker, dependency, concern, or operational risk."],
       ["idea", "A proposal, product thought, improvement idea, or opportunity."],
-      ["evidence", "Neutral captured source material, reference, webpage, image, observation, or proof point."],
+      ["evidence", "Neutral note: captured source material, reference, webpage, screenshot, document, observation, or proof point."],
       ["gap", "Incomplete information, clarification need, or knowledge gap."],
-      ["badcase", "Negative evidence: failure example, regression, incident, pain point, or lesson source."],
-      ["goodcase", "Positive evidence: successful example, reusable pattern, proof point, or positive signal."],
+      ["badcase", "Negative note: failure example, regression, incident, pain point, or lesson source."],
+      ["goodcase", "Positive note: successful example, reusable pattern, proof point, or positive signal."],
       ["decision", "A decision, alignment, conclusion, or chosen direction."],
       ["todo", "A follow-up action or next planned step."],
       ["note", "General contextual information."]
@@ -3129,6 +3293,59 @@ function normalizeProjectAccessScopes(scopes?: Array<ProjectAccessTokenScope | s
   return normalized.size > 0 ? [...normalized] : ["knowledge:read", "weekly:read"];
 }
 
+function normalizeProjectTopicKey(key: string): string {
+  return key.trim().replace(/\s+/g, " ").slice(0, 96);
+}
+
+function normalizeProjectTopicKeyKind(kind?: string): ProjectTopicKeyKind {
+  return projectTopicKeyKinds.includes(kind as ProjectTopicKeyKind) ? (kind as ProjectTopicKeyKind) : "project";
+}
+
+function normalizeProjectTopicKeyMatchType(matchType?: string): ProjectTopicKeyMatchType {
+  return projectTopicKeyMatchTypes.includes(matchType as ProjectTopicKeyMatchType)
+    ? (matchType as ProjectTopicKeyMatchType)
+    : "contains";
+}
+
+function hydrateProjectTopicKey(row: ProjectTopicKeyRow): ProjectTopicKey {
+  return {
+    ...row,
+    enabled: Boolean(row.enabled),
+    merge_trigger: Boolean(row.merge_trigger),
+    merge_target_key: row.merge_target_key ?? undefined
+  };
+}
+
+function matchesProjectTopicKey(content: string, key: ProjectTopicKey): boolean {
+  const normalizedContent = content.trim().toLocaleLowerCase();
+  const candidates = normalizeTagList([key.key, key.label]).map((item) => item.toLocaleLowerCase());
+  if (!normalizedContent || candidates.length === 0) return false;
+  if (key.match_type === "exact") {
+    return candidates.some((candidate) => normalizedContent === candidate);
+  }
+  return candidates.some((candidate) => candidate.length > 0 && normalizedContent.includes(candidate));
+}
+
+function mergeLeadMetaWithProjectTopicHints(meta: Record<string, unknown>, hints: ProjectTopicKeyHints): Record<string, unknown> {
+  if (hints.matches.length === 0) return meta;
+  return {
+    ...meta,
+    project_topic_key_matches: hints.matches.map((match) => ({
+      id: match.id,
+      key: match.key,
+      label: match.label,
+      kind: match.kind,
+      project_id: match.project_id,
+      project_name: match.project_name,
+      merge_trigger: match.merge_trigger,
+      merge_target_key: match.merge_target_key
+    })),
+    merge_trigger: Boolean(meta.merge_trigger) || hints.merge_trigger_keys.length > 0,
+    merge_trigger_keys: normalizeTagList([...readStringArrayMeta(meta, "merge_trigger_keys"), ...hints.merge_trigger_keys]),
+    merge_target_keys: normalizeTagList([...readStringArrayMeta(meta, "merge_target_keys"), ...hints.merge_target_keys])
+  };
+}
+
 function hashToken(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
@@ -3286,6 +3503,11 @@ function buildEvidenceTopics(lead: Lead): string[] {
 function readStringMeta(meta: Record<string, unknown>, key: string): string | undefined {
   const value = meta[key];
   return typeof value === "string" && value.trim() ? value : undefined;
+}
+
+function readStringArrayMeta(meta: Record<string, unknown>, key: string): string[] {
+  const value = meta[key];
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
 }
 
 function readOptionalString(value: unknown): string | undefined {

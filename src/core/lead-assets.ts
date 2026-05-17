@@ -75,11 +75,12 @@ export async function captureImageLead(store: LeadWriter, input: ImageLeadInput)
   return store.createLead({
     content: buildImageLeadContent(title, asset),
     source,
-    summary: input.caption?.trim() || `Image lead: ${title}`,
+    summary: input.summary?.trim() || input.caption?.trim() || `Image lead: ${title}`,
     status: "inbox",
     project: input.project,
     topics: input.topics,
-    knowledge_tags: ["image", "visual-signal"],
+    knowledge_tags: mergeTags(input.knowledge_tags ?? [], ["image", "visual-signal"]),
+    classification_tags: input.classification_tags,
     meta: {
       ...input.meta,
       modality: "image",
@@ -88,6 +89,10 @@ export async function captureImageLead(store: LeadWriter, input: ImageLeadInput)
       attachments: [asset]
     }
   });
+}
+
+function mergeTags(primary: string[], fallback: string[]): string[] {
+  return [...new Set([...primary, ...fallback].map((tag) => tag.trim()).filter(Boolean))];
 }
 
 async function readImageInput(input: ImageLeadInput): Promise<ImageBytes> {

@@ -1,10 +1,10 @@
 # SPA Product Requirements
 
-Last updated: 2026-05-16
+Last updated: 2026-05-17
 
 ## Product Summary
 
-SPA, short for S Personal Assistance, is a local-first, agentic work-intelligence product. It starts from raw leads, runs AI/agent processing pipelines, and turns work signals into reviewed knowledge, decisions, reports, PRD updates, evidence, and follow-up artifacts.
+SPA, short for S Personal Assistance, is a local-first, agentic work-intelligence product. It starts from raw leads, runs AI/agent processing pipelines, and turns work signals into reviewed knowledge, decisions, reports, PRD updates, Notes, and follow-up artifacts.
 
 The product should feel like an always-present desktop companion rather than a standalone web page. It has a macOS Dock app, menu bar entry, quick capture entry point, local HTTP API, CLI, MCP server, and external integrations so the user, IM channels, skills, and coding agents can write into or talk through the same memory base.
 
@@ -27,7 +27,7 @@ What to keep and strengthen:
 
 - Lead-first capture from desktop, browser, IM, CLI, MCP, local tools, and future skill/API messages.
 - Project workspace as the main work room for knowledge, leads, reports, access, and later merge candidates.
-- Agent workspace as the home for Chat, Brain, Rules, Integrations, Agent API, Runs, and proactive suggestions.
+- Assistant/agent section as the home for Chat, a Settings directory for Brain/Rules/Integrations/Agent API, proactive Suggestions, and the future Agent workbench.
 - Project Reports as the first proof artifact for fragment compilation and recall.
 - Whiteboard as a visual thinking workspace that can later feed the same artifact pipeline.
 - Local-first ownership, masked secrets, traceability, user review, and approval before external action.
@@ -50,7 +50,7 @@ What is explicitly not the next direction:
 
 ## Target User
 
-Primary user: a Mac-based knowledge worker who frequently works across projects, meetings, product research, evidence, follow-ups, and weekly reporting.
+Primary user: a Mac-based knowledge worker who frequently works across projects, meetings, product research, notes, follow-ups, and weekly reporting.
 
 Key needs:
 
@@ -72,6 +72,7 @@ Key needs:
 - Rules-governed autonomy: user-configured rules should define how SPA handles ambiguous situations, interruptions, privacy, follow-up, tool delegation, and proactive advice.
 - Tool-aware local delegation: SPA can recommend or invoke local tools, APIs, CLI, MCP servers, and desktop integrations when useful, but should keep user authorization and local data boundaries clear.
 - Proactive but accountable: SPA may initiate suggestions based on local knowledge, Project Reports, and future cloud collaboration signals, but every suggestion must show evidence, rationale, confidence, and the proposed next action.
+- Topic-keyed merge routing: local Project/Topic keys should help SPA recognize where a fragment belongs and whether it should become a merge-candidate seed, while keeping upward cloud/group merge gated by review and approval.
 - Extensible: threads use typed records plus JSON metadata so future plugins can add more thread types.
 - Prompt-editable: Brain behavior must be configurable through user-editable prompts.
 - Multi-interface: desktop UI, HTTP API, CLI, and MCP server should operate on the same data.
@@ -93,10 +94,10 @@ SPA separates product surfaces, domain data, and workflow states.
 Product surfaces:
 
 - `Inbox`: lead processing queue and workbench. Inbox is a feature, not a project and not a data entity.
-- `Artifacts` or knowledge views: confirmed memory, evidence, threads, decisions, PRD updates, and reports.
+- `Artifacts` or knowledge views: confirmed memory, Notes, threads, decisions, PRD updates, and reports.
 - `Whiteboard`: standalone visual knowledge workspace for arranging SPA knowledge cards, relationships, groups, and agent-generated thinking on an infinite canvas.
 - `Projects`: real business projects, topics, or areas, presented as workspaces for leads, knowledge, threads, reports, agent runs, and access. Projects aggregate artifacts and produce weekly/project reports.
-- `Agent`: top-level agent workspace for Chat, Brain, Rules, Integrations, Agent API, proactive suggestions, skills, prompt/model configuration, and agent pipeline operations.
+- `Agent`: sibling workbench entry in the lower assistant/agent section for future delegated tasks, plans, tool actions, approvals, and agent progress. Chat, Settings, Suggestions, and Agent remain sibling entries; Brain, Rules, Integrations, and Agent API live under Settings rather than under Agent.
 - `Integrations`: Agent sub-surface for external IMs, office tools, skill message routes, webhooks, tokens, pairing, and connector health.
 - `Archive`: recovery and audit view for archived objects.
 
@@ -111,31 +112,37 @@ Domain data:
 - `AssistantRule`: user-authored or system-provided behavior rule with scope, priority, enabled state, and source. Rules govern how SPA responds, suggests, escalates, delegates to tools, and protects privacy.
 - `ProactiveSuggestion`: SPA-initiated recommendation with evidence, rationale, confidence, suggested action, target tool/channel, status, and user decision history.
 - `ToolRecommendation`: a suggestion to use a local or external thinking/working tool such as Codex, Gemini, browser reading, office IM follow-up, or a local CLI/API/MCP action.
-- `Artifact`: generated or confirmed output such as memory, thread, evidence, report, PRD update, task, or decision.
+- `Artifact`: generated or confirmed output such as memory, thread, Note, report, PRD update, task, or decision.
 - `Whiteboard`: saved visual workspace containing cards, groups, connections, layout state, and source references.
 - `WhiteboardCard`: text or referenced SPA object placed spatially on a Whiteboard.
 - `WhiteboardConnection`: labeled visual relationship between Whiteboard cards or groups.
 - `WhiteboardGroup`: named visual cluster of Whiteboard cards.
 - `ProvenanceLink`: relationship from an artifact back to source leads, knowledge, pipeline runs, prompts, or human review events.
 - `Project`: true business ownership or classification context.
-- `MemoryEntry`: confirmed reusable knowledge, not raw input.
+- `ProjectTopicKey`: local user-configured recognition key for a Project or Topic. It can add classification/topic hints during capture and optionally mark a fragment as a future merge-up candidate mapped to a cloud Topic Group key.
+- `MemoryEntry`: confirmed reusable knowledge, not raw input. User-facing neutral evidence/case/source material should be presented as `Notes`; legacy internal entry types such as `evidence`, `badcase`, and `goodcase` can remain implementation details until a data migration is warranted.
 - `Thread`: ongoing idea, gap, research, or decision line.
 - `Group`: future cloud collaboration space composed of members and approved shared artifacts.
+- `TopicGroup`: cloud group routing and synthesis unit with a stable unique key, L1/L2/L3 hierarchy, PIC owner, member list, and merge-up target. Members use the key to find where weekly reports, badcases, and ideas should be pushed.
 - `MemberReportPush`: a member-submitted weekly report or report summary pushed into the group portal for PIC review, with member, project/week, pushed/missing/late status, source summary, and merge/review state.
+- `TopicGroupWeeklySynthesis`: template-aligned weekly synthesis for one Topic Group and week. It merges accepted member pushes or child Topic Group syntheses by template section, sub-topic/direction, source provenance, confidence, and open gaps.
+- `SignalComment`: a comment attached directly to a pushed idea, badcase, weekly report, or weekly template section in Merge Portal. Comments are the natural source of feedback in V0.
+- `FeedbackEvent`: pullable delivery event that lets a member's local SPA receive relevant signal comments or PIC decisions, preserve author identity, and attach the feedback under the original local signal/thread.
 - `MergeProposal`: user-approved candidate that promotes a local personal artifact into a group portal.
-- `MergeFeedback`: structured PIC response to a merge proposal or group artifact, such as accept rationale, rejection reason, clarification request, evidence request, redaction suggestion, action suggestion, or contract assignment.
+- `MergeFeedback`: structured PIC response to a merge proposal or group artifact, such as accept rationale, rejection reason, clarification request, evidence request, redaction suggestion, action suggestion, or contract assignment. In V0, MergeFeedback should be implemented as a typed feedback event or decision that still points back to the source signal/comment context.
 - `GroupContract`: source-backed group commitment assigned to a member, mirrored into that member's personal assistant reminders.
 - `ActionProposal`: PIC-facing proposed group action generated from merged ideas, reports, badcases, gaps, and contracts.
+- `CompiledSignalOutcome`: local SPA output created after feedback is pulled, either a new/revised idea or thread with provenance and AI supplement, or a close/archive decision.
 
 Information architecture taxonomy, 2026-05-15 update:
 
 - Time lenses: `Today`, `Week`, date ranges, and calendar selections. These are filters, date controls, or Project report scopes, not durable data objects and not primary left-nav modules.
 - Feature surfaces: `Inbox`, `Artifacts`, `Whiteboard`, `Projects`, `Agent`, and `Archive`. These are user workflows, not stored ownership values.
 - Domain objects: `Lead`, `Project`, `MemoryEntry`, `Thread`, `WeeklyReport`, `WeeklyTemplate`, `PipelineRun`, `AgentStep`, and `Artifact`.
-- Artifact or thread type lenses: `Evidence`, `Ideas`, `Gaps`, decisions, reports, and similar views. These may be cross-project retrieval views or Project-scoped tabs, but they must be visually distinguished from feature surfaces and time lenses.
+- Artifact or thread type lenses: `Notes`, `Ideas`, `Gaps`, decisions, reports, and similar views. These may be cross-project retrieval views or Project-scoped tabs, but they must be visually distinguished from feature surfaces and time lenses.
 - 2026-05-16 update: the primary left navigation must tell the data story in order: `Inbox` receives Leads, `Artifacts` exposes reviewed outputs/lenses, `Whiteboard` visually arranges knowledge and relationships, `Projects` gathers artifacts into business context and produces reports, and `Agent` provides advanced conversation and processing capability.
 - Primary navigation excludes standalone time modules. Today/Week can remain only as local date shortcuts inside filters or report controls.
-- 2026-05-15 rename: the user-facing lens formerly called `Cases` is now `Evidence`. Evidence means positive/negative proof points, examples, incidents, observations, or lesson sources. The underlying entry types may remain `goodcase` and `badcase` until a data migration is worth doing, but UI copy should avoid presenting "case" as a first-class product term.
+- 2026-05-16 rename: the user-facing lens formerly called `Evidence` is now `Notes`. Notes means fragment knowledge such as screenshots, webpage links, text snippets, document references, observations, proof points, and positive/negative examples. Legacy internal entry types may remain `evidence`, `goodcase`, and `badcase` until a data migration is worth doing, but UI copy should avoid presenting "evidence" as the product module name.
 - Metrics and badges must state or imply a clear scope and object type. A UI row must not place time lenses, feature surfaces, and artifact/data types beside each other as equivalent concepts.
 - A count shown in the UI must map to a named data source and scope: for example "Project Leads", "Open Project Gaps", "Reports This Week", or "Inbox Leads Needing Review".
 - If a concept is only a workflow or lens, it should be rendered as navigation, a tab, a filter, or a calendar control rather than as a peer object metric.
@@ -158,7 +165,7 @@ Lead
               -> Thread
               -> Weekly Draft
               -> PRD Update
-              -> Evidence Library Item
+              -> Notes Library Item
               -> Task / Follow-up
 ```
 
@@ -169,6 +176,7 @@ Lead
 - SPA runs as a local Electron desktop app named `SPA`.
 - The app uses a macOS Dock identity and menu bar tray presence.
 - 2026-05-16 desktop shell correction: the renderer must respect the macOS titlebar/traffic-light safe area. Page titles, sidebar brand, and primary controls must not render underneath window controls, and the top strip should remain draggable like a normal desktop app.
+- 2026-05-17 desktop lifecycle correction: closing the window may hide SPA, but explicit Quit actions from the app menu, `CommandOrControl+Q`, or tray menu must actually exit the app instead of being intercepted by hide behavior; after the window is hidden, clicking the macOS Dock icon or choosing Open SPA from the tray/menu must restore and focus the existing window.
 - Quick capture is available from the app and via the global shortcut `CommandOrControl+Shift+Space`.
 - Closing the window hides the app instead of quitting it.
 
@@ -177,6 +185,8 @@ Acceptance criteria:
 - `npm run dev` launches Vite, the local core service, and the SPA desktop shell.
 - The app can focus the capture field from the tray or shortcut.
 - The product name appears as SPA in the app shell.
+- Closing the window hides SPA, and the hidden window can be reopened from the Dock, tray, or app menu without relaunching.
+- `CommandOrControl+Q`, the app menu Quit action, and tray Quit exit SPA instead of reopening or re-hiding the window.
 
 ### Capture, Leads, And Memory Entries
 
@@ -202,12 +212,17 @@ Supported entry statuses:
 
 Requirements:
 
-- The user can capture project updates, ideas, evidence, risks, todos, decisions, knowledge gaps, and notes as leads.
+- The user can capture project updates, ideas, notes/source material, risks, todos, decisions, and knowledge gaps as leads.
 - New capture should default to creating a Lead that appears in the Inbox feature.
 - 2026-05-13 update: core/API capture semantics must default to Lead creation across the default capture path; confirmed MemoryEntry creation remains available through explicit memory-entry APIs for reviewed knowledge.
 - 2026-05-16 update: Personal fragment capture should explicitly cover office IM conversations, coding-agent discussions and badcases, meeting concepts/gaps, webpages for later reading or assistant reading, local file references, and mobile IM messages.
 - 2026-05-16 update: Capture surfaces should prefer lightweight "lead first, clarify later" interactions over demanding full note organization at capture time.
 - 2026-05-15 update: Lead capture must support image inputs in addition to text. An image Lead represents a visual work signal, such as a webpage screenshot, product UI, chart, competitor reference, design issue, or evidence image.
+- 2026-05-16 update: Inbox should accept multiple Note-bound input modalities: text fragments, screenshots/images, webpage links from the browser extension, selected text, and document/file references. Each item enters as a Lead first, then may become a Note, idea, gap, decision, todo, or report source through the pipeline.
+- 2026-05-16 document-reference update: local documents should enter Inbox as references, not copied document bodies or duplicated files. A document Lead should preserve filename, local path, capture source, and reference type in metadata so the local assistant can open/read the source later when explicitly needed.
+- 2026-05-16 clipboard update: when the desktop app opens or gains focus and the clipboard contains a screenshot/image, meaningful text/link, or document reference, SPA may show an independent modal dialog asking whether to save it to Inbox. The app must not silently place the prompt inside the Inbox page and must not save clipboard content automatically; insertion requires explicit user confirmation, should preserve source metadata, and should remember dismissed clipboard signatures to avoid repeated automatic prompts.
+- 2026-05-16 paste-trigger update: the user can press `Ctrl+V` or `Cmd+V` at any time in the desktop app to manually re-check the clipboard. If a supported clipboard candidate exists, SPA should open the same modal confirmation flow even if the candidate had previously been ignored automatically.
+- 2026-05-16 clipboard judge update: when the user confirms saving clipboard content, SPA can call a configurable Brain/LLM `clipboard_judge` step before creating the Inbox Lead. The judge should generate a specific title and tags from the clipboard content; AI-generated titles use the display format `clipboard:<specific title>(from AI)`. If the Brain provider is unavailable or cannot judge the content, SPA should fall back to a conservative local `clipboard:<preview>` title and still preserve the user-confirmed capture.
 - 2026-05-15 update: Chrome capture should support three web Lead sources: current webpage URL/bookmark, selected webpage text, and a specific image.
 - Webpage URL Leads should preserve page URL, page title, frame URL when present, capture source, and capture time in metadata.
 - Selected text Leads should preserve the selected text as raw content and store page URL/title plus selection length in metadata.
@@ -323,8 +338,11 @@ Requirements:
 - Lead statuses are `inbox`, `triaged`, `threaded`, `merged`, and `archived`.
 - Inbox should show active leads and support queue filters by source, status, priority, tags, and text when useful.
 - Inbox should expose processing actions such as run pipeline, approve proposal, create memory, create thread, ask follow-up, archive, or dismiss.
+- 2026-05-16 UI update: Inbox should borrow Gmail's dense inbox pattern for lead browsing: a clean row-based queue with light separators, compact source/status/date metadata, one-line title/preview text, and minimal chips. The left "sender" column should abstract the lead source into user-readable origins such as Codex, SeaTalk or other office IM, Clipboard, Chrome, Mac, Agent API, MCP, or Me/manual. Avoid card-heavy lead rows or large thumbnails in the queue; rich previews and pipeline details belong in a focused detail view after the user opens a lead.
+- 2026-05-16 UI update: Inbox must not keep the New Lead capture form or pipeline summary permanently above the queue. Put a compact `New lead / note` action in the top bar; clicking it opens a dedicated creation page, then returns to the Inbox queue after save or cancel. This keeps the Inbox default state focused on reviewing and processing incoming items.
+- 2026-05-16 list-first update: Inbox default state must prioritize seeing more leads at once. It should use an uninterrupted full-width list rather than a permanent right-side detail panel. Clicking a lead opens a dedicated lead detail page with a clear top `Back to Inbox` action; returning preserves the list browsing context. This supersedes the earlier split list/detail pane direction for the default Inbox experience.
 - Running triage/pipeline should materialize eligible leads into thread proposals such as idea or gap. A visible `triaged` status alone is not enough if the lead contains an actionable idea or missing-context signal.
-- 2026-05-16 update: when a Lead is processed and no idea/gap proposal is detected, SPA must not leave it as an invisible or untyped triage result. The default materialized artifact is a neutral `Evidence` entry, especially for webpages, images, selected text, references, and other captured source material.
+- 2026-05-16 update: when a Lead is processed and no idea/gap proposal is detected, SPA must not leave it as an invisible or untyped triage result. The default materialized artifact is a neutral `Note`, especially for webpages, images, selected text, references, documents, and other captured source material.
 - 2026-05-15 Slice B/C update: Inbox lead detail must expose actual knowledge/classification tags, existing thread proposals created from the lead, and an explicit reason when no artifact/proposal exists yet.
 
 Acceptance criteria:
@@ -332,8 +350,9 @@ Acceptance criteria:
 - `POST /leads` creates a lead.
 - `GET /leads` lists leads with status, source, project, text, and limit filters.
 - `PATCH /leads/:id` updates summary, source, status, tags, and metadata.
-- `POST /leads/:id/process` runs the thread proposal step, avoids duplicate active threads for the same lead/type, marks the lead `threaded` when proposals exist, and otherwise creates or reuses a default Evidence entry and marks the lead `merged`.
-- Lead detail shows active thread proposals or generated Evidence artifacts for the same lead and keeps the no-artifact state visible instead of hiding it behind status text.
+- `POST /leads/:id/process` runs the thread proposal step, avoids duplicate active threads for the same lead/type, marks the lead `threaded` when proposals exist, and otherwise creates or reuses a default Note entry and marks the lead `merged`.
+- Lead detail shows active thread proposals or generated Note artifacts for the same lead and keeps the no-artifact state visible instead of hiding it behind status text.
+- Default Inbox browsing shows a full-width list without a persistent right-side detail panel; selecting a lead opens a detail page with a top return-to-list action.
 - Projects list and project stats never show Inbox as a project.
 - Dashboard Inbox count comes from leads needing attention, not entries assigned to a fake project.
 
@@ -424,6 +443,13 @@ Requirements:
 - 2026-05-15 correction: normal project status, such as `active`, is a management property and should be visually silent by default. Only exceptional states such as paused, archived, disconnected, or blocked should be promoted in the Project workspace header.
 - Weekly report creation belongs inside Project Reports and must not appear as a primary module.
 - 2026-05-15 update: Project Reports must be an actionable project-scoped report workspace, not only a list. It should support week selection, knowledge-window selection, project template selection/import, project-scoped weekly generation, report import, report selection, editing, saving, AI review, report export, and project Markdown export.
+- 2026-05-16 update: Each Project can configure Project/Topic routing keys. A key has a text key, label, kind (`project` or `topic`), match mode, enabled state, optional merge-up target key, and optional merge-trigger flag.
+- Project/Topic keys are used by local capture and Lead creation as recognition hints: matching project keys should add Project classification context, matching topic keys should add topic/knowledge context, and all matches should be preserved in Lead metadata for later provenance and review.
+- A merge-trigger key does not upload anything automatically. It marks the Lead or derived artifact as a local merge-candidate seed so later `MergeProposal` generation can suggest pushing it upward after redaction and explicit user approval.
+- Project/Topic keys should be able to map local project/topic language to future cloud `TopicGroup` stable keys, including hierarchical keys such as `growth`, `growth.checkout`, and `growth.checkout.refunds`.
+- 2026-05-16 push-route update: when a local Project/Topic is intended to push weekly reports, badcases, ideas, or merge proposals into Merge Portal, the user must save the exact `push_route_key` provided by the group, such as `growth.checkout.refunds/aria`.
+- The local `push_route_key` is the bridge between personal SPA and Merge Portal. SPA should parse it into `topic_group_key` and `member_key`, store it with the Project/Topic routing configuration, and include it on every future push payload from that Project/Topic.
+- A `push_route_key` is a routing identifier, not an authentication secret. Pushing still requires explicit user approval and any configured connector/auth boundary; the route key only tells the portal where and under whose contribution the pushed material belongs.
 - `Inbox` is a feature surface, not a project and not a workflow value stored in the project field.
 - 2026-05-13 update: legacy databases may contain an `Inbox` project or entries assigned to `Inbox`; migration and API reads must tolerate those records and normalize them away from project ownership without crashing.
 - Deleting a project should preserve existing entries and clear or mark their project association as unclassified rather than moving them to an Inbox project.
@@ -437,6 +463,12 @@ Acceptance criteria:
 - A Project page shows project-scoped leads, knowledge, weekly reports, and settings/access without forcing the user to jump through unrelated global pages.
 - Internal thread/agent run details are available through contextual trace, proposal, or automation-history surfaces only after the UI gives them a clear user-facing meaning.
 - A Project report shows which source knowledge and leads contributed to it.
+- A Project lets the user create, list, update, enable/disable, and delete routing keys from its settings/access area.
+- A captured Lead that matches an enabled Project/Topic key shows the resulting classification/topic hints and keeps the matched key evidence in metadata.
+- Matching a merge-trigger key creates only local merge-candidate metadata; cloud/group sync remains blocked until a reviewed merge proposal is approved.
+- A Project/Topic cannot be considered push-ready for Merge Portal until it has a saved `push_route_key` and SPA can at least locally parse the route into Topic Group key plus member key.
+- A Project/Topic that has pushed signals to Merge Portal should also support pull-ready feedback sync using the same route identity plus a per-route cursor.
+- Pulled Merge Portal feedback must attach to the corresponding local source signal/thread when the target local signal id resolves; if it cannot resolve, SPA should show an orphaned-feedback recovery state rather than silently dropping or re-pushing it.
 
 ### Page-Level Product Design
 
@@ -449,12 +481,13 @@ Requirements:
 - 2026-05-15 update: remove the global mixed metrics strip from non-cockpit pages. Page headers should show page identity, current scope, and page-local primary actions only.
 - Dashboard-style summaries may appear only when they are page-local and semantically owned by Inbox, Artifacts, Projects, or Agent surfaces.
 - 2026-05-15 update: Project headers must show only user-understandable Project-scoped context and primary actions. They must not show global Today, Week, or Inbox counts. They should not show internal object counts such as Threads or Agent Runs as peer concepts unless those concepts are renamed and productized for the user.
-- 2026-05-15 update: Ideas, Gaps, and Evidence should be treated as artifact/thread lenses or views, not as peer concepts beside Today, Week, or Inbox. They may appear under Artifacts/Threads or inside Project tabs depending on the page context.
+- 2026-05-16 update: Ideas, Gaps, and Notes should be treated as artifact/thread lenses or views, not as peer concepts beside Today, Week, or Inbox. Notes replaces the previous user-facing `Evidence` label because it better explains fragment knowledge to the user.
+- 2026-05-16 list-first interaction update: Inbox, Notes, Ideas, and Gaps should share one consistent browse pattern. The first screen is a full-width list optimized for scanning many items; clicking an item navigates into a dedicated detail page; the detail page has a clear top return-to-list action; and the detail page layout reserves room for type-specific modules such as source preview, pipeline trace, suggested actions, relationships, follow-up questions, or custom editors. Do not keep a permanent right-side detail pane in these default list views.
 
 Page requirements:
 
-- Inbox: lead queue and processing workbench with New Lead capture, lead statuses, pipeline/agent summaries, and human checkpoint actions. Header or summary counts should be lead/pipeline scoped, such as New Leads, Needs Review, Has Proposal, and No Artifact Yet.
-- Artifacts or Knowledge: confirmed memory, evidence, decisions, threads, PRD updates, and reports. Search is appropriate here because retrieval is the core task. Evidence, Ideas, and Gaps may be filters or subviews here if they are represented as type lenses over real artifacts/threads.
+- Inbox: lead queue and processing workbench with lead statuses, pipeline/agent summaries, and human checkpoint actions. The default Inbox page is list-first and full-width. New capture enters through a top-bar `New lead / note` action that opens a dedicated creation page; the capture form and pipeline summary must not be permanently visible above the queue. Selecting a lead opens a dedicated detail page with a top back action instead of showing a permanent right-side detail panel. Header or summary counts should be lead/pipeline scoped, such as New Leads, Needs Review, Has Proposal, and No Artifact Yet.
+- Artifacts or Knowledge: confirmed memory, Notes, decisions, threads, PRD updates, and reports. Search is appropriate here because retrieval is the core task. Notes, Ideas, and Gaps may be filters or subviews here if they are represented as type lenses over real artifacts/threads. Notes, Ideas, and Gaps should follow the same list-first interaction: default to a scannable full-width list, open detail pages only after item selection, show a top back action in detail, and leave room for later type-specific custom detail modules.
 - Whiteboard: standalone visual knowledge canvas for named whiteboards organized in a directory tree, with top tab-style whiteboard switching, double-click inline tab rename, and editable note cards created through explicit controls or double-clicking true blank canvas space. Single-clicking or dragging should select, pan, or move instead of creating accidental cards. New cards should appear near the visible canvas center, and empty transient notes should not disappear while the user is dragging or otherwise interacting with the card. It is a canvas-first thinking workspace inspired by Obsidian Canvas, not a generic drawing tool, CRUD page, or list/detail browser. Notes may later be considered by SPA pipeline for knowledge compilation, but MVP does not auto-ingest them. See `prd/whiteboard.md` for the dedicated module PRD.
 - Projects: real project/topic/area workspaces for daily operations: reviewing knowledge, handling incoming leads, and producing weekly reports. No Inbox project, no large capture box, and no global metric strip. Project index should show project cards/list and creation affordance; a selected Project should show a compact Project workspace header and a few user-facing areas, not every backend object as a tab.
 - 2026-05-15 update: when a user selects a concrete Project from the left navigation, the page is already in that Project context. Do not show a second center Project list or duplicate project picker; the Project workspace should occupy the content area directly. The Project list belongs only to the top-level Projects index.
@@ -462,7 +495,7 @@ Page requirements:
 - 2026-05-15 correction: `Threads` and `Agent Runs` are not yet clear TOC-facing concepts. `Threads` may later become user-facing as `Ideas & Questions`, `Open Questions`, or another productized lens. `Agent Runs` should usually be hidden under trace/automation history and shown only when it helps explain what AI did, why an artifact exists, or why no artifact was produced.
 - Project Reports: report builder inside a concrete Project, with week/window selection, source quality, unconfirmed lead warnings, draft editing, import/export, AI review, and save actions. Calendar/week controls are local time lenses inside Projects, not global navigation modules.
 - Agent: advanced conversation and processing workspace backed by Brain model configuration, Integrations, Agent API, and recent local knowledge. It should not be a generic object editor, object browser, or split list/detail page.
-- Agent: 2026-05-14 update, Agent is the top-level left-nav workspace for agent-facing surfaces. It should contain second-level entries such as Chat, Brain, Integrations, Agent API, Skills, and Runs.
+- Agent: 2026-05-16 update, Agent is a sibling workbench entry inside the lower assistant/agent section. It should not contain Chat, Brain, Integrations, Suggestions, or hidden run-history concepts as child navigation.
 - Integrations: Agent second-level surface for Telegram, future office IMs, webhook connectors, and skill/API message routes. It owns credentials, pairing, health, permissions, default routing modes, and connector logs.
 - Archive: recovery and audit view for archived leads, threads, memories, reports, and dismissed suggestions. Search and object filters are appropriate.
 
@@ -475,7 +508,7 @@ Current frontend IA implementation decision, 2026-05-13:
 - 2026-05-15 update: The left navigation should not duplicate Projects as a separate lower sidebar section. The primary `Projects` nav item should expand when active to show real active Projects only; clicking the top-level `Projects` item returns to the all-project index, so no child `All` shortcut is needed.
 - 2026-05-13 update: The left navigation must visually separate daily knowledge/product functions from agent-experience tools. Daily Knowledge appears first; Agent Tools appears later as its own section and includes Chat and Brain.
 - Brain remains the current agent/prompt configuration surface until a future rename or dedicated Agents page is implemented.
-- 2026-05-14 update: the future rename is now decided. Left navigation should expose `Agent` as a first-level entry/group. `Chat`, `Brain`, `Integrations`, and future `Agent API` should appear as second-level entries under Agent rather than as unrelated peer pages.
+- 2026-05-16 update: the lower assistant/agent section should expose `Chat`, `Settings`, `Suggestions`, and `Agent` in that order. `Settings` contains `Brain`, `Rules`, `Integrations`, and `Agent API`. `Agent` is not an expandable parent.
 - 2026-05-14 update: Integrations should be pulled out of Brain. Brain remains responsible for model/provider selection and prompt/skill behavior; Integrations owns external channel and token configuration.
 - 2026-05-15 update: Projects should be redesigned from a settings/list surface into a workspace. Project-scoped navigation should use the user's mental model first: Knowledge, Weekly Reports, Leads, and Settings/Access. Backend concepts can exist in the data model but must not leak into top-level navigation without product naming and a clear user job.
 
@@ -486,11 +519,13 @@ Acceptance criteria:
 - Project weekly reports remain available inside Project context.
 - Search/filter controls are page-specific and labeled according to the object they filter.
 - Inbox remains understandable as a feature while its data model remains lead-based.
-- 2026-05-15 update: the left navigation should expose one primary `Agent` entry/group instead of separate Chat and Brain peers.
-- Agent opens an Agent Workspace with second-level tabs for `Chat`, `Brain`, `Integrations`, `Agent API`, and `Runs`.
+- Inbox, Notes, Ideas, and Gaps default to full-width list pages for fast scanning; item details are opened as dedicated pages with top back-to-list controls, not as persistent right-side panes.
+- The Inbox default page keeps `New lead / note` as a top-bar entry into a dedicated creation page; the lead capture form is not permanently mounted above the Inbox list.
+- 2026-05-16 update: the left navigation should expose Chat, Settings, Suggestions, and Agent as primary entries in the lower assistant/agent section. Settings groups Brain, Rules, Integrations, and Agent API.
+- Runs should not be shown as a current left-nav entry. Run history can remain a future trace/automation concept, but it should stay hidden until it has a clear user-facing job.
 - Telegram setup moves from Brain to Agent > Integrations without changing stored Telegram configuration semantics.
 - Project workspace navigation exposes project-scoped operations in user language instead of flattening project, scope, backend runs, and reports into unrelated panels.
-- Today/Week/Inbox/Evidence/Gaps are not shown together as one generic metrics row on Project, Inbox, Artifact, or Agent pages.
+- Today/Week/Inbox/Notes/Gaps are not shown together as one generic metrics row on Project, Inbox, Artifact, or Agent pages.
 - Project pages show only project-scoped metrics or tab counts, and clicking a Project never leaves global dashboard counters in the Project header.
 - Default/normal status labels such as `Active` are not promoted in Project daily workspace headers; exceptional states can be shown only when they require user attention.
 - A selected Project page does not show the same Project again as a middle list item; the left project child navigation is the project selector.
@@ -503,16 +538,13 @@ Acceptance criteria:
 
 2026-05-14 requirement:
 
-- Agent is the umbrella workspace for places where the user talks to, configures, extends, and observes SPA's agent capabilities.
-- Agent second-level navigation should include:
+- The lower left-sidebar agent-related section contains places where the user talks to, configures, extends, and observes SPA's assistant/agent capabilities. `Agent` itself should not swallow these as a parent navigation container.
+- Agent-related navigation should include:
   - `Chat`: direct desktop conversation with SPA over local knowledge.
-  - `Brain`: model/provider configuration, prompt skills, and reasoning behavior.
-  - `Rules`: persona, behavior requirements, autonomy boundaries, suggestion policy, and tool-delegation preferences.
-  - `Integrations`: external IMs, office tools, webhook routes, skill message routes, pairing, credentials, permissions, connector health, and connector logs.
-  - `Agent API`: future surface for agent-facing tokens, scopes, routes, MCP/API status, and skill-to-SPA message delivery.
-  - `Runs`: future surface for pipeline runs, agent step history, failures, retries, and human review checkpoints.
   - `Suggestions`: reviewable proactive suggestions, tool recommendations, follow-ups, and future merge-candidate seeds.
-- 2026-05-16 navigation correction: Agent second-level navigation belongs in the left sidebar under the Agent section, not as a crowded top tab row inside the Agent page. Selecting an Agent child item should update the page title/subtitle and main surface directly.
+  - `Agent`: future supervised agent workbench for delegated tasks, plans, tool actions, approvals, and progress.
+- 2026-05-16 settings correction: `Brain`, `Rules`, `Integrations`, and `Agent API` are configuration/capability settings and should be grouped under a `Settings` directory in the left sidebar.
+- 2026-05-16 navigation correction: Agent-related navigation belongs in the left sidebar, not as a crowded top tab row inside the page. `Chat`, `Settings`, `Suggestions`, and `Agent` are sibling entries, and `Settings` is a directory containing Brain, Rules, Integrations, and Agent API. `Runs` should not be displayed in current navigation.
 - Integrations should be connector-based. Each connector declares channel type, transport, auth method, permissions, default routing mode, supported commands, and output targets.
 - Default routing modes should include `chat`, `capture`, `command_only`, and later `agent_action`.
 - External messages from IMs, webhooks, agent APIs, or skills should be normalized into InboundMessage records before becoming chat turns, Leads, or agent actions.
@@ -526,8 +558,8 @@ Acceptance criteria:
 
 Acceptance criteria:
 
-- User can open the left-nav Agent entry and switch between Chat, Brain, Rules, Integrations, Agent API, Runs, and Suggestions tabs in one workspace.
-- Agent navigation can host Chat, Brain, Rules, Integrations, Agent API, Runs, and Suggestions without forcing these concepts into the same page.
+- User can open left-nav Chat, Settings, Suggestions, and Agent directly from the same lower assistant/agent section, then open Brain, Rules, Integrations, or Agent API from Settings.
+- Suggestions and Agent are parallel navigation items; Agent is not an expandable container for Suggestions or settings-like surfaces.
 - Integrations lists Telegram as the first connector and leaves room for future office IM connectors.
 - Connector configuration includes credentials, pairing or authorization, allowed senders, default mode, command map, sync/polling status, last error, and enable/disable state.
 - Agent API can later add skill message routes without inventing a second capture model.
@@ -540,13 +572,17 @@ Acceptance criteria:
 
 - SPA should be positioned as a human-like, high-knowledge personal assistant rather than a neutral command processor.
 - The user must have a place to configure SPA's persona and rules. This should include what kind of assistant SPA should be, what problems it should handle directly, what situations require asking first, what should never be done automatically, and how assertive proactive advice should be.
-- Rules are different from prompt skills. Prompt skills describe how a specific task is performed; rules govern SPA's general behavior across Chat, Brain processing, Project Reports, Integrations, Agent API, Runs, and future group workflows.
+- Rules are different from prompt skills. Prompt skills describe how a specific task is performed; rules govern SPA's general behavior across Chat, Brain processing, Project Reports, Integrations, Agent API, proactive Suggestions, future hidden run history, and future group workflows.
 - Rules should support scopes such as global, Project, connector, group, report generation, proactive suggestions, and tool delegation.
 - SPA should use local tools when appropriate: local HTTP API, CLI, MCP, desktop capture, browser extension, local files, and configured local agent surfaces. External services or cloud collaboration sources require explicit connector configuration and permission boundaries.
 - SPA should proactively create suggestions when it finds important signals, risks, stale follow-ups, missing context, weak report evidence, unresolved group contracts, or opportunities to use another tool/person.
 - Proactive suggestions can recommend actions such as asking Codex to inspect code, asking Gemini or another model to reason from a different angle, reading a webpage, capturing a lead, reviewing a Project Report, following up with a group member, or checking progress from cloud collaboration information.
-- SPA may read Project Reports, local knowledge, local Leads/Threads/Evidence, and future cloud group collaboration information to generate proactive suggestions.
+- SPA may read Project Reports, local knowledge, local Leads/Threads/Notes, and future cloud group collaboration information to generate proactive suggestions.
 - A proactive suggestion must include evidence, why now, recommended next action, target tool/channel/person when relevant, confidence, privacy considerations, and whether user approval is required.
+- 2026-05-16 update: Suggestions must not be a feed of every knowledge fragment. SPA should run a scheduled Brain/LLM suggestion scan, default daily, that reviews recent knowledge, open gaps, Leads, and Project context, then uses common-sense judgment to decide whether anything is important enough to surface.
+- The local app may prefilter candidate signals, but final suggestion publication should be decided by the configured LLM using Project relevance, source strength, actionability, urgency/staleness, and whether the user would reasonably benefit from being interrupted.
+- 2026-05-16 implementation note: the app should expose a suggestion scan path that first builds strict local candidates, then asks the configured Brain LLM/prompt to select a small review set. The client may cache the scan result by local day/signature and allow a manual forced refresh from Suggestions.
+- SPA should prefer silence when the evidence is weak, the action is generic, the source is just a neutral fragment, or the suggestion cannot name a clear next step.
 - SPA must not contact coworkers, post to a group, invoke external services, or expose personal artifacts without explicit user approval unless a user-configured rule grants that permission.
 
 Acceptance criteria:
@@ -558,6 +594,7 @@ Acceptance criteria:
 - Proactive suggestions appear as reviewable items with status such as `suggested`, `accepted`, `dismissed`, `snoozed`, or `done`.
 - Each suggestion shows source evidence and the suggested tool/channel/action before the user acts.
 - Tool recommendations distinguish local tools from external/cloud tools.
+- The Suggestions UI should stay simple: show only the short review list of high-value suggestions and the action needed. Do not expose scan mechanics, cadence/source-count dashboards, implementation notes, or prompt/system explanations in the user-facing UI.
 - 2026-05-16 suggestion display requirement: Suggestions should be categorized because different kinds need different prompts, buttons, and target links:
   - `Follow-up`: stale or unprocessed Leads; primary button opens the Lead, prompt asks Brain to process it into an artifact or next action.
   - `Knowledge gap`: unresolved gap threads; primary button opens the Gap, prompt asks for the smallest clarification question and evidence needed.
@@ -565,6 +602,7 @@ Acceptance criteria:
   - `Tool delegation`: work better handled by Codex, browser reading, local CLI/API/MCP, or another model; primary button copies a tool-specific prompt and secondary link opens Chat or the relevant integration.
   - `Knowledge map`: related evidence/leads/questions that should become spatial thinking; primary button opens Whiteboard, prompt asks for cards, relationships, and missing context.
   - `Merge candidate`: local artifact that may later be shared to group/cloud; primary action prepares a privacy-aware merge prompt and must require explicit approval before external sharing.
+- 2026-05-16 simplification: suggestion categories remain product metadata for prompt/action/link behavior, but the main UI should not force the user through category tiles. Each visible item should fit into a compact card with type, reason, small evidence sample, confidence/approval, and one primary action plus at most one secondary action.
 
 ### Brain Configuration
 
@@ -606,7 +644,7 @@ Requirements:
 - Weekly reports are persisted artifacts with week start, week end, title, markdown body, status, selected projects, selected topics, template id, source entry ids, AI review markdown, and human notes.
 - Report status must support `draft` and `ready`.
 - Generating a report happens inside a concrete Project context, then uses the selected report template.
-- Report generation should collect confirmed knowledge plus relevant Leads, Threads, Evidence, and unresolved Gaps within the selected source window.
+- Report generation should collect confirmed knowledge plus relevant Leads, Threads, Notes, and unresolved Gaps within the selected source window.
 - Report generation must distinguish confirmed facts from unconfirmed source candidates and show source-quality warnings before the report is marked `ready`.
 - Report templates must be manageable. Users can import Markdown or DOCX templates; SPA parses them into an internal template format with sections, prompts, required flags, and entry-type hints.
 - Users can edit AI-generated report content before saving.
@@ -616,6 +654,9 @@ Requirements:
 - SPA provides AI review suggestions for a weekly report, but the human decides whether to edit the content or change its status.
 - Report drafts should distinguish progress, risks, decisions, evidence, todos, gaps, and missing signals.
 - Report drafts should not represent unconfirmed ideas as completed results.
+- 2026-05-16 update: Weekly report generation should be template-aligned to the user's real group-report format: progress/metrics, sub-topic progress and next-week plan, reusable conclusions, key insights/thinking, findings/problem-solving cases, PIC thinking reports, and industry references.
+- SPA should encourage weekly report production throughout the week by accumulating candidate material into template slots, showing coverage gaps before Friday, and prompting lightweight capture when a required section lacks evidence.
+- Weekly report encouragement should avoid nagging. The assistant should explain what is already ready, what is missing, and the smallest action needed to complete a useful report.
 - Each Project must support access-token generation. Future external tools can use a project token to read that project's personal knowledge and weekly reports according to token scopes.
 
 Acceptance criteria:
@@ -629,6 +670,7 @@ Acceptance criteria:
 - Project-level weekly Markdown export returns readable Markdown containing matching reports and report metadata.
 - Project access tokens can be created, listed, and revoked from the Project page.
 - CLI weekly generation can create a draft for a given week and project.
+- A Project Report draft can show template-section readiness for progress, insights, findings/problem-solving, PIC thinking, next-week plans, reusable conclusions, and references.
 
 ### Personal Assistance Group Communication
 
@@ -652,12 +694,48 @@ Acceptance criteria:
 - 2026-05-16 merge input decision: V0 has two primary merge lanes. Lane 1 is member weekly reports pushed into the group portal; the PIC can see who has pushed, who has not, and which reports need review. Lane 2 is default-shared group signals such as badcases, ideas, and similar PIC-managed items.
 - This two-lane model intentionally simplifies the V0 design: the portal should not start as a generic group knowledge base, generic collaboration workspace, or all-purpose artifact intake.
 - Weekly report pushes should track member, week, project/scope, push status, source summary, evidence quality, PIC review state, and whether the report produced feedback, group digest content, action proposals, or contracts.
+- 2026-05-16 weekly template merge update: the weekly report lane should be template-aware. It must not treat each weekly push only as a whole document; it should expose template-section coverage and merge by section, sub-topic, and direction.
+- Topic Group weekly synthesis should support these template sections: progress/metrics, this-week sub-topic progress, next-week plan/target, reusable positive/negative conclusions, key insights/thinking, findings/problem-solving rows, PIC thinking by owner/direction, and industry references with key points.
+- Weekly template section state should include ready, weak evidence, missing, conflicting, and accepted. PIC feedback should be able to target a specific section and requested next step.
+- L3, L2, and L1 weekly syntheses should preserve the same section contract so weekly material can roll upward without manual rewriting.
 - Badcases, ideas, and similar group-bound signals are share-default once submitted to the group lane, but they still require provenance, source summary, redaction state, and PIC management before becoming accepted group artifacts or actions.
+- 2026-05-16 signal-feedback decision: feedback should arise naturally from comments on a signal data structure, not from a standalone feedback-first workflow. A pushed idea, badcase, weekly report, or weekly template section should accept comments from PICs or peer members, and comments intended for the source member become pullable feedback events.
+- SPA should implement two collaboration APIs with Merge Portal: push selected signals to the portal's merge request API, and pull relevant feedback from the portal's feedback API.
+- SPA push scope includes ideas, badcases, and weekly reports or weekly report sections. Each push must include route identity, source type, target local signal id, title/summary/body, provenance, redaction state, and idempotency key.
+- SPA feedback pull should use route identity and cursor semantics. Returned feedback must include feedback id, target local signal id, portal source id, author name/key/role, comment body, requested next step when present, visibility, timestamp, and next cursor.
+- Pulled feedback should render under the corresponding local idea, badcase, report section, or thread in SPA, including who gave the feedback. Feedback should not be presented only as a generic notification or separate inbox item.
+- Feedback-bearing signals should not create unlimited back-and-forth loops by default. After feedback is pulled, SPA should offer an LLM compile pipeline that either creates a new/revised idea/thread with feedback provenance and AI supplement, or recommends close/archive with reason.
+- Re-pushing a compiled output back to Merge Portal requires explicit member approval. The compile pipeline must not silently mutate the original signal or automatically start a new sync loop.
+- 2026-05-17 accepted UI/product decision: `Feedback` remains in Merge Portal only as a tracking lens for unresolved or recently pulled feedback. Feedback creation belongs inside the selected signal, weekly report, or weekly template section detail, usually through the right context rail.
+- Merge Portal V0 prototype should expose the collaboration contract in-product: `POST /merge-requests` for SPA push, `GET /feedbacks` for SPA pull, target local signal id for reattachment, feedback author identity, and compile/archive next step.
+- 2026-05-17 user-story-led redesign: the default workspace should be a `PIC Synthesis Desk`, not a set of equal pages. `Signals` should become a source lane/filter inside the desk, `Feedback` a tracking lens, `Actions` an output lens, and Admin/Settings a low-frequency utility.
+- The `PIC Synthesis Desk` should use a three-part layout: left source rail, center synthesis canvas, and right context rail. The center synthesis output and template-section coverage should be more visually important than the source queue.
+- Source rail groups should include weekly pushes, default-shared signals, missing/late contributors, and child Topic Group syntheses for roll-up mode.
+- 2026-05-16 topic group decision: V0 needs Topic Group routing, but Topic Group management is not a high-frequency homepage function. Admins/PICs should access the full left classic collapsible L1/L2/L3 tree and right settings panel from Admin/Settings, while the main PIC workspace shows only a compact Topic Group selector, breadcrumb, or scope chip.
+- Topic Groups support a tree with maximum depth `L1`, `L2`, and `L3`; V0 does not support L4 or arbitrary-depth topic trees.
+- Topic Group keys should be human-readable and hierarchical, such as `growth`, `growth.checkout`, and `growth.checkout.refunds`.
+- Topic Group hierarchy enables layered upward merge: L3 accepted material can merge into its L2 parent, and L2 synthesis can merge into its L1 parent. In the Admin/Settings UI this should appear as collapsible tree navigation plus a simple merge-up target field rather than a separate diagram or flat card list.
+- Topic Group V0 should support adding a top-level L1, inserting a child under L1/L2, saving settings, deleting only leaf Topic Groups, blocking duplicate keys, and blocking child insertion under L3.
+- Local Project/Topic keys are the personal-side counterpart to cloud Topic Group keys. They help SPA recognize a fragment's intended project/topic and can mark it as a local merge-up candidate before the user decides whether to promote it into the portal.
 - Merge outputs should be explicit: accepted proposals become `GroupArtifact`; incomplete proposals become `MergeFeedback`; execution-oriented proposals become `ActionProposal` or `GroupContract`; duplicate or unsafe proposals become rejected/archived decisions with reasons.
-- V0 preparation should produce a concrete contract for `Group`, `GroupMember`, `MemberReportPush`, `GroupArtifact`, `MergeProposal`, `MergeFeedback`, `GroupContract`, and `ActionProposal`.
-- The first portal surface should focus on the PIC merge queue, group-visible merged artifacts, fast structured feedback to contributors, member report summaries, group contracts, unresolved questions, and PIC action proposals.
+- V0 preparation should produce a concrete contract for `Group`, `TopicGroup`, `GroupMember`, `MemberReportPush`, `TopicGroupWeeklySynthesis`, `GroupArtifact`, `MergeProposal`, `MergeFeedback`, `GroupContract`, and `ActionProposal`.
+- The first portal surface should focus on the PIC producing a Topic Group scoped weekly synthesis, while still exposing source review, group-visible merged artifacts, fast structured feedback to contributors, member report summaries, group contracts, unresolved questions, and PIC action proposals.
 - Cloud Group Portal V0 should include these primary pages: Group Home, Merge Inbox, Feedback, Artifacts, Weekly/Reports, Contracts, Action Proposals, Members, and Settings.
 - 2026-05-16 decision: the first V0 prototype should be a PIC `Merge Workbench` rather than the full page inventory. The workbench combines queue, proposal detail, provenance/redaction preview, decision chips, and embedded feedback composer into one review flow.
+- 2026-05-16 expert layout review correction: the queue-driven `Merge Workbench` layout is provisional and should evolve into a `PIC Weekly Synthesis Cockpit`. Topic Group must be visible as compact work scope, not as a full tree on the homepage.
+- 2026-05-16 user correction: Topic Group is not a high-frequency function. Full Topic Group tree and hierarchy editing should live under Admin/Settings; the primary work surface should show only a Topic Group selector, breadcrumb, or scoped chip.
+- 2026-05-16 entry placement correction: Admin/Settings is a low-frequency utility entry and should not appear in the primary business navigation. It should be opened from a conventional top-right settings icon or a left-bottom utility area.
+- UI design direction: the first prototype should use a dense PIC synthesis layout with compact Topic Group scope control, top scope bar, main selected-topic weekly workspace, and sticky context rail. It should not use a chat-first, social-feed, wiki, generic dashboard, broad portal-home layout, queue-first layout that hides the synthesis output, or homepage dominated by Topic Group administration.
+- The selected Topic Group default workspace should be `Weekly Synthesis`, showing push roster, template section coverage, source snippets/provenance, and `TopicGroupWeeklySynthesis` output preview for the selected week.
+- The weekly report lane should appear as source coverage inside Weekly Synthesis rather than the primary navigation model. Badcases, ideas, and similar group-bound signals should live in a `Signals` tab or lane for the selected Topic Group.
+- Topic Group settings should be accessed from Admin/Settings with a classic L1/L2/L3 tree plus selected group identity fields for Topic ID key, name, level, parent, merge-up target, PIC owner, and description.
+- Admin/Settings should configure member push keys. Each member in a Topic Group should have a stable member key so an incoming push can resolve both the Topic Group and contributor from a route such as `growth.checkout/mina`.
+- Push route keys are intentionally human-transferable in V0. The portal shows/copies the computed route, the PIC or admin gives it to the member offline or through existing IM, and the member saves it in their local SPA Project/Topic settings.
+- The canonical push route format is `<topic_group_key>/<member_key>`. The portal resolves `<topic_group_key>` to the Topic Group and `<member_key>` to the contributor/member row inside that Topic Group.
+- A member's local SPA must attach the saved `push_route_key` to every pushed weekly report summary, badcase, idea, merge proposal, action candidate, or contract candidate. Without a route key, SPA can create local drafts but must not present the push as configured.
+- If the portal cannot resolve a route, it should reject the push into an actionable error state such as unknown topic group, unknown member key, disabled member, or route revoked.
+- Admin/Settings must not show real-time weekly operational statistics such as pushed, missing, late, feedback, child count, or routed-item count; those belong in Weekly Synthesis.
+- The right decision rail should become a context rail that changes based on selected member, weekly template section, report, badcase, idea, child Topic Group synthesis, or missing contributor.
 - PIC feedback should be convenient and structured: accept with rationale, reject with reason, request clarification, request evidence, suggest redaction/rewrite, convert to action, or assign/follow up as a group contract.
 - Feedback should preserve routing intent: private to contributor, group-visible note, local PIC note, or sync-back item for the contributor's personal SPA when allowed.
 - V0 must preserve a clear privacy boundary: raw personal Leads, private notes, chat transcripts, and unapproved Project artifacts stay local by default.

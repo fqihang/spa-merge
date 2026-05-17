@@ -21,6 +21,8 @@ Current plan reviewed:
 
 - PIC-first V0 with `MergeProposal`, `MergeFeedback`, `GroupArtifact`, `GroupContract`, and `ActionProposal`.
 - 2026-05-16 update: primary merge inputs are member weekly report pushes plus default-shared badcase/idea items that require PIC management.
+- 2026-05-16 weekly template update: member weekly pushes must be merged by template section and sub-topic/direction, not only reviewed as whole documents.
+- 2026-05-16 signal-feedback update: feedback should be generated as comments on the source signal and pulled back into the member's SPA, where it attaches under the original local signal and drives LLM compile or close/archive.
 - Primary pages: Home, Merge Inbox, Feedback, Artifacts, Reports, Contracts, Actions, Members, Settings.
 - First proposed slice: simulated approved merge proposals -> PIC decision -> artifacts or feedback -> Home -> action/contract.
 
@@ -35,6 +37,8 @@ flowchart TD
   O3["O3: Contributors need clear next steps without exposing raw notes"]
   O4["O4: Merged signals need to become coordinated action"]
   O5["O5: The group needs provenance and privacy trust"]
+  O6["O6: PIC needs template-section coverage for weekly synthesis"]
+  O7["O7: Feedback needs to stay signal-native and bounded"]
 
   Outcome --> O1
   Outcome --> O0
@@ -42,6 +46,8 @@ flowchart TD
   Outcome --> O3
   Outcome --> O4
   Outcome --> O5
+  Outcome --> O6
+  Outcome --> O7
 
   O0 --> S01["Weekly report push tracker by member/week/project"]
   O0 --> S02["Missing/late push follow-up"]
@@ -66,6 +72,16 @@ flowchart TD
   O5 --> S51["Provenance panel on every merge decision"]
   O5 --> S52["Redaction preview before group visibility"]
   O5 --> S53["Audit trail for merge, feedback, and visibility decisions"]
+
+  O6 --> S61["Weekly template coverage matrix by topic/week"]
+  O6 --> S62["Section states: ready, weak, missing, conflict, accepted"]
+  O6 --> S63["Section-specific feedback for metric, plan, analysis, solution, reference"]
+  O6 --> S64["TopicGroupWeeklySynthesis roll-up from L3 to L2 to L1"]
+
+  O7 --> S71["Signal comments become feedback events"]
+  O7 --> S72["SPA pulls feedback by route and cursor"]
+  O7 --> S73["Feedback attaches under local source signal"]
+  O7 --> S74["LLM compile creates new idea or closes/archive thread"]
 ```
 
 ## Review Findings
@@ -106,7 +122,19 @@ Recommendation:
 - First experiment should measure feedback usage rate, time-to-feedback, and contributor comprehension.
 - Do not over-invest in Reports until the merge/feedback loop proves useful.
 
-### Finding 4: The central spine should start with `MergeProposal`, not `GroupArtifact`
+### Finding 4: Feedback should not be designed as a standalone message product
+
+Assessment:
+
+- Strong correction. Feedback is more natural when it is a comment on the signal that needs improvement.
+- A separate Feedback page is still useful as a tracking lens, but if it becomes the main creation surface, the product drifts toward chat/task inbox behavior.
+
+Recommendation:
+
+- Treat `SignalComment` as the primary interaction and `FeedbackEvent` as the sync/delivery contract.
+- After feedback is pulled into SPA, require a compile or close/archive step before another portal push.
+
+### Finding 5: The central spine should start with `MergeProposal`, not `GroupArtifact`
 
 Assessment:
 
@@ -146,6 +174,32 @@ Riskiest assumption:
 Test:
 
 - Simulate one reporting week with 5 members and mixed push states; ask PIC to identify missing reports, weak reports, and report-derived action candidates in under 5 minutes.
+
+### O0A: PIC needs template-section coverage for weekly synthesis
+
+Description:
+
+- The weekly template requires progress/metrics, this-week progress, next-week plan, reusable conclusions, key insights/thinking, findings/problem-solving, PIC thinking, and references. The PIC needs to know which sections are ready, weak, missing, or conflicting before merging upward.
+
+Evidence:
+
+- The user's weekly template explicitly defines these sections and repeats sub-topic/direction updates.
+- Topic Group merge requires L3/L2/L1 roll-up; without a consistent section contract, each parent PIC must rewrite child reports manually.
+
+Potential solutions:
+
+- Weekly template coverage matrix by Topic Group, member, and section.
+- Section states: ready, weak evidence, missing, conflict, accepted.
+- Section-specific feedback composer tied to missing metrics, next-week plan, analysis/solution, references, or PIC thinking.
+- `TopicGroupWeeklySynthesis` output that preserves section-level provenance.
+
+Riskiest assumption:
+
+- PICs prefer reviewing section coverage and direction-level synthesis over opening full weekly report documents.
+
+Test:
+
+- Simulate 5 member weekly pushes using the template, ask PIC to produce a Topic Group weekly synthesis, and compare member-document review versus section-coverage review on time, confidence, and missing-section detection.
 
 ### O1: PIC needs fast confidence to merge or reject
 
@@ -278,18 +332,19 @@ Test:
 
 Current focus:
 
-- Priority opportunity: O2 PIC needs feedback to be easy and actionable.
-- Why: merge exists only if the PIC can improve or reject weak contributions without creating chat overhead. This is the key new behavior, and it is riskier than basic accept/reject.
+- Priority opportunity: O0A PIC needs template-section coverage for weekly synthesis, paired with O2 feedback that is easy and actionable.
+- Why: the weekly template shows that merge is section-level synthesis, not document intake. Feedback still matters, but it should now attach to specific template gaps.
 
 Opportunity ranking:
 
 | Rank | Opportunity | Impact | Confidence | Effort | Note |
 | --- | --- | --- | --- | --- | --- |
-| 1 | O2 Feedback is easy/actionable | High | Medium | Medium | Core differentiator and riskiest behavior |
-| 2 | O1 PIC can merge/reject confidently | High | High | Medium | Required for every workflow |
-| 3 | O5 Provenance/privacy trust | High | Medium | Medium | Gating condition for group visibility |
-| 4 | O4 Signals become action | High | Medium | Medium | Proves group outcome after merge |
-| 5 | O3 Contributor response loop | Medium | Low | Medium | Important, but can be simulated after PIC loop |
+| 1 | O0A Template-section coverage | High | High | Medium | Required to turn weekly pushes into synthesis |
+| 2 | O2 Feedback is easy/actionable | High | Medium | Medium | Must attach to section-specific gaps |
+| 3 | O1 PIC can merge/reject confidently | High | High | Medium | Required for every workflow |
+| 4 | O5 Provenance/privacy trust | High | Medium | Medium | Gating condition for group visibility |
+| 5 | O4 Signals become action | High | Medium | Medium | Proves group outcome after merge |
+| 6 | O3 Contributor response loop | Medium | Low | Medium | Important, but can be simulated after PIC loop |
 
 ## Recommended Scope Adjustment
 
@@ -314,6 +369,7 @@ Keep these as deferred or lightweight:
 
 | Experiment | Assumption | Test method | Success criteria | Status |
 | --- | --- | --- | --- | --- |
+| Weekly template coverage simulation | PIC can identify section gaps faster than reading full reports | 5 member pushes mapped to template sections | PIC identifies missing/weak/conflicting sections in under 10 minutes | Planned |
 | Weekly push status simulation | PIC can quickly see who pushed and what needs review | 5-member reporting week with mixed push states | PIC identifies missing/late pushes and weak reports in under 5 minutes | Planned |
 | PIC merge review simulation | PIC can decide from summary/provenance | 10 simulated items across weekly reports, badcases, and ideas | Median decision under 2 minutes; PIC confidence >= 4/5 | Planned |
 | Structured feedback usability | Templates are faster and useful | Compare template composer vs free-form chat | Feedback under 90 seconds; contributor understands next step >= 80% | Planned |

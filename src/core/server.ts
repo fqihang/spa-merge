@@ -9,13 +9,23 @@ import type {
   BrainPromptKey,
   BrainPromptPatch,
   BrainProvider,
+  ClipboardJudgeInput,
+  ClipboardJudgeResponse,
   ChatKnowledgeSource,
   ChatMessageInput,
   ChatMode,
+  Lead,
+  MemoryEntry,
+  ProactiveSuggestion,
+  ProactiveSuggestionConfidence,
+  Project,
+  SuggestionScanResponse,
+  Thread,
   WhiteboardCanvas,
   WeeklyTemplateSpaFormat
 } from "../shared/types";
 import { runOpenAICompatibleChatCompletion } from "./brain";
+import type { OpenAICompatibleChatMessage } from "./brain";
 import { MemoryStore, resolveDbPath } from "./db";
 import { captureImageLead, resolveLeadImageDir } from "./lead-assets";
 import { TelegramIntegrationWorker } from "./telegram";
@@ -28,8 +38,11 @@ import {
   inboundMessageStatuses,
   inboundRouteModes,
   leadStatuses,
+  proactiveSuggestionConfidences,
   projectAccessTokenScopes,
   projectKinds,
+  projectTopicKeyKinds,
+  projectTopicKeyMatchTypes,
   whiteboardStatuses,
   weeklyImportFormats,
   weeklyReportStatuses,
@@ -167,6 +180,20 @@ const projectAccessTokenSchema = z.object({
   expires_at: z.string().optional()
 });
 
+const projectTopicKeySchema = z
+  .object({
+    key: z.string().min(1),
+    label: z.string().optional(),
+    kind: z.enum(projectTopicKeyKinds).optional(),
+    match_type: z.enum(projectTopicKeyMatchTypes).optional(),
+    enabled: z.boolean().optional(),
+    merge_trigger: z.boolean().optional(),
+    merge_target_key: z.string().optional()
+  })
+  .strict();
+
+const projectTopicKeyPatchSchema = projectTopicKeySchema.partial();
+
 const projectStatusSchema = z.enum(["active", "paused", "archived"]);
 
 const createProjectSchema = z.object({
@@ -226,9 +253,12 @@ const createImageLeadSchema = z
     content_base64: z.string().min(1).optional(),
     filename: z.string().optional(),
     caption: z.string().optional(),
+    summary: z.string().optional(),
     source: z.string().optional(),
     project: z.string().nullable().optional(),
     topics: z.array(z.string()).optional(),
+    knowledge_tags: z.array(z.string()).optional(),
+    classification_tags: z.array(z.string()).optional(),
     meta: z.record(z.string(), z.unknown()).optional()
   })
   .refine(
@@ -364,10 +394,12 @@ const brainPromptMapPatchSchema = z
   .object({
     chat_assistant: brainPromptPatchValueSchema.optional(),
     lead_triage: brainPromptPatchValueSchema.optional(),
+    clipboard_judge: brainPromptPatchValueSchema.optional(),
     thread_proposal: brainPromptPatchValueSchema.optional(),
     gap_question: brainPromptPatchValueSchema.optional(),
     weekly_draft: brainPromptPatchValueSchema.optional(),
-    merge_knowledge: brainPromptPatchValueSchema.optional()
+    merge_knowledge: brainPromptPatchValueSchema.optional(),
+    suggestion_scan: brainPromptPatchValueSchema.optional()
   })
   .strict();
 
@@ -390,6 +422,18 @@ const brainTestSchema = z
   .strict()
   .optional();
 
+const clipboardJudgeSchema = z
+  .object({
+    kind: z.enum(["text", "link", "image", "document"]),
+    text: z.string().optional(),
+    preview: z.string().optional(),
+    data_url: z.string().optional(),
+    mime_type: z.string().optional(),
+    filename: z.string().optional(),
+    path: z.string().optional()
+  })
+  .strict();
+
 const chatMessageSchema = z
   .object({
     role: z.enum(["user", "assistant"]),
@@ -404,6 +448,13 @@ const chatRequestSchema = z
     messages: z.array(chatMessageSchema).max(20).optional()
   })
   .strict();
+
+const suggestionScanSchema = z
+  .object({
+    force: z.boolean().optional().default(false)
+  })
+  .strict()
+  .optional();
 
 const telegramConfigPatchSchema = z
   .object({
@@ -555,6 +606,44 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.post("/brain/clipboard-judge", async (request, response, next) => {
+    try {
+      const input = clipboardJudgeSchema.parse(request.body);
+      const selected = selectChatProvider(store);
+
+      if (!selected.configured) {
+        response.json(buildClipboardJudgeFallback(input, selected.provider, selected.reason));
+        return;
+      }
+
+      const config = store.getBrainProviderConfig(selected.provider);
+      const prompts = store.getBrainPrompts();
+
+      try {
+        const result = await runOpenAICompatibleChatCompletion(
+          config,
+          [
+            { role: "system", content: prompts.prompts.clipboard_judge.prompt },
+            buildClipboardJudgeUserMessage(input)
+          ],
+          { timeoutMs: 18_000 }
+        );
+
+        response.json(applyClipboardJudgeResult(input, result.content, config.provider, result.model));
+      } catch (judgeError) {
+        response.json(
+          buildClipboardJudgeFallback(
+            input,
+            selected.provider,
+            judgeError instanceof Error ? judgeError.message : "clipboard_judge_failed"
+          )
+        );
+      }
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/chat", async (request, response, next) => {
     try {
       const input = chatRequestSchema.parse(request.body);
@@ -602,6 +691,46 @@ export function createServer(store = new MemoryStore()) {
           }))
         }
       });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/suggestions/scan", async (request, response, next) => {
+    try {
+      suggestionScanSchema.parse(request.body);
+      const candidates = buildSuggestionCandidates(store);
+      const selected = selectChatProvider(store);
+
+      if (!selected.configured || candidates.length === 0) {
+        response.json({
+          suggestions: candidates.slice(0, 3),
+          scanned_at: new Date().toISOString(),
+          source: "local_prefilter",
+          provider: selected.provider,
+          reason: candidates.length === 0 ? "no_candidates" : selected.reason
+        } satisfies SuggestionScanResponse);
+        return;
+      }
+
+      const config = store.getBrainProviderConfig(selected.provider);
+      const prompts = store.getBrainPrompts();
+      const result = await runOpenAICompatibleChatCompletion(
+        config,
+        [
+          { role: "system", content: prompts.prompts.suggestion_scan.prompt },
+          { role: "user", content: formatSuggestionScanInput(candidates) }
+        ],
+        { timeoutMs: 35_000 }
+      );
+
+      response.json({
+        suggestions: applySuggestionJudgment(candidates, result.content),
+        scanned_at: new Date().toISOString(),
+        source: "llm",
+        provider: config.provider,
+        model: result.model
+      } satisfies SuggestionScanResponse);
     } catch (error) {
       next(error);
     }
@@ -831,6 +960,41 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.get("/projects/:id/topic-keys", (request, response, next) => {
+    try {
+      response.json(store.listProjectTopicKeys(request.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/projects/:id/topic-keys", (request, response, next) => {
+    try {
+      const input = projectTopicKeySchema.parse(request.body);
+      response.status(201).json(store.createProjectTopicKey(request.params.id, input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/projects/:id/topic-keys/:keyId", (request, response, next) => {
+    try {
+      const patch = projectTopicKeyPatchSchema.parse(request.body);
+      response.json(store.updateProjectTopicKey(request.params.id, request.params.keyId, patch));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete("/projects/:id/topic-keys/:keyId", (request, response, next) => {
+    try {
+      store.deleteProjectTopicKey(request.params.id, request.params.keyId);
+      response.status(204).end();
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/projects/:id/reports/weekly/export", async (request, response, next) => {
     try {
       const query = projectWeeklyExportQuerySchema.parse(request.query);
@@ -1025,6 +1189,390 @@ function selectChatProvider(store: MemoryStore): { provider: BrainProvider; conf
   if (!config.base_url.trim()) return { provider, configured: false, reason: "missing_base_url" };
   if (!config.model.trim()) return { provider, configured: false, reason: "missing_model" };
   return { provider, configured: true };
+}
+
+function buildClipboardJudgeUserMessage(input: ClipboardJudgeInput): OpenAICompatibleChatMessage {
+  const text = [
+    "请判断这份 clipboard 候选内容，生成短标题、知识标签和项目/主题标签。",
+    `kind: ${input.kind}`,
+    input.mime_type ? `mime_type: ${input.mime_type}` : "",
+    input.filename ? `filename: ${input.filename}` : "",
+    input.path ? `path: ${input.path}` : "",
+    input.preview ? `preview: ${truncateForPrompt(input.preview, 600)}` : "",
+    input.text ? `text: ${truncateForPrompt(input.text, 1_600)}` : "",
+    "只输出 JSON。"
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  if (input.kind === "image" && input.data_url?.startsWith("data:")) {
+    return {
+      role: "user",
+      content: [
+        { type: "text", text },
+        { type: "image_url", image_url: { url: input.data_url } }
+      ]
+    };
+  }
+
+  return { role: "user", content: text };
+}
+
+function applyClipboardJudgeResult(
+  input: ClipboardJudgeInput,
+  content: string,
+  provider: BrainProvider,
+  model: string
+): ClipboardJudgeResponse {
+  const parsed = parseClipboardJudgeResult(content);
+  if (!parsed) {
+    return buildClipboardJudgeFallback(input, provider, "invalid_llm_json");
+  }
+
+  const coreTitle = sanitizeClipboardJudgeTitle(parsed.title) || fallbackClipboardJudgeCoreTitle(input);
+  const summary = typeof parsed.summary === "string" && parsed.summary.trim() ? truncateForPrompt(parsed.summary, 180) : undefined;
+  return {
+    title: `clipboard:${coreTitle}(from AI)`,
+    summary: summary || `clipboard:${coreTitle}(from AI)`,
+    knowledge_tags: normalizeClipboardJudgeTags(parsed.knowledge_tags).slice(0, 5),
+    classification_tags: normalizeClipboardJudgeTags(parsed.classification_tags).slice(0, 3),
+    confidence: normalizeClipboardJudgeConfidence(parsed.confidence),
+    source: "llm",
+    provider,
+    model,
+    raw_response: content
+  };
+}
+
+function parseClipboardJudgeResult(content: string):
+  | {
+      title?: unknown;
+      summary?: unknown;
+      knowledge_tags?: unknown;
+      classification_tags?: unknown;
+      confidence?: unknown;
+    }
+  | undefined {
+  const jsonText = extractFirstJsonObject(content);
+  if (!jsonText) return undefined;
+  try {
+    const value = JSON.parse(jsonText) as unknown;
+    return value && typeof value === "object"
+      ? (value as {
+          title?: unknown;
+          summary?: unknown;
+          knowledge_tags?: unknown;
+          classification_tags?: unknown;
+          confidence?: unknown;
+        })
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function buildClipboardJudgeFallback(
+  input: ClipboardJudgeInput,
+  provider?: BrainProvider,
+  reason?: string
+): ClipboardJudgeResponse {
+  const coreTitle = fallbackClipboardJudgeCoreTitle(input);
+  return {
+    title: `clipboard:${coreTitle}`,
+    summary: `clipboard:${coreTitle}`,
+    knowledge_tags: fallbackClipboardJudgeTags(input.kind),
+    classification_tags: [],
+    confidence: "low",
+    source: "fallback",
+    provider,
+    reason
+  };
+}
+
+function fallbackClipboardJudgeCoreTitle(input: ClipboardJudgeInput): string {
+  const candidate = input.preview || input.filename || input.text || input.path || input.kind;
+  return sanitizeClipboardJudgeTitle(candidate) || input.kind;
+}
+
+function sanitizeClipboardJudgeTitle(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value
+    .replace(/^clipboard:/i, "")
+    .replace(/\(from ai\)$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!normalized) return undefined;
+  return truncateForPrompt(normalized, 64);
+}
+
+function normalizeClipboardJudgeTags(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value
+        .map((item) => (typeof item === "string" ? item.trim() : ""))
+        .filter(Boolean)
+        .map((item) => truncateForPrompt(item, 32))
+    )
+  ];
+}
+
+function normalizeClipboardJudgeConfidence(value: unknown): ClipboardJudgeResponse["confidence"] {
+  return value === "high" || value === "medium" || value === "low" ? value : "medium";
+}
+
+function fallbackClipboardJudgeTags(kind: ClipboardJudgeInput["kind"]): string[] {
+  if (kind === "link") return ["clipboard", "link"];
+  if (kind === "document") return ["clipboard", "document reference", "note"];
+  if (kind === "image") return ["clipboard", "image", "note"];
+  return ["clipboard", "note"];
+}
+
+const suggestionTypeLabels: Record<string, string> = {
+  progress: "Progress",
+  risk: "Risk",
+  idea: "Idea",
+  evidence: "Note",
+  badcase: "Negative note",
+  goodcase: "Positive note",
+  decision: "Decision",
+  todo: "Todo",
+  gap: "Gap",
+  note: "Note"
+};
+
+function buildSuggestionCandidates(store: MemoryStore): ProactiveSuggestion[] {
+  const entries = store.listEntries({ limit: 500 });
+  const leads = store.listLeads({ limit: 500 });
+  const threads = store.listThreads({ limit: 500 });
+  const projects = store.listProjects().filter((project) => project.name !== "Inbox");
+  const suggestions: ProactiveSuggestion[] = [];
+
+  const openLead = leads.find(
+    (lead) =>
+      (lead.status === "inbox" || lead.status === "triaged") &&
+      lead.raw_content.trim().length > 40 &&
+      hoursSinceIso(lead.updated_at || lead.created_at) >= 12
+  );
+  if (openLead) {
+    suggestions.push({
+      id: `follow-up-${openLead.id}`,
+      kind: "follow_up",
+      title: `Process "${openLead.summary || "new lead"}"`,
+      summary: "This lead is still waiting for routing. Decide whether it should become a note, an idea, a gap, or a follow-up task.",
+      evidence: [
+        `Lead status: ${openLead.status}`,
+        truncateForPrompt(openLead.raw_content || openLead.summary, 120),
+        openLead.knowledge_tags.length ? `Knowledge tags: ${openLead.knowledge_tags.slice(0, 3).join(", ")}` : "No reviewed knowledge tag yet"
+      ],
+      prompt: `Process this Lead into the right artifact. Preserve source truth, identify whether it is a note, idea, gap, decision, todo, or follow-up, and recommend the next user-visible action:\n\n${openLead.raw_content}`,
+      confidence: "high",
+      approval: "local",
+      target: { kind: "lead", id: openLead.id }
+    });
+  }
+
+  const openGap = threads.find(
+    (thread) =>
+      thread.type === "gap" &&
+      thread.status === "open" &&
+      [thread.question, thread.description, thread.title].join(" ").trim().length > 12
+  );
+  if (openGap) {
+    suggestions.push({
+      id: `gap-${openGap.id}`,
+      kind: "knowledge_gap",
+      title: `Clarify "${openGap.title}"`,
+      summary: "An unresolved gap is blocking cleaner knowledge compilation. Turn it into one precise question or a small evidence request.",
+      evidence: [
+        openGap.question || openGap.description || "Open gap without a clear question",
+        openGap.classification_tags[0] ? `Project/topic: ${openGap.classification_tags[0]}` : "No project/topic classification",
+        `Status: ${openGap.status}`
+      ],
+      prompt: `Help me resolve this knowledge gap. Ask the smallest useful clarification question and suggest what evidence would close it:\n\n${openGap.question || openGap.description || openGap.title}`,
+      confidence: "medium",
+      approval: "local",
+      target: { kind: "thread", id: openGap.id, threadType: openGap.type }
+    });
+  }
+
+  const activeProject = projects.find((project) => {
+    if (project.status !== "active") return false;
+    const projectEvidenceCount = entries.filter((entry) => entry.project === project.name && entry.status !== "archived").length;
+    const projectLeadCount = leads.filter((lead) => lead.classification_tags.includes(project.name)).length;
+    return projectEvidenceCount + projectLeadCount >= 3;
+  });
+  if (activeProject) {
+    const projectEvidence = entries.filter((entry) => entry.project === activeProject.name && entry.status !== "archived").slice(0, 4);
+    suggestions.push({
+      id: `report-${activeProject.id}`,
+      kind: "report_review",
+      title: `Check report readiness for ${activeProject.name}`,
+      summary: "A Project workspace should be able to produce a source-backed report. Review whether the recent notes are enough before drafting.",
+      evidence:
+        projectEvidence.length > 0
+          ? projectEvidence.map((entry) => `${suggestionTypeLabels[entry.type]}: ${truncateForPrompt(entry.summary || entry.raw_content, 92)}`)
+          : [`${activeProject.entry_count} total project entries`, "No recent reviewed notes surfaced in this view"],
+      prompt: `Review report readiness for project "${activeProject.name}". Summarize available notes, missing source material, risky claims, and the next best report action.`,
+      confidence: projectEvidence.length >= 3 ? "medium" : "low",
+      approval: "local",
+      target: { kind: "project", id: activeProject.id, name: activeProject.name }
+    });
+  }
+
+  const evidenceGroup = findRelatedEvidenceGroupForSuggestions(entries);
+  if (evidenceGroup.length >= 3) {
+    const evidenceEntry = evidenceGroup[0];
+    suggestions.push({
+      id: `map-${evidenceEntry.id}`,
+      kind: "knowledge_map",
+      title: "Map a cluster of related notes",
+      summary: "Multiple related notes may be easier to reason about spatially with questions and relationships around them.",
+      evidence: [
+        `${suggestionTypeLabels[evidenceEntry.type]}: ${truncateForPrompt(evidenceEntry.summary || evidenceEntry.raw_content, 110)}`,
+        `${evidenceGroup.length} related notes`,
+        evidenceEntry.topics.length ? `Topics: ${evidenceEntry.topics.slice(0, 3).join(", ")}` : "No topic tags"
+      ],
+      prompt: `Create a whiteboard thinking map around these related notes. Include known facts, open questions, relationships, missing context, and recommended next cards:\n\n${evidenceGroup.map((entry) => `- ${entry.summary || entry.raw_content}`).join("\n")}`,
+      confidence: "medium",
+      approval: "local",
+      target: { kind: "whiteboard" }
+    });
+  }
+
+  const toolSource = ([...leads, ...entries] as Array<Lead | MemoryEntry>).find((item) =>
+    [item.summary, item.raw_content].join(" ").match(/code|bug|404|api|开发|编程|报错|实现|测试/i)
+  );
+  if (toolSource) {
+    suggestions.push({
+      id: `tool-${toolSource.id}`,
+      kind: "tool",
+      title: "Delegate technical investigation to Codex",
+      summary: "This looks like code inspection, reproduction, or local implementation work, so SPA should package it as a tool prompt instead of only chatting.",
+      evidence: [
+        truncateForPrompt(toolSource.summary || toolSource.raw_content, 120),
+        "Suggested tool: Codex/local code workspace",
+        "Requires user approval before invoking external or workspace-changing action"
+      ],
+      prompt: `Codex task prompt:\n\nInspect the local SPA codebase for the issue described below. Reproduce if possible, make the smallest safe fix, update PRD/change log if the behavior changes, and run typecheck/build.\n\nContext:\n${toolSource.raw_content}`,
+      confidence: "medium",
+      approval: "approval_required",
+      target: { kind: "agent", tab: "chat" }
+    });
+  }
+
+  const reviewedIdea = threads.find((thread) => {
+    if (thread.type !== "idea" || thread.status === "archived") return false;
+    const text = [thread.title, thread.description, thread.problem, thread.classification_tags.join(" ")].join(" ").toLocaleLowerCase();
+    return /group|merge|share|cloud|portal|pic|团队|协作|共享|合并/.test(text);
+  });
+  if (reviewedIdea) {
+    suggestions.push({
+      id: `merge-${reviewedIdea.id}`,
+      kind: "merge_candidate",
+      title: "Prepare a shareable merge candidate",
+      summary: "Some local thinking may later be promoted into a group portal, but it needs privacy review and a clean summary first.",
+      evidence: [`Idea: ${reviewedIdea.title}`, "Destination: future group/cloud portal", "External sharing requires explicit approval"],
+      prompt: "Prepare this as a possible group merge candidate. Separate private context from shareable facts, list source evidence, open questions, suggested group action, and privacy risks.",
+      confidence: "low",
+      approval: "external_approval",
+      target: { kind: "thread", id: reviewedIdea.id, threadType: reviewedIdea.type }
+    });
+  }
+
+  return suggestions;
+}
+
+function formatSuggestionScanInput(candidates: ProactiveSuggestion[]): string {
+  return [
+    "请判断以下预筛候选是否真的值得在 Suggestions 页面展示。",
+    "只从候选中选择，不要创造新建议。普通碎片、证据弱、没有明确下一步、重复或不值得打扰用户的候选都不要选。",
+    "输出严格 JSON。",
+    "",
+    JSON.stringify(
+      candidates.map((candidate) => ({
+        id: candidate.id,
+        type: candidate.kind,
+        title: candidate.title,
+        reason: candidate.summary,
+        evidence: candidate.evidence,
+        target: candidate.target,
+        approval: candidate.approval,
+        current_confidence: candidate.confidence
+      })),
+      null,
+      2
+    )
+  ].join("\n");
+}
+
+function applySuggestionJudgment(candidates: ProactiveSuggestion[], content: string): ProactiveSuggestion[] {
+  const parsed = parseSuggestionJudgment(content);
+  if (!parsed) return candidates.slice(0, 3);
+  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+
+  return parsed.selected
+    .slice(0, 3)
+    .map((item) => {
+      const candidate = byId.get(item.id);
+      if (!candidate) return undefined;
+      return {
+        ...candidate,
+        title: typeof item.title === "string" && item.title.trim() ? truncateForPrompt(item.title, 120) : candidate.title,
+        summary: typeof item.summary === "string" && item.summary.trim() ? truncateForPrompt(item.summary, 260) : candidate.summary,
+        confidence: normalizeSuggestionConfidence(item.confidence) ?? candidate.confidence
+      };
+    })
+    .filter((item): item is ProactiveSuggestion => Boolean(item));
+}
+
+function parseSuggestionJudgment(content: string): { selected: Array<{ id: string; title?: string; summary?: string; confidence?: unknown }> } | undefined {
+  const jsonText = extractFirstJsonObject(content);
+  if (!jsonText) return undefined;
+  try {
+    const value = JSON.parse(jsonText) as unknown;
+    if (!value || typeof value !== "object" || !("selected" in value) || !Array.isArray(value.selected)) return undefined;
+    return {
+      selected: value.selected
+        .map((item) => (item && typeof item === "object" && "id" in item && typeof item.id === "string" ? item : undefined))
+        .filter((item): item is { id: string; title?: string; summary?: string; confidence?: unknown } => Boolean(item))
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+function extractFirstJsonObject(content: string): string | undefined {
+  const start = content.indexOf("{");
+  const end = content.lastIndexOf("}");
+  if (start === -1 || end <= start) return undefined;
+  return content.slice(start, end + 1);
+}
+
+function normalizeSuggestionConfidence(value: unknown): ProactiveSuggestionConfidence | undefined {
+  return proactiveSuggestionConfidences.includes(value as ProactiveSuggestionConfidence) ? (value as ProactiveSuggestionConfidence) : undefined;
+}
+
+function hoursSinceIso(value: string): number {
+  const time = new Date(value).getTime();
+  if (!Number.isFinite(time)) return 0;
+  return (Date.now() - time) / (1000 * 60 * 60);
+}
+
+function findRelatedEvidenceGroupForSuggestions(entries: MemoryEntry[]): MemoryEntry[] {
+  const evidence = entries.filter((entry) => ["evidence", "badcase", "goodcase"].includes(entry.type) && entry.status !== "archived");
+  const groups = new Map<string, MemoryEntry[]>();
+
+  for (const entry of evidence) {
+    const keys = [entry.project ? `project:${entry.project}` : "", ...entry.topics.map((topic) => `topic:${topic.toLocaleLowerCase()}`)].filter(Boolean);
+    for (const key of keys) {
+      const group = groups.get(key) ?? [];
+      group.push(entry);
+      groups.set(key, group);
+    }
+  }
+
+  return [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
 }
 
 function collectChatSources(store: MemoryStore, from: Date, to: Date, query: string): ChatKnowledgeSource[] {

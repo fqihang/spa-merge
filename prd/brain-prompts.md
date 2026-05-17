@@ -83,11 +83,16 @@ Behavior requirements:
 
 - Scan for signals such as stale follow-ups, unresolved gaps, weak report evidence, risky assumptions, missing source material, group contract drift, or a question better handled by another tool/person.
 - Produce a suggestion only when it has enough source evidence and a clear next action.
+- Do not convert every knowledge fragment into a suggestion. Prefer silence unless the candidate passes a common-sense usefulness threshold.
+- Run as a scheduled scan by default daily. The scan input should group recent Leads, Threads, Notes, Project context, and recent report state so the model can judge relevance in context rather than item by item.
+- The model should reject most weak candidates. It should consider Project importance, source strength, unresolved risk, staleness, actionability, user interruption cost, privacy risk, and whether the same idea already exists elsewhere.
 - Include: source evidence, why now, recommended action, target tool/channel/person, expected benefit, confidence, privacy considerations, and required approval.
 - Recommend local tools first when they are sufficient, such as SPA API/CLI/MCP, Codex, local files, browser capture, or Project Reports.
 - Recommend external/cloud tools or coworker/group follow-up only with explicit permission and clear rationale.
 - Never present proactive advice as an accomplished action. It is a reviewable suggestion until the user accepts it or a rule explicitly authorizes the action.
 - 2026-05-16 update: classify each proactive suggestion into one of the user-facing types `follow_up`, `knowledge_gap`, `report_review`, `tool`, `knowledge_map`, or `merge_candidate`. The type determines the suggested prompt style, primary action, target link, and approval requirement.
+- 2026-05-16 update: suggestions should be returned as a small review set, not a category report. Each accepted suggestion should include the compact UI payload: title, type, reason, 1 to 3 evidence snippets, confidence, approval requirement, target, and a suggested prompt/action packet.
+- 2026-05-16 implementation update: add a dedicated `suggestion_scan` Brain prompt that receives strict local candidates and returns JSON with selected candidate IDs, optional rewritten title/summary, and confidence. It must be allowed to return an empty set.
 - For tool suggestions, write the prompt as a handoff packet for the target tool, not as a generic assistant message. Include source context, expected output, allowed actions, and verification expectation.
 - For merge-candidate suggestions, separate private local context from shareable facts and explicitly mark privacy risks before any group/cloud action is taken.
 
@@ -104,8 +109,27 @@ Behavior requirements:
 - Extract project/topic classification tags.
 - Produce a restrained one-sentence summary.
 - Avoid exaggeration and fabrication.
-- 2026-05-16 update: if a lead is a captured webpage, image, selected text, bookmark, or reference and there is no clear idea/gap/risk/decision signal, classify it as neutral Evidence instead of leaving it as an untyped note.
+- Respect configured Project/Topic routing keys as classification context when they are provided by the local system. Treat key matches as evidence-backed hints, not model guesses.
+- If a matched key carries a merge-trigger flag, mark the lead or derived artifact as a local merge-candidate seed only. Do not imply that SPA has uploaded, shared, or merged it into a group.
+- 2026-05-16 update: if a lead is a captured webpage, image, selected text, bookmark, document reference, or clipboard fragment and there is no clear idea/gap/risk/decision signal, classify it as a neutral Note instead of leaving it as an untyped fragment. Internal type values may still use `evidence`, but Brain-facing wording should describe these as Notes: saved webpages, screenshots, selected text, document references, observations, proof points, positive cases, or negative cases.
 - 2026-05-15 image lead update: when the Lead modality is `image`, use only provided caption, source URL/filename, OCR, or explicit extracted visual description as evidence. If no visual extraction exists yet, do not infer image contents from the filename alone; tag it as an image/visual signal and ask for context or queue future vision/OCR processing.
+
+### Clipboard Judge
+
+Goal:
+
+- Before a user-confirmed clipboard capture becomes an Inbox Lead, use Brain/LLM judgment to generate a specific title and tags.
+
+Behavior requirements:
+
+- Accept clipboard candidates for text, links, screenshots/images, and local document references.
+- Produce strict JSON with `title`, `knowledge_tags`, `classification_tags`, and `confidence`.
+- The title must be specific to the content and must not be a generic phrase such as `Clipboard screenshot`.
+- When the result is used as the Lead title, display it as `clipboard:<specific title>(from AI)`.
+- For screenshots/images, use vision input when the active provider supports it; otherwise rely only on preview metadata and remain conservative.
+- Do not fabricate business facts, projects, or topics that are not visible in the content.
+- Return at most 5 knowledge tags and at most 3 classification/project-topic tags.
+- If Brain is unavailable or the output is invalid, fallback local naming is allowed and should not block the user-confirmed save.
 
 ### IM Lead Normalization
 
@@ -192,6 +216,9 @@ Behavior requirements:
 - Include progress, risks, decisions, evidence, and next-week plans.
 - Keep facts conservative.
 - Do not present unconfirmed ideas as completed outcomes.
+- Align drafts to the user's real group weekly-update template when available: progress/metrics, sub-topic achievements and next-week targets, reusable conclusions, key insights/thinking, findings/problem-solving cases, PIC thinking reports, and industry references.
+- Surface missing template sections as concrete capture/review prompts, not generic warnings.
+- Encourage report completion by stating what is already ready, what still needs evidence, and the smallest next action needed from the user.
 
 ### Merge Knowledge
 
@@ -205,6 +232,22 @@ Behavior requirements:
 - Preserve source context and important differences.
 - Keep unresolved or conflicting points visible.
 - Do not discard boundaries just to make the result cleaner.
+
+### Signal Feedback Compile
+
+Goal:
+
+- After Merge Portal feedback is pulled into SPA, compile the original local signal plus feedback comments into a bounded next step: a new/revised idea or thread, or a close/archive recommendation.
+
+Behavior requirements:
+
+- Input should include the original local signal, source type, source provenance, pulled feedback events, feedback author identity/role, requested next steps, prior compile history, and existing related local threads when available.
+- Treat feedback comments as review input, not as facts by default. Separate source facts, feedback claims, model inference, and AI-suggested additions.
+- If feedback improves the signal, produce a new or revised idea/thread draft with clear provenance back to the original signal and feedback ids.
+- If feedback resolves the issue, duplicates existing knowledge, lacks enough actionable content, or should not continue, recommend close/archive with a concise reason.
+- Do not automatically push the compiled output to Merge Portal. Output should be a reviewable local draft or recommendation requiring explicit user approval before any external sync.
+- Do not create an infinite response loop. If the feedback is mostly conversational or already handled, prefer close/archive or a small local follow-up over generating another portal push.
+- Preserve privacy boundaries: do not add raw private local Leads, notes, chat transcripts, or unrelated Project context into the compiled output unless the user explicitly approves sharing it.
 
 ## Prompt Editing Requirements
 

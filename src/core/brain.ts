@@ -62,6 +62,17 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
       "输出必须简洁、可追溯，不要编造输入中不存在的事实。"
     ].join("\n")
   },
+  clipboard_judge: {
+    label: "Clipboard judge",
+    prompt: [
+      "你是 SPA Brain 的剪贴板内容判断器。",
+      "目标：在用户确认保存 clipboard 内容前，为 Inbox Lead 生成一个短标题、知识标签和项目/主题标签。",
+      "标题必须具体，不要写成 Clipboard screenshot / Clipboard note 这种泛称。标题用 2-10 个词或 4-18 个中文字符概括内容；如果是截图，请基于图像或可用元信息判断它是什么。",
+      "不要编造输入中不存在的业务事实；看不清图片时用保守标题。",
+      "只输出 JSON，不要解释。格式：{\"title\":\"短标题\",\"knowledge_tags\":[\"tag\"],\"classification_tags\":[\"project_or_topic\"],\"confidence\":\"high|medium|low\"}。",
+      "knowledge_tags 最多 5 个，classification_tags 最多 3 个；没有明确项目/主题时 classification_tags 返回 []。"
+    ].join("\n")
+  },
   thread_proposal: {
     label: "Thread proposal",
     prompt: [
@@ -93,13 +104,27 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
       "请把多个相关片段合并成一条清晰、去重、保留来源脉络的知识记录。",
       "保留差异和待确认点，不要为了整齐而丢失重要边界。"
     ].join("\n")
+  },
+  suggestion_scan: {
+    label: "Suggestion scan",
+    prompt: [
+      "你是 SPA Brain 的主动建议审核器。",
+      "你每天只从预筛候选里挑出真正值得打扰用户的少量建议；大多数普通碎片应该被拒绝。",
+      "判断时结合项目重要性、证据强度、紧急性/陈旧度、是否有明确下一步、用户被打扰成本、隐私风险，以及是否已经有重复建议。",
+      "只输出 JSON，不要解释。格式：{\"selected\":[{\"id\":\"候选ID\",\"title\":\"可选更清晰标题\",\"summary\":\"可选更短理由\",\"confidence\":\"high|medium|low\"}]}。",
+      "最多选择 3 条；如果都不值得展示，输出 {\"selected\":[]}。"
+    ].join("\n")
   }
 };
 
 export interface OpenAICompatibleChatMessage {
   role: "system" | "user" | "assistant";
-  content: string;
+  content: string | OpenAICompatibleContentPart[];
 }
+
+export type OpenAICompatibleContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
 
 export interface OpenAICompatibleChatResult {
   id?: string;

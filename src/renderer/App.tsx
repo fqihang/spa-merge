@@ -1,5 +1,6 @@
 import {
   Archive,
+  ArrowLeft,
   BookOpen,
   BrainCircuit,
   ChevronDown,
@@ -29,6 +30,7 @@ import {
   Save,
   Search,
   Send,
+  Settings,
   Sparkles,
   Tags,
   Trash2,
@@ -42,12 +44,15 @@ import type { Dispatch, SetStateAction } from "react";
 import spaDoctorIcon from "../assets/spa-doctor-icon.png";
 import {
   createLead,
+  createImageLead,
   createProject,
+  createProjectTopicKey,
   createTelegramPairingCode,
   createWhiteboard,
   createWeeklyDraft,
   createProjectAccessToken,
   deleteProject,
+  deleteProjectTopicKey,
   deleteWhiteboard,
   exportWhiteboard,
   exportProjectWeeklyReports,
@@ -55,12 +60,14 @@ import {
   getApiBase,
   importWeeklyReport,
   importWeeklyTemplate,
+  judgeClipboard,
   loadBrainConfig,
   loadBrainPrompts,
   loadEntries,
   loadInboundMessages,
   loadLeads,
   loadProjectAccessTokens,
+  loadProjectTopicKeys,
   loadProjects,
   loadTelegramConfig,
   loadTelegramStatus,
@@ -71,6 +78,7 @@ import {
   processLead,
   reviewWeeklyReport,
   revokeProjectAccessToken,
+  scanSuggestions,
   sendChatMessage,
   syncTelegramNow,
   testBrain,
@@ -80,6 +88,7 @@ import {
   updateEntry,
   updateLead,
   updateProject,
+  updateProjectTopicKey,
   updateTelegramConfig,
   updateThread,
   updateWhiteboard,
@@ -91,6 +100,8 @@ import type {
   BrainPromptConfig,
   BrainPromptKey,
   BrainProvider,
+  ClipboardJudgeInput,
+  ClipboardJudgeResponse,
   ChatMessageInput,
   ChatMode,
   EntryStatus,
@@ -102,6 +113,9 @@ import type {
   ProjectAccessToken,
   ProjectAccessTokenCreated,
   ProjectInput,
+  ProjectTopicKey,
+  ProjectTopicKeyInput,
+  ProactiveSuggestion,
   TelegramIntegrationPublicConfig,
   TelegramIntegrationStatus,
   TelegramPairingCode,
@@ -117,38 +131,32 @@ import type {
   WeeklyReportStatus,
   WeeklyTemplate
 } from "./types";
-import { brainProviderTypes, chatModes, entryStatuses, entryTypes, leadStatuses, projectKinds, threadStatuses } from "../shared/types";
+import {
+  brainProviderTypes,
+  chatModes,
+  entryStatuses,
+  entryTypes,
+  leadStatuses,
+  projectKinds,
+  projectTopicKeyKinds,
+  projectTopicKeyMatchTypes,
+  threadStatuses
+} from "../shared/types";
 
 type ViewKey = "inbox" | "evidence" | "ideas" | "gaps" | "archive" | "whiteboard" | "projects" | "agent";
-type AgentWorkspaceTab = "chat" | "brain" | "rules" | "integrations" | "agent-api" | "runs" | "suggestions";
+type AgentWorkspaceTab = "chat" | "brain" | "rules" | "integrations" | "agent-api" | "suggestions" | "agent";
 type ProjectWorkspaceTab = "overview" | "leads" | "knowledge" | "threads" | "reports" | "agent-runs" | "access";
-type SuggestionKind = "follow_up" | "knowledge_gap" | "report_review" | "tool" | "knowledge_map" | "merge_candidate";
-type SuggestionTarget =
-  | { kind: "lead"; id: string }
-  | { kind: "thread"; id: string; threadType: Thread["type"] }
-  | { kind: "project"; id: string; name: string }
-  | { kind: "whiteboard" }
-  | { kind: "agent"; tab: AgentWorkspaceTab };
-
-type ProactiveSuggestion = {
-  id: string;
-  kind: SuggestionKind;
-  title: string;
-  summary: string;
-  evidence: string[];
-  prompt: string;
-  confidence: "high" | "medium" | "low";
-  approval: "local" | "approval_required" | "external_approval";
-  target: SuggestionTarget;
-};
+type SuggestionKind = ProactiveSuggestion["kind"];
+type SuggestionTarget = ProactiveSuggestion["target"];
+type KnowledgeDetailView = Extract<ViewKey, "evidence" | "ideas" | "gaps">;
 
 const typeLabels: Record<EntryType, string> = {
   progress: "进展",
   risk: "风险",
   idea: "Idea",
-  evidence: "Evidence",
-  badcase: "Negative Evidence",
-  goodcase: "Positive Evidence",
+  evidence: "Note",
+  badcase: "Negative Note",
+  goodcase: "Positive Note",
   decision: "决策",
   todo: "待办",
   gap: "缺口",
@@ -177,7 +185,7 @@ const navSections: Array<{ key: string; title: string; className?: string; items
     key: "artifacts",
     title: "Artifacts",
     items: [
-      { key: "evidence", label: "Evidence", icon: BookOpen },
+      { key: "evidence", label: "Notes", icon: BookOpen },
       { key: "ideas", label: "Ideas", icon: Lightbulb },
       { key: "gaps", label: "Gaps", icon: CircleAlert },
       { key: "archive", label: "Archive", icon: Archive }
@@ -196,14 +204,6 @@ const navSections: Array<{ key: string; title: string; className?: string; items
     items: [
       { key: "projects", label: "Projects", icon: ClipboardList }
     ]
-  },
-  {
-    key: "agent",
-    title: "Agent",
-    className: "agent-tools",
-    items: [
-      { key: "agent", label: "Agent", icon: BrainCircuit }
-    ]
   }
 ];
 
@@ -213,8 +213,8 @@ const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
     subtitle: "Incoming Leads from capture, IM, skills, and agent routes before they become artifacts."
   },
   evidence: {
-    title: "Evidence",
-    subtitle: "Positive and negative evidence artifacts from reviewed knowledge."
+    title: "Notes",
+    subtitle: "Fragment notes from text, screenshots, links, documents, and reviewed local knowledge."
   },
   ideas: {
     title: "Ideas",
@@ -242,14 +242,17 @@ const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
   }
 };
 
-const agentTabs: Array<{ key: AgentWorkspaceTab; label: string; icon: typeof MessageSquare }> = [
+const agentMainTabs: Array<{ key: AgentWorkspaceTab; label: string; icon: typeof MessageSquare }> = [
   { key: "chat", label: "Chat", icon: MessageSquare },
+  { key: "suggestions", label: "Suggestions", icon: Sparkles },
+  { key: "agent", label: "Agent", icon: BrainCircuit }
+];
+
+const agentSettingsTabs: Array<{ key: AgentWorkspaceTab; label: string; icon: typeof MessageSquare }> = [
   { key: "brain", label: "Brain", icon: BrainCircuit },
   { key: "rules", label: "Rules", icon: ClipboardList },
   { key: "integrations", label: "Integrations", icon: Plug },
-  { key: "agent-api", label: "Agent API", icon: KeyRound },
-  { key: "runs", label: "Runs", icon: Wand2 },
-  { key: "suggestions", label: "Suggestions", icon: Sparkles }
+  { key: "agent-api", label: "Agent API", icon: KeyRound }
 ];
 
 const agentSurfaceCopy: Record<AgentWorkspaceTab, { title: string; subtitle: string }> = {
@@ -273,15 +276,19 @@ const agentSurfaceCopy: Record<AgentWorkspaceTab, { title: string; subtitle: str
     title: "Agent API",
     subtitle: "Future scoped tokens, routes, MCP/API health, and skill-to-SPA message delivery."
   },
-  runs: {
-    title: "Runs",
-    subtitle: "Future pipeline runs, agent step history, retries, failures, and human review checkpoints."
-  },
   suggestions: {
     title: "Suggestions",
-    subtitle: "Reviewable proactive advice with evidence, prompts, target links, and approval-aware actions."
+    subtitle: "Review suggested next actions."
+  },
+  agent: {
+    title: "Agent",
+    subtitle: "Supervised agent workbench for future delegated tasks, plans, and actions."
   }
 };
+
+function isAgentSettingsTab(tab: AgentWorkspaceTab): boolean {
+  return agentSettingsTabs.some((item) => item.key === tab);
+}
 
 const suggestionKindCopy: Record<SuggestionKind, { label: string; tone: string; icon: typeof Sparkles; action: string; link: string }> = {
   follow_up: {
@@ -331,7 +338,7 @@ const suggestionKindCopy: Record<SuggestionKind, { label: string; tone: string; 
 const searchPlaceholders: Partial<Record<ViewKey, string>> = {
   inbox: "Find leads",
   projects: "Find projects",
-  evidence: "Find evidence",
+  evidence: "Find notes",
   ideas: "Find idea threads",
   gaps: "Find gap threads",
   archive: "Search archive"
@@ -347,6 +354,11 @@ const brainFunctions: Array<{ key: BrainPromptKey; title: string; description: s
     key: "lead_triage",
     title: "Lead Triage",
     description: "给 Leads 打知识类型 tag 和归类 tag。"
+  },
+  {
+    key: "clipboard_judge",
+    title: "Clipboard Judge",
+    description: "保存剪贴板前判断标题、知识标签和项目/主题标签。"
   },
   {
     key: "thread_proposal",
@@ -367,6 +379,11 @@ const brainFunctions: Array<{ key: BrainPromptKey; title: string; description: s
     key: "merge_knowledge",
     title: "Merge Knowledge",
     description: "把完善后的 thread 合并回知识库。"
+  },
+  {
+    key: "suggestion_scan",
+    title: "Suggestion Scan",
+    description: "定期判断哪些主动建议真正值得展示。"
   }
 ];
 
@@ -391,6 +408,14 @@ const chatSuggestions: Array<{ mode: ChatMode; text: string; label: string }> = 
   { mode: "ask", label: "Ask", text: "我现在最应该关注哪几个知识点？" }
 ];
 
+const suggestionScanCacheKey = "spa:suggestion-scan:v1";
+
+type SuggestionScanCache = {
+  date: string;
+  signature: string;
+  suggestions: ProactiveSuggestion[];
+};
+
 function selectInitialBrainProvider(config: BrainConfigResponse): BrainProvider {
   return (
     Object.values(config.providers).find((item) => item.enabled)?.provider ??
@@ -411,26 +436,36 @@ function buildProactiveSuggestions({
   projects: Project[];
 }): ProactiveSuggestion[] {
   const suggestions: ProactiveSuggestion[] = [];
-  const openLead = leads.find((lead) => lead.status === "inbox" || lead.status === "triaged");
+  const openLead = leads.find(
+    (lead) =>
+      (lead.status === "inbox" || lead.status === "triaged") &&
+      lead.raw_content.trim().length > 40 &&
+      hoursSince(lead.updated_at || lead.created_at) >= 12
+  );
   if (openLead) {
     suggestions.push({
       id: `follow-up-${openLead.id}`,
       kind: "follow_up",
       title: `Process "${openLead.summary || "new lead"}"`,
-      summary: "This lead is still waiting for routing. Decide whether it should become evidence, an idea, a gap, or a follow-up task.",
+      summary: "This lead is still waiting for routing. Decide whether it should become a note, an idea, a gap, or a follow-up task.",
       evidence: [
         `Lead status: ${openLead.status}`,
         truncateText(openLead.raw_content || openLead.summary, 120),
-        openLead.knowledge_tags.length ? `Knowledge tags: ${openLead.knowledge_tags.slice(0, 3).join(", ")}` : "No reviewed knowledge tag yet"
+        openLead.knowledge_tags.length ? `Knowledge tags: ${formatDisplayTags(openLead.knowledge_tags.slice(0, 3))}` : "No reviewed knowledge tag yet"
       ],
-      prompt: `Process this Lead into the right artifact. Preserve source truth, identify whether it is evidence, idea, gap, decision, todo, or note, and recommend the next user-visible action:\n\n${openLead.raw_content}`,
+      prompt: `Process this Lead into the right artifact. Preserve source truth, identify whether it is a note, idea, gap, decision, todo, or follow-up, and recommend the next user-visible action:\n\n${openLead.raw_content}`,
       confidence: "high",
       approval: "local",
       target: { kind: "lead", id: openLead.id }
     });
   }
 
-  const openGap = threads.find((thread) => thread.type === "gap" && thread.status === "open");
+  const openGap = threads.find(
+    (thread) =>
+      thread.type === "gap" &&
+      thread.status === "open" &&
+      [thread.question, thread.description, thread.title].join(" ").trim().length > 12
+  );
   if (openGap) {
     suggestions.push({
       id: `gap-${openGap.id}`,
@@ -449,38 +484,44 @@ function buildProactiveSuggestions({
     });
   }
 
-  const activeProject = projects.find((project) => project.status === "active" && project.name !== "Inbox");
+  const activeProject = projects.find((project) => {
+    if (project.status !== "active" || project.name === "Inbox") return false;
+    const projectEvidenceCount = entries.filter((entry) => entry.project === project.name && entry.status !== "archived").length;
+    const projectLeadCount = leads.filter((lead) => lead.classification_tags.includes(project.name)).length;
+    return projectEvidenceCount + projectLeadCount >= 3;
+  });
   if (activeProject) {
     const projectEvidence = entries.filter((entry) => entry.project === activeProject.name && entry.status !== "archived").slice(0, 4);
     suggestions.push({
       id: `report-${activeProject.id}`,
       kind: "report_review",
       title: `Check report readiness for ${activeProject.name}`,
-      summary: "A Project workspace should be able to produce a source-backed report. Review whether the recent evidence is enough before drafting.",
+      summary: "A Project workspace should be able to produce a source-backed report. Review whether the recent notes are enough before drafting.",
       evidence:
         projectEvidence.length > 0
           ? projectEvidence.map((entry) => `${typeLabels[entry.type]}: ${truncateText(entry.summary || entry.raw_content, 92)}`)
-          : [`${activeProject.entry_count} total project entries`, "No recent reviewed evidence surfaced in this view"],
-      prompt: `Review report readiness for project "${activeProject.name}". Summarize available evidence, missing source material, risky claims, and the next best report action.`,
-      confidence: projectEvidence.length > 0 ? "medium" : "low",
+          : [`${activeProject.entry_count} total project entries`, "No recent reviewed notes surfaced in this view"],
+      prompt: `Review report readiness for project "${activeProject.name}". Summarize available notes, missing source material, risky claims, and the next best report action.`,
+      confidence: projectEvidence.length >= 3 ? "medium" : "low",
       approval: "local",
       target: { kind: "project", id: activeProject.id, name: activeProject.name }
     });
   }
 
-  const evidenceEntry = entries.find((entry) => isEvidenceEntry(entry) && entry.status !== "archived");
-  if (evidenceEntry) {
+  const evidenceGroup = findRelatedEvidenceGroup(entries);
+  if (evidenceGroup.length >= 3) {
+    const evidenceEntry = evidenceGroup[0];
     suggestions.push({
       id: `map-${evidenceEntry.id}`,
       kind: "knowledge_map",
-      title: "Map recent evidence on a whiteboard",
-      summary: "This evidence can become easier to reason about spatially with related leads, gaps, and next questions around it.",
+      title: "Map a cluster of related notes",
+      summary: "Multiple related notes may be easier to reason about spatially with questions and relationships around them.",
       evidence: [
         `${typeLabels[evidenceEntry.type]}: ${truncateText(evidenceEntry.summary || evidenceEntry.raw_content, 110)}`,
-        evidenceEntry.project ? `Project: ${evidenceEntry.project}` : "No project attached",
-        evidenceEntry.topics.length ? `Topics: ${evidenceEntry.topics.slice(0, 3).join(", ")}` : "No topic tags"
+        `${evidenceGroup.length} related notes`,
+        evidenceEntry.topics.length ? `Topics: ${formatDisplayTags(evidenceEntry.topics.slice(0, 3))}` : "No topic tags"
       ],
-      prompt: `Create a whiteboard thinking map around this evidence. Include known facts, open questions, related local knowledge, and recommended next cards:\n\n${evidenceEntry.raw_content}`,
+      prompt: `Create a whiteboard thinking map around these related notes. Include known facts, open questions, relationships, missing context, and recommended next cards:\n\n${evidenceGroup.map((entry) => `- ${entry.summary || entry.raw_content}`).join("\n")}`,
       confidence: "medium",
       approval: "local",
       target: { kind: "whiteboard" }
@@ -490,42 +531,48 @@ function buildProactiveSuggestions({
   const toolSource = [...leads, ...entries].find((item) =>
     [item.summary, item.raw_content].join(" ").match(/code|bug|404|api|开发|编程|报错|实现|测试/i)
   );
-  suggestions.push({
-    id: `tool-${toolSource?.id ?? "default"}`,
-    kind: "tool",
-    title: toolSource ? "Delegate technical investigation to Codex" : "Use a specialist tool when the task is technical",
-    summary: "When the next step is code inspection, reproduction, or a local implementation patch, SPA should package the source context as a tool prompt instead of only chatting.",
-    evidence: [
-      toolSource ? truncateText(toolSource.summary || toolSource.raw_content, 120) : "No active technical lead selected",
-      "Suggested tool: Codex/local code workspace",
-      "Requires user approval before invoking external or workspace-changing action"
-    ],
-    prompt: `Codex task prompt:\n\nInspect the local SPA codebase for the issue described below. Reproduce if possible, make the smallest safe fix, update PRD/change log if the behavior changes, and run typecheck/build.\n\nContext:\n${toolSource ? toolSource.raw_content : "Describe the technical issue here."}`,
-    confidence: toolSource ? "medium" : "low",
-    approval: "approval_required",
-    target: { kind: "agent", tab: "chat" }
-  });
-
-  const reviewedIdea = threads.find((thread) => thread.type === "idea" && thread.status !== "archived");
-  if (reviewedIdea || evidenceEntry) {
+  if (toolSource) {
     suggestions.push({
-      id: `merge-${reviewedIdea?.id ?? evidenceEntry?.id ?? "candidate"}`,
+      id: `tool-${toolSource.id}`,
+      kind: "tool",
+      title: "Delegate technical investigation to Codex",
+      summary: "This looks like code inspection, reproduction, or local implementation work, so SPA should package it as a tool prompt instead of only chatting.",
+      evidence: [
+        truncateText(toolSource.summary || toolSource.raw_content, 120),
+        "Suggested tool: Codex/local code workspace",
+        "Requires user approval before invoking external or workspace-changing action"
+      ],
+      prompt: `Codex task prompt:\n\nInspect the local SPA codebase for the issue described below. Reproduce if possible, make the smallest safe fix, update PRD/change log if the behavior changes, and run typecheck/build.\n\nContext:\n${toolSource.raw_content}`,
+      confidence: "medium",
+      approval: "approval_required",
+      target: { kind: "agent", tab: "chat" }
+    });
+  }
+
+  const reviewedIdea = threads.find((thread) => {
+    if (thread.type !== "idea" || thread.status === "archived") return false;
+    const text = [thread.title, thread.description, thread.problem, thread.classification_tags.join(" ")].join(" ").toLocaleLowerCase();
+    return /group|merge|share|cloud|portal|pic|团队|协作|共享|合并/.test(text);
+  });
+  if (reviewedIdea) {
+    suggestions.push({
+      id: `merge-${reviewedIdea.id}`,
       kind: "merge_candidate",
       title: "Prepare a shareable merge candidate",
       summary: "Some local thinking may later be promoted into a group portal, but it needs privacy review and a clean summary first.",
       evidence: [
-        reviewedIdea ? `Idea: ${reviewedIdea.title}` : `Evidence: ${evidenceEntry?.summary ?? "candidate evidence"}`,
+        `Idea: ${reviewedIdea.title}`,
         "Destination: future group/cloud portal",
         "External sharing requires explicit approval"
       ],
       prompt: `Prepare this as a possible group merge candidate. Separate private context from shareable facts, list source evidence, open questions, suggested group action, and privacy risks.`,
       confidence: "low",
       approval: "external_approval",
-      target: reviewedIdea ? { kind: "thread", id: reviewedIdea.id, threadType: reviewedIdea.type } : { kind: "whiteboard" }
+      target: { kind: "thread", id: reviewedIdea.id, threadType: reviewedIdea.type }
     });
   }
 
-  return suggestions.slice(0, 8);
+  return suggestions.slice(0, 3);
 }
 
 export default function App() {
@@ -544,11 +591,19 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [activeProject, setActiveProject] = useState<string | undefined>();
   const [activeAgentTab, setActiveAgentTab] = useState<AgentWorkspaceTab>("chat");
+  const [settingsNavOpen, setSettingsNavOpen] = useState(false);
+  const [inboxCreateOpen, setInboxCreateOpen] = useState(false);
+  const [inboxDetailOpen, setInboxDetailOpen] = useState(false);
+  const [knowledgeDetailOpen, setKnowledgeDetailOpen] = useState(false);
   const [apiBase, setApiBase] = useState("");
   const [loading, setLoading] = useState(true);
+  const [suggestionScanLoading, setSuggestionScanLoading] = useState(false);
+  const [scannedSuggestions, setScannedSuggestions] = useState<ProactiveSuggestion[] | undefined>();
+  const [clipboardCandidate, setClipboardCandidate] = useState<ClipboardCaptureCandidate | undefined>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const captureRef = useRef<HTMLTextAreaElement>(null);
+  const lastClipboardSignatureRef = useRef<string | undefined>(undefined);
 
   async function refresh() {
     setLoading(true);
@@ -591,7 +646,10 @@ export default function App() {
 
   useEffect(() => {
     const refreshOnFocus = () => {
-      if (!document.hidden) void refresh();
+      if (!document.hidden) {
+        void refresh();
+        void checkClipboardCandidate();
+      }
     };
 
     window.addEventListener("focus", refreshOnFocus);
@@ -609,21 +667,134 @@ export default function App() {
   useEffect(() => {
     return window.poa?.onFocusCapture?.(() => {
       setActiveView("inbox");
+      setInboxCreateOpen(true);
+      setInboxDetailOpen(false);
+      setKnowledgeDetailOpen(false);
       setActiveProject(undefined);
       window.setTimeout(() => captureRef.current?.focus(), 80);
+      void checkClipboardCandidate();
     });
+  }, []);
+
+  useEffect(() => {
+    if (activeView !== "inbox") {
+      setInboxCreateOpen(false);
+      setInboxDetailOpen(false);
+    }
+    if (!isKnowledgeDetailView(activeView)) {
+      setKnowledgeDetailOpen(false);
+    }
+  }, [activeView]);
+
+  useEffect(() => {
+    return window.poa?.onClipboardCaptureShortcut?.(() => {
+      void checkClipboardCandidate({ force: true });
+    });
+  }, []);
+
+  useEffect(() => {
+    const handleClipboardShortcut = (event: KeyboardEvent) => {
+      if (event.key.toLocaleLowerCase() !== "v") return;
+      if (!event.ctrlKey && !event.metaKey) return;
+      if (event.altKey || event.shiftKey) return;
+      event.preventDefault();
+      void checkClipboardCandidate({ force: true });
+    };
+
+    window.addEventListener("keydown", handleClipboardShortcut, true);
+    return () => window.removeEventListener("keydown", handleClipboardShortcut, true);
+  }, []);
+
+  useEffect(() => {
+    const handlePaste = (event: ClipboardEvent) => {
+      if (!window.poa?.readClipboardCandidate) return;
+      event.preventDefault();
+      void checkClipboardCandidate({ force: true });
+    };
+
+    window.addEventListener("paste", handlePaste, true);
+    return () => window.removeEventListener("paste", handlePaste, true);
   }, []);
 
   const realProjects = useMemo(() => projects.filter((project) => project.name !== "Inbox"), [projects]);
   const activeSidebarProjects = useMemo(() => realProjects.filter((project) => project.status === "active"), [realProjects]);
-  const proactiveSuggestions = useMemo(
+  const localProactiveSuggestions = useMemo(
     () => buildProactiveSuggestions({ entries, leads, threads, projects: realProjects }),
     [entries, leads, realProjects, threads]
   );
+  const suggestionScanSignature = useMemo(
+    () => buildSuggestionScanSignature({ entries, leads, threads, projects: realProjects }),
+    [entries, leads, realProjects, threads]
+  );
+  const proactiveSuggestions = scannedSuggestions ?? localProactiveSuggestions;
+
+  async function runSuggestionScan(force = false, signature = suggestionScanSignature, surfaceError = false) {
+    setSuggestionScanLoading(true);
+    try {
+      const result = await scanSuggestions({ force });
+      setScannedSuggestions(result.suggestions);
+      writeSuggestionScanCache({
+        date: localDateKey(),
+        signature,
+        suggestions: result.suggestions
+      });
+    } catch (scanError) {
+      const fallback = localProactiveSuggestions.slice(0, 3);
+      setScannedSuggestions(fallback);
+      writeSuggestionScanCache({
+        date: localDateKey(),
+        signature,
+        suggestions: fallback
+      });
+      if (surfaceError) {
+        setError(scanError instanceof Error ? scanError.message : "Suggestion scan failed.");
+      }
+    } finally {
+      setSuggestionScanLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (loading) return;
+    const cached = readSuggestionScanCache();
+    if (cached && cached.date === localDateKey() && cached.signature === suggestionScanSignature) {
+      setScannedSuggestions(cached.suggestions);
+      return;
+    }
+    void runSuggestionScan(false, suggestionScanSignature, false);
+  }, [loading, suggestionScanSignature]);
+
   const searchPlaceholder = searchPlaceholders[activeView];
   const pageCopy = viewCopy[activeView];
   const agentCopy = agentSurfaceCopy[activeAgentTab];
-  const showSearch = Boolean(searchPlaceholder) && !(activeView === "projects" && activeProject);
+  const isKnowledgeDetailOpen = isKnowledgeDetailView(activeView) && knowledgeDetailOpen;
+  const isInboxReturnMode = activeView === "inbox" && (inboxCreateOpen || inboxDetailOpen);
+  const showBackToList = isInboxReturnMode || isKnowledgeDetailOpen;
+  const showSearch =
+    Boolean(searchPlaceholder) && !(activeView === "projects" && activeProject) && !isInboxReturnMode && !isKnowledgeDetailOpen;
+  const workspaceTitle =
+    activeProject ??
+    (activeView === "agent"
+      ? agentCopy.title
+      : activeView === "inbox" && inboxCreateOpen
+        ? "New lead / note"
+        : activeView === "inbox" && inboxDetailOpen
+          ? "Lead detail"
+          : isKnowledgeDetailOpen
+            ? knowledgeDetailTitle(activeView)
+          : pageCopy.title);
+  const workspaceSubtitle =
+    activeProject
+      ? "Project context for classification and artifact ownership."
+      : activeView === "agent"
+        ? agentCopy.subtitle
+        : activeView === "inbox" && inboxCreateOpen
+          ? "Capture a raw fragment into Inbox; SPA can later turn it into a Note, Idea, Gap, decision, or report source."
+          : activeView === "inbox" && inboxDetailOpen
+            ? "Review this Inbox item, update metadata, or run the pipeline."
+          : isKnowledgeDetailOpen
+            ? knowledgeDetailSubtitle(activeView)
+          : pageCopy.subtitle;
 
   const filteredEntries = useMemo(() => {
     const queryText = activeView === "evidence" || activeView === "archive" ? query.trim().toLocaleLowerCase() : "";
@@ -693,6 +864,8 @@ export default function App() {
   const selectedLead = filteredLeads.find((lead) => lead.id === selectedLeadId) ?? filteredLeads[0];
   const selectedThread = filteredThreads.find((thread) => thread.id === selectedThreadId) ?? filteredThreads[0];
   const selectedWhiteboard = whiteboards.find((board) => board.id === selectedWhiteboardId) ?? whiteboards[0];
+  const listGridClassName =
+    activeView === "projects" && selectedProject ? "content-grid project-workspace-grid" : listFirstGridClass(activeView);
 
   async function handleCreateLead(input: LeadCaptureFormState) {
     setSaving(true);
@@ -706,9 +879,100 @@ export default function App() {
       });
       setSelectedLeadId(lead.id);
       setActiveView("inbox");
+      setInboxCreateOpen(false);
+      setInboxDetailOpen(false);
+      setKnowledgeDetailOpen(false);
       await refresh();
     } catch (captureError) {
       setError(captureError instanceof Error ? captureError.message : "Create lead failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function checkClipboardCandidate(options: { force?: boolean } = {}) {
+    if (!window.poa?.readClipboardCandidate) return;
+    try {
+      const candidate = await window.poa.readClipboardCandidate();
+      if (!candidate) return;
+      if (!options.force && candidate.signature === lastClipboardSignatureRef.current) return;
+      if (!options.force && window.localStorage.getItem(clipboardDismissedKey(candidate.signature))) return;
+      lastClipboardSignatureRef.current = candidate.signature;
+      setClipboardCandidate(candidate);
+    } catch {
+      // Clipboard preview is opportunistic; failing to read it should never block the app.
+    }
+  }
+
+  function dismissClipboardCandidate() {
+    if (clipboardCandidate) {
+      window.localStorage.setItem(clipboardDismissedKey(clipboardCandidate.signature), "1");
+      lastClipboardSignatureRef.current = clipboardCandidate.signature;
+    }
+    setClipboardCandidate(undefined);
+  }
+
+  async function acceptClipboardCandidate() {
+    if (!clipboardCandidate) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      const judge = await safeJudgeClipboard(clipboardCandidate);
+      const baseMeta = {
+        capture_surface: "app_open_clipboard_prompt",
+        clipboard_signature: clipboardCandidate.signature,
+        ai_judge: clipboardJudgeMeta(judge)
+      };
+      const lead =
+        clipboardCandidate.kind === "image"
+          ? await createImageLead({
+              content_base64: clipboardCandidate.dataUrl,
+              filename: `clipboard-screenshot-${Date.now()}.png`,
+              caption: judge.title,
+              summary: judge.summary,
+              source: "clipboard:image",
+              knowledge_tags: mergeClipboardTags(judge.knowledge_tags, clipboardCaptureTags(clipboardCandidate.kind)),
+              classification_tags: judge.classification_tags,
+              meta: {
+                ...baseMeta,
+                clipboard_mime_type: clipboardCandidate.mimeType,
+                width: clipboardCandidate.width,
+                height: clipboardCandidate.height
+              }
+            })
+          : await createLead({
+              content: clipboardCaptureContent(clipboardCandidate),
+              source: clipboardCaptureSource(clipboardCandidate.kind),
+              summary: judge.summary,
+              knowledge_tags: mergeClipboardTags(judge.knowledge_tags, clipboardCaptureTags(clipboardCandidate.kind)),
+              classification_tags: judge.classification_tags,
+              meta: {
+                ...baseMeta,
+                modality: clipboardCandidate.kind,
+                ...(clipboardCandidate.kind === "document"
+                  ? {
+                      reference_type: "local_document",
+                      document_reference: {
+                        kind: "local_file",
+                        filename: clipboardCandidate.filename,
+                        path: clipboardCandidate.path
+                      }
+                    }
+                  : {})
+              }
+            });
+      window.localStorage.setItem(clipboardDismissedKey(clipboardCandidate.signature), "1");
+      lastClipboardSignatureRef.current = clipboardCandidate.signature;
+      setClipboardCandidate(undefined);
+      setSelectedLeadId(lead.id);
+      setActiveView("inbox");
+      setInboxCreateOpen(false);
+      setInboxDetailOpen(false);
+      setKnowledgeDetailOpen(false);
+      setActiveProject(undefined);
+      await refresh();
+    } catch (captureError) {
+      setError(captureError instanceof Error ? captureError.message : "Import clipboard to Inbox failed.");
     } finally {
       setSaving(false);
     }
@@ -768,9 +1032,11 @@ export default function App() {
       await refresh();
       if (result.threads[0]) {
         setActiveView(result.threads[0].type === "gap" ? "gaps" : "ideas");
+        setKnowledgeDetailOpen(true);
       } else if (result.entries[0]) {
         setSelectedId(result.entries[0].id);
         setActiveView("evidence");
+        setKnowledgeDetailOpen(true);
       }
     } catch (processError) {
       setError(processError instanceof Error ? processError.message : "Process lead failed.");
@@ -926,6 +1192,7 @@ export default function App() {
     setActiveProject(project?.name);
     setSelectedProjectId(project?.id);
     setActiveView("projects");
+    setKnowledgeDetailOpen(false);
     setQuery("");
   }
 
@@ -933,6 +1200,9 @@ export default function App() {
     if (target.kind === "lead") {
       setSelectedLeadId(target.id);
       setActiveView("inbox");
+      setInboxCreateOpen(false);
+      setInboxDetailOpen(true);
+      setKnowledgeDetailOpen(false);
       setActiveProject(undefined);
       setQuery("");
       return;
@@ -940,6 +1210,7 @@ export default function App() {
     if (target.kind === "thread") {
       setSelectedThreadId(target.id);
       setActiveView(target.threadType === "gap" ? "gaps" : "ideas");
+      setKnowledgeDetailOpen(true);
       setActiveProject(undefined);
       setQuery("");
       return;
@@ -948,19 +1219,66 @@ export default function App() {
       setSelectedProjectId(target.id);
       setActiveProject(target.name);
       setActiveView("projects");
+      setKnowledgeDetailOpen(false);
       setQuery("");
       return;
     }
     if (target.kind === "whiteboard") {
       setActiveView("whiteboard");
       setActiveProject(undefined);
+      setKnowledgeDetailOpen(false);
       setQuery("");
       return;
     }
     setActiveView("agent");
     setActiveAgentTab(target.tab);
+    if (isAgentSettingsTab(target.tab)) setSettingsNavOpen(true);
     setActiveProject(undefined);
+    setKnowledgeDetailOpen(false);
     setQuery("");
+  }
+
+  async function handleTopbarRefresh() {
+    await refresh();
+    if (activeView === "agent" && activeAgentTab === "suggestions") {
+      await runSuggestionScan(true, suggestionScanSignature, true);
+    }
+  }
+
+  function returnToCurrentList() {
+    if (activeView === "inbox") {
+      setInboxCreateOpen(false);
+      setInboxDetailOpen(false);
+      return;
+    }
+    if (isKnowledgeDetailView(activeView)) {
+      setKnowledgeDetailOpen(false);
+    }
+  }
+
+  function renderAgentMainNavButton(tab: (typeof agentMainTabs)[number]) {
+    const TabIcon = tab.icon;
+    const isActiveAgentItem = activeView === "agent" && activeAgentTab === tab.key;
+    return (
+      <button
+        className={isActiveAgentItem ? "nav-item active" : "nav-item"}
+        key={tab.key}
+        type="button"
+        onClick={() => {
+          setActiveView("agent");
+          setActiveAgentTab(tab.key);
+          setSettingsNavOpen(false);
+          setActiveProject(undefined);
+          setKnowledgeDetailOpen(false);
+          setQuery("");
+        }}
+        title={tab.label}
+      >
+        <TabIcon size={17} />
+        <span>{tab.label}</span>
+        {tab.key === "suggestions" && proactiveSuggestions.length > 0 ? <b className="nav-sub-count">{proactiveSuggestions.length}</b> : null}
+      </button>
+    );
   }
 
   return (
@@ -980,52 +1298,6 @@ export default function App() {
               <div className="nav-section-title">{section.title}</div>
               {section.items.map((view) => {
                 const Icon = view.icon;
-                if (view.key === "agent") {
-                  return (
-                    <div className="nav-agent-group" key={view.key}>
-                      <button
-                        className={activeView === "agent" ? "nav-item active" : "nav-item"}
-                        type="button"
-                        onClick={() => {
-                          setActiveView("agent");
-                          setActiveAgentTab("chat");
-                          setActiveProject(undefined);
-                          setQuery("");
-                        }}
-                        title={view.label}
-                      >
-                        <Icon size={17} />
-                        <span>{view.label}</span>
-                      </button>
-                      <div className="nav-agent-list">
-                        {agentTabs.map((tab) => {
-                          const TabIcon = tab.icon;
-                          const isActiveAgentItem = activeView === "agent" && activeAgentTab === tab.key;
-                          return (
-                            <button
-                              className={isActiveAgentItem ? "nav-agent-item active" : "nav-agent-item"}
-                              key={tab.key}
-                              type="button"
-                              onClick={() => {
-                                setActiveView("agent");
-                                setActiveAgentTab(tab.key);
-                                setActiveProject(undefined);
-                                setQuery("");
-                              }}
-                              title={tab.label}
-                            >
-                              <TabIcon size={15} />
-                              <span>{tab.label}</span>
-                              {tab.key === "suggestions" && proactiveSuggestions.length > 0 ? (
-                                <b className="nav-sub-count">{proactiveSuggestions.length}</b>
-                              ) : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                }
                 if (view.key === "projects") {
                   const projectsOpen = activeView === "projects";
                   return (
@@ -1037,6 +1309,7 @@ export default function App() {
                           setActiveView("projects");
                           setSelectedProjectId(undefined);
                           setActiveProject(undefined);
+                          setKnowledgeDetailOpen(false);
                           setQuery("");
                         }}
                         title={view.label}
@@ -1073,6 +1346,11 @@ export default function App() {
                     type="button"
                     onClick={() => {
                       setActiveView(view.key);
+                      if (view.key === "inbox") {
+                        setInboxCreateOpen(false);
+                        setInboxDetailOpen(false);
+                      }
+                      setKnowledgeDetailOpen(false);
                       if (view.key !== "projects") setActiveProject(undefined);
                       setQuery("");
                     }}
@@ -1085,41 +1363,156 @@ export default function App() {
               })}
             </div>
           ))}
+          <div className="nav-section agent-tools">
+            <div className="nav-section-title">Agent</div>
+            <div className="nav-agent-flat-list">
+              {agentMainTabs.slice(0, 1).map(renderAgentMainNavButton)}
+              <div className="nav-agent-settings-group">
+                <button
+                  className={activeView === "agent" && isAgentSettingsTab(activeAgentTab) ? "nav-item active" : "nav-item"}
+                  type="button"
+                  onClick={() => {
+                    setActiveView("agent");
+                    if (!isAgentSettingsTab(activeAgentTab)) setActiveAgentTab("brain");
+                    setSettingsNavOpen((current) => !current);
+                    setActiveProject(undefined);
+                    setKnowledgeDetailOpen(false);
+                    setQuery("");
+                  }}
+                  title="Settings"
+                >
+                  <Settings size={17} />
+                  <span>Settings</span>
+                  <ChevronDown className={settingsNavOpen ? "nav-caret open" : "nav-caret"} size={15} />
+                </button>
+                {settingsNavOpen ? (
+                  <div className="nav-agent-list">
+                    {agentSettingsTabs.map((tab) => {
+                      const TabIcon = tab.icon;
+                      const isActiveAgentItem = activeView === "agent" && activeAgentTab === tab.key;
+                      return (
+                        <button
+                          className={isActiveAgentItem ? "nav-agent-item active" : "nav-agent-item"}
+                          key={tab.key}
+                          type="button"
+                          onClick={() => {
+                            setActiveView("agent");
+                            setActiveAgentTab(tab.key);
+                            setSettingsNavOpen(true);
+                            setActiveProject(undefined);
+                            setKnowledgeDetailOpen(false);
+                            setQuery("");
+                          }}
+                          title={tab.label}
+                        >
+                          <TabIcon size={15} />
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
+              {agentMainTabs.slice(1).map(renderAgentMainNavButton)}
+            </div>
+          </div>
         </nav>
       </aside>
 
       <main className="workspace">
         <header className="topbar">
           <div>
-            <h1>{activeProject ?? (activeView === "agent" ? agentCopy.title : pageCopy.title)}</h1>
-            <p className="view-subtitle">
-              {activeProject ? "Project context for classification and artifact ownership." : activeView === "agent" ? agentCopy.subtitle : pageCopy.subtitle}
-            </p>
+            <h1>{workspaceTitle}</h1>
+            <p className="view-subtitle">{workspaceSubtitle}</p>
           </div>
           <div className="topbar-actions">
+            {showBackToList ? (
+              <button className="mini-button" type="button" onClick={returnToCurrentList}>
+                <ArrowLeft size={16} />
+                <span>{activeView === "inbox" ? "Back to Inbox" : "Back to List"}</span>
+              </button>
+            ) : activeView === "inbox" ? (
+              <button
+                className="primary-button"
+                type="button"
+                onClick={() => {
+                  setInboxCreateOpen(true);
+                  setInboxDetailOpen(false);
+                  setKnowledgeDetailOpen(false);
+                  window.setTimeout(() => captureRef.current?.focus(), 80);
+                }}
+              >
+                <Plus size={16} />
+                <span>New lead / note</span>
+              </button>
+            ) : null}
             {showSearch ? (
               <div className="search-box">
                 <Search size={16} />
                 <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchPlaceholder} />
               </div>
             ) : null}
-            <button className="icon-button" type="button" title="Refresh" onClick={() => void refresh()}>
-              {loading ? <Loader2 size={17} className="spin" /> : <RefreshCw size={17} />}
+            <button className="icon-button" type="button" title="Refresh" onClick={() => void handleTopbarRefresh()}>
+              {loading || suggestionScanLoading ? <Loader2 size={17} className="spin" /> : <RefreshCw size={17} />}
             </button>
           </div>
         </header>
 
         {error ? <div className="error-banner">{error}</div> : null}
 
-        {activeView === "inbox" ? (
-          <section className="capture-band">
-            <LeadCaptureForm refElement={captureRef} disabled={saving} onSubmit={handleCreateLead} />
+        {activeView === "inbox" && inboxCreateOpen ? (
+          <LeadCreatePage
+            refElement={captureRef}
+            disabled={saving}
+            onSubmit={handleCreateLead}
+          />
+        ) : activeView === "inbox" && inboxDetailOpen ? (
+          <section className="detail-pane detail-page inbox-detail-page">
+            {selectedLead ? (
+              <LeadPanel
+                lead={selectedLead}
+                threads={threads.filter((thread) => thread.lead_id === selectedLead.id)}
+                entries={entries}
+                disabled={saving}
+                onSave={handleSaveLead}
+                onProcess={handleProcessLead}
+                apiBase={apiBase}
+              />
+            ) : (
+              <div className="empty-detail">
+                <Inbox size={28} />
+                <span>Select a lead</span>
+              </div>
+            )}
           </section>
-        ) : null}
-
-        {activeView === "inbox" ? <InboxPipelineSummary leads={leads} threads={threads} /> : null}
-
-        {activeView === "agent" ? (
+        ) : activeView === "evidence" && isKnowledgeDetailOpen ? (
+          <section className="detail-pane detail-page note-detail-page">
+            {selectedEntry ? (
+              <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} />
+            ) : (
+              <div className="empty-detail">
+                <Pencil size={28} />
+                <span>Select a note</span>
+              </div>
+            )}
+          </section>
+        ) : (activeView === "ideas" || activeView === "gaps") && isKnowledgeDetailOpen ? (
+          <section className={`detail-pane detail-page thread-detail-page ${activeView === "ideas" ? "idea-detail-page" : "gap-detail-page"}`}>
+            {selectedThread ? (
+              <ThreadPanel
+                thread={selectedThread}
+                sourceLead={selectedThread.lead_id ? leads.find((lead) => lead.id === selectedThread.lead_id) : undefined}
+                disabled={saving}
+                onSave={handleSaveThread}
+              />
+            ) : (
+              <div className="empty-detail">
+                {activeView === "gaps" ? <CircleAlert size={28} /> : <Lightbulb size={28} />}
+                <span>Select a thread</span>
+              </div>
+            )}
+          </section>
+        ) : activeView === "agent" ? (
           <AgentWorkspace
             activeTab={activeAgentTab}
             entries={entries}
@@ -1159,8 +1552,8 @@ export default function App() {
             />
           </section>
         ) : (
-          <section className={activeView === "projects" && selectedProject ? "content-grid project-workspace-grid" : "content-grid"}>
-          <div className="list-pane">
+          <section className={listGridClassName}>
+          <div className={activeView === "inbox" ? "list-pane inbox-mail-pane" : isKnowledgeDetailView(activeView) ? "list-pane list-first-pane" : "list-pane"}>
             <div className="pane-header">
               <div>
                 <strong>{listCount(activeView, filteredProjects.length, filteredLeads.length, filteredThreads.length, filteredEntries.length)}</strong>
@@ -1182,7 +1575,7 @@ export default function App() {
                 <Tags size={17} />
               )}
             </div>
-            <div className={activeView === "projects" ? "project-list" : "entry-list"}>
+            <div className={activeView === "inbox" ? "gmail-lead-list" : activeView === "projects" ? "project-list" : "entry-list"}>
               {activeView === "projects" ? (
                 <>
                   {filteredProjects.map((project) => (
@@ -1217,24 +1610,34 @@ export default function App() {
                 <>
                   {filteredLeads.map((lead) => (
                     <button
-                      className={selectedLead?.id === lead.id ? "entry-row active" : "entry-row"}
+                      className={inboxDetailOpen && selectedLead?.id === lead.id ? "gmail-lead-row active" : "gmail-lead-row"}
                       key={lead.id}
                       type="button"
-                      onClick={() => setSelectedLeadId(lead.id)}
+                      onClick={() => {
+                        setSelectedLeadId(lead.id);
+                        setInboxCreateOpen(false);
+                        setInboxDetailOpen(true);
+                        setKnowledgeDetailOpen(false);
+                      }}
                     >
-                      <div className="entry-row-top">
-                        <span className="type-pill type-note">Lead</span>
+                      <div className="gmail-lead-sender">
+                        <span className={`gmail-source-dot source-${leadSourceKind(lead)}`} aria-hidden="true" />
+                        <strong>{leadSenderLabel(lead)}</strong>
+                      </div>
+                      <div className="gmail-lead-content">
+                        <div className="gmail-lead-message">
+                          <strong>{lead.summary || "Untitled lead"}</strong>
+                          <span>{leadRowPreview(lead)}</span>
+                        </div>
+                        <div className="gmail-lead-tags">
+                          {getLeadImageAsset(lead) ? <span>image</span> : null}
+                          {displayTagValues([...lead.classification_tags, ...lead.knowledge_tags]).slice(0, 4).map((tag) => (
+                            <span key={tag}>{displayTagValue(tag)}</span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="gmail-lead-side">
                         <time>{formatShortDate(lead.created_at)}</time>
-                      </div>
-                      <strong>{lead.summary}</strong>
-                      <LeadImagePreview apiBase={apiBase} lead={lead} mode="thumbnail" />
-                      <div className="tag-strip">
-                        {lead.knowledge_tags.slice(0, 3).map((tag) => (
-                          <span key={tag}>{tag}</span>
-                        ))}
-                      </div>
-                      <div className="entry-row-bottom">
-                        <span>{lead.source}</span>
                         <span className={`status-dot status-${lead.status}`}>{lead.status}</span>
                       </div>
                     </button>
@@ -1250,10 +1653,13 @@ export default function App() {
                 <>
                   {filteredThreads.map((thread) => (
                     <button
-                      className={selectedThread?.id === thread.id ? "entry-row active" : "entry-row"}
+                      className={knowledgeDetailOpen && selectedThread?.id === thread.id ? "entry-row active" : "entry-row"}
                       key={thread.id}
                       type="button"
-                      onClick={() => setSelectedThreadId(thread.id)}
+                      onClick={() => {
+                        setSelectedThreadId(thread.id);
+                        setKnowledgeDetailOpen(true);
+                      }}
                     >
                       <div className="entry-row-top">
                         <span className={`type-pill type-${thread.type}`}>{thread.type}</span>
@@ -1278,10 +1684,13 @@ export default function App() {
                 <>
                   {filteredEntries.map((entry) => (
                     <button
-                      className={selectedEntry?.id === entry.id ? "entry-row active" : "entry-row"}
+                      className={activeView === "evidence" && knowledgeDetailOpen && selectedEntry?.id === entry.id ? "entry-row active" : "entry-row"}
                       key={entry.id}
                       type="button"
-                      onClick={() => setSelectedId(entry.id)}
+                      onClick={() => {
+                        setSelectedId(entry.id);
+                        if (activeView === "evidence") setKnowledgeDetailOpen(true);
+                      }}
                     >
                       <div className="entry-row-top">
                         <span className={`type-pill type-${entry.type}`}>{typeLabels[entry.type]}</span>
@@ -1305,6 +1714,7 @@ export default function App() {
             </div>
           </div>
 
+          {activeView === "projects" || activeView === "archive" ? (
           <div className="detail-pane">
             {activeView === "projects" ? (
               selectedProjectId && selectedProject ? (
@@ -1327,49 +1737,27 @@ export default function App() {
                   showAccess={false}
                 />
               )
-            ) : activeView === "inbox" ? (
-              selectedLead ? (
-                <LeadPanel
-                  lead={selectedLead}
-                  threads={threads.filter((thread) => thread.lead_id === selectedLead.id)}
-                  entries={entries}
-                  disabled={saving}
-                  onSave={handleSaveLead}
-                  onProcess={handleProcessLead}
-                  apiBase={apiBase}
-                />
-              ) : (
-                <div className="empty-detail">
-                  <Inbox size={28} />
-                  <span>Select a lead</span>
-                </div>
-              )
-            ) : activeView === "ideas" || activeView === "gaps" ? (
-              selectedThread ? (
-                <ThreadPanel
-                  thread={selectedThread}
-                  sourceLead={selectedThread.lead_id ? leads.find((lead) => lead.id === selectedThread.lead_id) : undefined}
-                  disabled={saving}
-                  onSave={handleSaveThread}
-                />
-              ) : (
-                <div className="empty-detail">
-                  {activeView === "gaps" ? <CircleAlert size={28} /> : <Lightbulb size={28} />}
-                  <span>Select a thread</span>
-                </div>
-              )
             ) : selectedEntry ? (
               <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} />
             ) : (
               <div className="empty-detail">
                 <Pencil size={28} />
-                <span>{activeView === "evidence" ? "Select evidence" : "Select an entry"}</span>
+                <span>Select an entry</span>
               </div>
             )}
           </div>
+          ) : null}
         </section>
         )}
       </main>
+      {clipboardCandidate ? (
+        <ClipboardCapturePrompt
+          candidate={clipboardCandidate}
+          disabled={saving}
+          onAccept={() => void acceptClipboardCandidate()}
+          onDismiss={dismissClipboardCandidate}
+        />
+      ) : null}
     </div>
   );
 }
@@ -2196,6 +2584,22 @@ interface LeadCaptureFormState {
   source: string;
 }
 
+function LeadCreatePage({
+  refElement,
+  disabled,
+  onSubmit
+}: {
+  refElement: React.RefObject<HTMLTextAreaElement | null>;
+  disabled: boolean;
+  onSubmit: (input: LeadCaptureFormState) => Promise<void>;
+}) {
+  return (
+    <section className="lead-create-page">
+      <LeadCaptureForm refElement={refElement} disabled={disabled} onSubmit={onSubmit} />
+    </section>
+  );
+}
+
 function LeadCaptureForm({
   refElement,
   disabled,
@@ -2233,7 +2637,7 @@ function LeadCaptureForm({
         ref={refElement}
         value={form.content}
         onChange={(event) => setForm({ ...form, content: event.target.value })}
-        placeholder="Capture a raw signal, question, case, decision, or follow-up..."
+        placeholder="Capture a raw note, question, decision, or follow-up..."
       />
       <div className="capture-controls">
         <input value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} placeholder="Source" />
@@ -2245,34 +2649,76 @@ function LeadCaptureForm({
         <input value={form.knowledgeTags} onChange={(event) => setForm({ ...form, knowledgeTags: event.target.value })} placeholder="Artifact tags" />
         <button className="primary-button" disabled={disabled || !form.content.trim()} type="submit">
           {disabled ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
-          <span>Create Lead</span>
+          <span>Save to Inbox</span>
         </button>
       </div>
     </form>
   );
 }
 
-function InboxPipelineSummary({ leads, threads }: { leads: Lead[]; threads: Thread[] }) {
-  const activeLeads = leads.filter((lead) => lead.status !== "archived");
-  const activeLeadIdsWithThreads = new Set(
-    threads.filter((thread) => thread.status !== "archived" && thread.lead_id).map((thread) => thread.lead_id as string)
-  );
-  const hasProposalCount = activeLeads.filter((lead) => activeLeadIdsWithThreads.has(lead.id) || lead.status === "threaded").length;
-  const noArtifactCount = activeLeads.filter((lead) => !activeLeadIdsWithThreads.has(lead.id) && lead.status !== "merged").length;
+function ClipboardCapturePrompt({
+  candidate,
+  disabled,
+  onAccept,
+  onDismiss
+}: {
+  candidate: ClipboardCaptureCandidate;
+  disabled: boolean;
+  onAccept: () => void;
+  onDismiss: () => void;
+}) {
+  const title =
+    candidate.kind === "image"
+      ? "Add screenshot to Inbox?"
+      : candidate.kind === "link"
+        ? "Add link to Inbox?"
+        : candidate.kind === "document"
+          ? "Add document reference to Inbox?"
+          : "Add clipboard text to Inbox?";
+  const description =
+    candidate.kind === "image"
+      ? `${candidate.width} x ${candidate.height} screenshot from clipboard`
+      : candidate.kind === "link"
+        ? "Clipboard looks like a web or file link."
+        : candidate.kind === "document"
+          ? "Clipboard looks like a local document reference."
+        : "Clipboard text can become a note candidate.";
 
   return (
-    <section className="scope-summary" aria-label="Inbox lead pipeline summary">
-      <div className="scope-summary-head">
-        <span className="type-pill type-note">Lead Pipeline</span>
-        <strong>Inbox scope</strong>
-      </div>
-      <div className="scope-summary-metrics">
-        <Metric label="New leads" value={activeLeads.filter((lead) => lead.status === "inbox").length} />
-        <Metric label="Needs review" value={activeLeads.filter((lead) => lead.status === "triaged").length} />
-        <Metric label="Has proposal" value={hasProposalCount} />
-        <Metric label="No artifact yet" value={noArtifactCount} />
-      </div>
-    </section>
+    <div className="clipboard-modal-overlay" role="presentation">
+      <section className="clipboard-prompt" role="dialog" aria-modal="true" aria-label="Clipboard capture prompt">
+        <div className="clipboard-prompt-body">
+          <div className="clipboard-prompt-copy">
+            <span className="type-pill type-note">Clipboard</span>
+            <h2>{title}</h2>
+            <p>{description}</p>
+          </div>
+          <div className="clipboard-preview">
+            {candidate.kind === "image" ? (
+              <img src={candidate.dataUrl} alt="Clipboard screenshot preview" />
+            ) : candidate.kind === "link" ? (
+              <a href={candidate.text} target="_blank" rel="noreferrer">
+                {candidate.preview}
+              </a>
+            ) : candidate.kind === "document" ? (
+              <p>{candidate.preview}</p>
+            ) : (
+              <p>{candidate.preview}</p>
+            )}
+          </div>
+        </div>
+        <div className="clipboard-prompt-actions">
+          <button className="mini-button" type="button" onClick={onDismiss}>
+            <X size={15} />
+            <span>Ignore</span>
+          </button>
+          <button className="primary-button" disabled={disabled} type="button" onClick={onAccept}>
+            {disabled ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
+            <span>Save to Inbox</span>
+          </button>
+        </div>
+      </section>
+    </div>
   );
 }
 
@@ -2368,7 +2814,7 @@ function EntryDetail({
 
       <label className="full-field">
         <span>Topics</span>
-        <input value={draft.topics.join(", ")} onChange={(event) => setDraft({ ...draft, topics: splitTopics(event.target.value) })} />
+        <input value={formatDisplayTags(draft.topics)} onChange={(event) => setDraft({ ...draft, topics: splitTopics(event.target.value) })} />
       </label>
 
       <label className="full-field grow">
@@ -2385,13 +2831,13 @@ function EntryDetail({
         title="Trace"
         rows={[
           { label: "Source", value: draft.source },
-          { label: "Source fields", value: `project: ${draft.project || "unassigned"}; type: ${draft.type}; status: ${draft.status}` },
+          { label: "Source fields", value: `project: ${draft.project || "unassigned"}; type: ${typeLabels[draft.type]}; status: ${statusLabels[draft.status]}` },
           { label: "Manual fields", value: `summary, project, source, type, status, topics, content` },
           { label: "Occurred", value: formatFullDate(draft.occurred_at) }
         ]}
         chips={[
           { label: "topics", values: draft.topics },
-          { label: "artifact", values: [draft.type, draft.status] }
+          { label: "artifact", values: [typeLabels[draft.type], statusLabels[draft.status]] }
         ]}
       />
     </form>
@@ -2498,7 +2944,7 @@ function LeadPanel({
                     <span className={`status-dot status-${entry.status}`}>{statusLabels[entry.status]}</span>
                   </div>
                   <strong>{entry.summary}</strong>
-                  <span>default_evidence_artifact</span>
+                  <span>default_note_artifact</span>
                 </div>
               ))
             ) : (
@@ -2550,7 +2996,7 @@ function LeadPanel({
 
       <label className="full-field">
         <span>Knowledge Tags</span>
-        <input value={draft.knowledge_tags.join(", ")} onChange={(event) => setDraft({ ...draft, knowledge_tags: splitTopics(event.target.value) })} />
+        <input value={formatDisplayTags(draft.knowledge_tags)} onChange={(event) => setDraft({ ...draft, knowledge_tags: splitTopics(event.target.value) })} />
       </label>
 
       <label className="full-field">
@@ -2583,7 +3029,7 @@ function LeadPanel({
               activeThreads.length > 0
                 ? `${activeThreads.length} active thread proposal(s)`
                 : evidenceEntries.length > 0
-                  ? `${evidenceEntries.length} evidence artifact(s)`
+                  ? `${evidenceEntries.length} note artifact(s)`
                   : artifactReason
           }
         ]}
@@ -2689,22 +3135,18 @@ function AgentWorkspace({
             title="Agent API"
             description="Future surface for scoped agent tokens, message routes, MCP/API health, and skill-to-SPA delivery."
           />
-        ) : activeTab === "runs" ? (
-          <AgentPlaceholderPanel
-            icon={Wand2}
-            eyebrow="Runs"
-            title="Runs"
-            description="Future surface for pipeline runs, step history, failures, retries, and human review checkpoints."
-          />
-        ) : (
+        ) : activeTab === "suggestions" ? (
           <SuggestionsPanel
-            entries={entries}
-            leads={leads}
-            projects={projects}
             suggestions={suggestions}
-            threads={threads}
             onOpenTarget={onOpenTarget}
             onSelectTab={onSelectTab}
+          />
+        ) : (
+          <AgentPlaceholderPanel
+            icon={BrainCircuit}
+            eyebrow="Agent"
+            title="Agent Workbench"
+            description="Future surface for supervised delegated tasks, plans, tool actions, approvals, and agent progress."
           />
         )}
       </div>
@@ -2713,39 +3155,15 @@ function AgentWorkspace({
 }
 
 function SuggestionsPanel({
-  entries,
-  leads,
-  projects,
   suggestions,
-  threads,
   onOpenTarget,
   onSelectTab
 }: {
-  entries: MemoryEntry[];
-  leads: Lead[];
-  projects: Project[];
   suggestions: ProactiveSuggestion[];
-  threads: Thread[];
   onOpenTarget: (target: SuggestionTarget) => void;
   onSelectTab: (tab: AgentWorkspaceTab) => void;
 }) {
   const [copiedId, setCopiedId] = useState<string | undefined>();
-  const counts = useMemo(() => {
-    return suggestions.reduce<Record<SuggestionKind, number>>(
-      (acc, suggestion) => {
-        acc[suggestion.kind] += 1;
-        return acc;
-      },
-      {
-        follow_up: 0,
-        knowledge_gap: 0,
-        report_review: 0,
-        tool: 0,
-        knowledge_map: 0,
-        merge_candidate: 0
-      }
-    );
-  }, [suggestions]);
 
   async function copyPrompt(suggestion: ProactiveSuggestion) {
     await navigator.clipboard?.writeText(suggestion.prompt);
@@ -2755,43 +3173,13 @@ function SuggestionsPanel({
 
   return (
     <section className="suggestions-panel">
-      <div className="suggestions-overview">
-        <div>
-          <span className="type-pill type-evidence">Suggestion System</span>
-          <h2>Evidence-backed proactive advice</h2>
-          <p>
-            Suggestions are not generic notifications. Each one should state its evidence, why it matters, the prompt SPA would use, and the target surface
-            or tool before the user acts.
-          </p>
-        </div>
-        <div className="suggestions-stats">
-          <strong>{suggestions.length}</strong>
-          <span>reviewable</span>
-        </div>
-      </div>
-
-      <div className="suggestion-kind-grid" aria-label="Suggestion categories">
-        {(Object.keys(suggestionKindCopy) as SuggestionKind[]).map((kind) => {
-          const copy = suggestionKindCopy[kind];
-          const Icon = copy.icon;
-          return (
-            <div className="suggestion-kind-tile" key={kind}>
-              <Icon size={17} />
-              <strong>{copy.label}</strong>
-              <span>{copy.tone}</span>
-              <b>{counts[kind]}</b>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="suggestion-board">
+      <div className="suggestion-board compact-list">
         {suggestions.map((suggestion) => {
           const copy = suggestionKindCopy[suggestion.kind];
           const Icon = copy.icon;
           const primaryCopiesPrompt = suggestion.kind === "tool" || suggestion.kind === "merge_candidate";
           return (
-            <article className={`suggestion-card suggestion-${suggestion.kind}`} key={suggestion.id}>
+            <article className={`suggestion-card compact suggestion-${suggestion.kind}`} key={suggestion.id}>
               <div className="suggestion-card-head">
                 <div>
                   <span className="suggestion-kind-label">
@@ -2804,22 +3192,14 @@ function SuggestionsPanel({
               </div>
               <p>{suggestion.summary}</p>
 
-              <div className="suggestion-evidence">
-                <strong>Evidence</strong>
-                {suggestion.evidence.map((item) => (
+              <div className="suggestion-evidence compact">
+                {suggestion.evidence.slice(0, 2).map((item) => (
                   <span key={item}>{item}</span>
                 ))}
+                {suggestion.evidence.length > 2 ? <span>+{suggestion.evidence.length - 2} more supporting signal</span> : null}
               </div>
 
-              <div className="suggestion-prompt">
-                <div>
-                  <strong>Suggested prompt</strong>
-                  <span>{suggestion.confidence} confidence</span>
-                </div>
-                <pre>{suggestion.prompt}</pre>
-              </div>
-
-              <div className="suggestion-actions">
+              <div className="suggestion-actions compact">
                 <button
                   className="primary-button"
                   type="button"
@@ -2827,25 +3207,22 @@ function SuggestionsPanel({
                 >
                   <span>{primaryCopiesPrompt && copiedId === suggestion.id ? "Copied" : copy.action}</span>
                 </button>
-                {!primaryCopiesPrompt ? (
+                {primaryCopiesPrompt ? (
+                  <button
+                    className="mini-button"
+                    type="button"
+                    onClick={() => (suggestion.kind === "tool" ? onSelectTab("chat") : onOpenTarget(suggestion.target))}
+                  >
+                    {suggestion.kind === "tool" ? <MessageSquare size={14} /> : null}
+                    <span>{suggestion.kind === "tool" ? "Open Chat" : "Open source"}</span>
+                  </button>
+                ) : (
                   <button className="mini-button" type="button" onClick={() => void copyPrompt(suggestion)}>
                     <Copy size={14} />
                     <span>{copiedId === suggestion.id ? "Copied" : "Copy prompt"}</span>
                   </button>
-                ) : null}
-                {suggestion.kind === "tool" ? (
-                  <button className="mini-button" type="button" onClick={() => onSelectTab("chat")}>
-                    <MessageSquare size={14} />
-                    <span>Open Chat</span>
-                  </button>
-                ) : primaryCopiesPrompt ? (
-                  <button className="mini-button" type="button" onClick={() => onOpenTarget(suggestion.target)}>
-                    <span>Open source</span>
-                  </button>
-                ) : null}
-                <button className="suggestion-link" type="button" onClick={() => onOpenTarget(suggestion.target)}>
-                  {copy.link}
-                </button>
+                )}
+                <span className="suggestion-confidence">{suggestion.confidence} confidence</span>
               </div>
             </article>
           );
@@ -2853,18 +3230,11 @@ function SuggestionsPanel({
       </div>
 
       {suggestions.length === 0 ? (
-        <div className="empty-detail">
+        <div className="empty-detail suggestion-empty">
           <Sparkles size={28} />
-          <span>No suggestions yet</span>
+          <span>No high-value suggestions right now</span>
         </div>
       ) : null}
-
-      <div className="suggestions-source-note">
-        <span>{leads.length} leads</span>
-        <span>{threads.length} threads</span>
-        <span>{entries.length} knowledge entries</span>
-        <span>{projects.length} projects</span>
-      </div>
     </section>
   );
 }
@@ -3707,7 +4077,7 @@ function ThreadPanel({
 
       <label className="full-field">
         <span>Knowledge Tags</span>
-        <input value={draft.knowledge_tags.join(", ")} onChange={(event) => setDraft({ ...draft, knowledge_tags: splitTopics(event.target.value) })} />
+        <input value={formatDisplayTags(draft.knowledge_tags)} onChange={(event) => setDraft({ ...draft, knowledge_tags: splitTopics(event.target.value) })} />
       </label>
 
       {draft.type === "idea" ? (
@@ -3753,11 +4123,12 @@ function ThreadPanel({
 }
 
 function TagGroup({ label, values, emptyLabel }: { label: string; values: string[]; emptyLabel: string }) {
+  const displayValues = displayTagValues(values);
   return (
     <div className="trace-chip-group">
       <span>{label}</span>
       <div className="tag-strip">
-        {values.length > 0 ? values.map((value) => <span key={value}>{value}</span>) : <span className="muted-tag">{emptyLabel}</span>}
+        {displayValues.length > 0 ? displayValues.map((value) => <span key={value}>{value}</span>) : <span className="muted-tag">{emptyLabel}</span>}
       </div>
     </div>
   );
@@ -3932,7 +4303,7 @@ function ProjectWorkspace({
                       <time>{formatShortDate(entry.updated_at)}</time>
                     </div>
                     <strong>{entry.summary}</strong>
-                    <span>{entry.topics.slice(0, 3).join(", ") || "No topics"}</span>
+                    <span>{formatDisplayTags(entry.topics.slice(0, 3)) || "No topics"}</span>
                   </div>
                 ))}
                 {latestKnowledge.length === 0 ? <div className="compact-empty">No confirmed knowledge yet</div> : null}
@@ -4006,7 +4377,7 @@ function ProjectWorkspace({
                   <strong>{entry.summary}</strong>
                   <span>{entry.raw_content}</span>
                   <div className="entry-row-bottom">
-                    <span>{entry.topics.slice(0, 3).join(", ") || "No topics"}</span>
+                    <span>{formatDisplayTags(entry.topics.slice(0, 3)) || "No topics"}</span>
                     <span className={`status-dot status-${entry.status}`}>{statusLabels[entry.status]}</span>
                   </div>
                 </div>
@@ -4084,6 +4455,7 @@ function ProjectWorkspace({
                 onDelete={onDelete}
                 showAccess={false}
               />
+              <ProjectTopicKeyPanel project={project} />
             </section>
             <ProjectAccessPanel project={project} />
           </div>
@@ -4669,6 +5041,180 @@ function ProjectPanel({
   );
 }
 
+function ProjectTopicKeyPanel({ project }: { project: Project }) {
+  const [keys, setKeys] = useState<ProjectTopicKey[]>([]);
+  const [draft, setDraft] = useState<ProjectTopicKeyInput>({
+    key: "",
+    label: "",
+    kind: "project",
+    match_type: "contains",
+    enabled: true,
+    merge_trigger: false,
+    merge_target_key: ""
+  });
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDraft({
+      key: "",
+      label: "",
+      kind: "project",
+      match_type: "contains",
+      enabled: true,
+      merge_trigger: false,
+      merge_target_key: ""
+    });
+    void loadProjectTopicKeys(project.id).then((items) => {
+      if (!cancelled) setKeys(items);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.id]);
+
+  async function createKey() {
+    if (!draft.key.trim()) return;
+    setLoading(true);
+    try {
+      const created = await createProjectTopicKey(project.id, draft);
+      setKeys((current) => [...current, created]);
+      setDraft({
+        key: "",
+        label: "",
+        kind: "project",
+        match_type: "contains",
+        enabled: true,
+        merge_trigger: false,
+        merge_target_key: ""
+      });
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function toggleKey(key: ProjectTopicKey, patch: Partial<ProjectTopicKeyInput>) {
+    setLoading(true);
+    try {
+      const updated = await updateProjectTopicKey(project.id, key.id, patch);
+      setKeys((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function deleteKey(keyId: string) {
+    setLoading(true);
+    try {
+      await deleteProjectTopicKey(project.id, keyId);
+      setKeys((current) => current.filter((item) => item.id !== keyId));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="project-token-panel project-key-panel">
+      <div className="section-head-row">
+        <div>
+          <span className="type-pill type-evidence">Routing Keys</span>
+          <h3>Project / topic keys</h3>
+        </div>
+        <button className="mini-button" disabled={loading || !draft.key.trim()} type="button" onClick={() => void createKey()}>
+          {loading ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
+          <span>Add Key</span>
+        </button>
+      </div>
+
+      <div className="project-key-create-row">
+        <label>
+          <span>Key</span>
+          <input value={draft.key} onChange={(event) => setDraft({ ...draft, key: event.target.value })} placeholder="growth.checkout" />
+        </label>
+        <label>
+          <span>Label</span>
+          <input value={draft.label ?? ""} onChange={(event) => setDraft({ ...draft, label: event.target.value })} placeholder="Checkout" />
+        </label>
+        <label>
+          <span>Kind</span>
+          <select value={draft.kind} onChange={(event) => setDraft({ ...draft, kind: event.target.value as ProjectTopicKeyInput["kind"] })}>
+            {projectTopicKeyKinds.map((kind) => (
+              <option key={kind} value={kind}>
+                {kind}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Match</span>
+          <select
+            value={draft.match_type}
+            onChange={(event) => setDraft({ ...draft, match_type: event.target.value as ProjectTopicKeyInput["match_type"] })}
+          >
+            {projectTopicKeyMatchTypes.map((matchType) => (
+              <option key={matchType} value={matchType}>
+                {matchType}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          <span>Merge up target</span>
+          <input
+            value={draft.merge_target_key ?? ""}
+            onChange={(event) => setDraft({ ...draft, merge_target_key: event.target.value })}
+            placeholder="growth"
+          />
+        </label>
+        <label className="checkbox-field project-key-checkbox">
+          <input
+            type="checkbox"
+            checked={Boolean(draft.merge_trigger)}
+            onChange={(event) => setDraft({ ...draft, merge_trigger: event.target.checked })}
+          />
+          <span>Trigger merge candidate</span>
+        </label>
+      </div>
+
+      <div className="project-key-list">
+        {keys.length > 0 ? (
+          keys.map((item) => (
+            <div className="project-key-row" key={item.id}>
+              <div>
+                <strong>{item.key}</strong>
+                <span>
+                  {item.label} · {item.kind} · {item.match_type}
+                  {item.merge_trigger ? ` · merge to ${item.merge_target_key || "parent"}` : ""}
+                </span>
+              </div>
+              <div className="project-key-actions">
+                <label className="checkbox-field">
+                  <input type="checkbox" checked={item.enabled} onChange={(event) => void toggleKey(item, { enabled: event.target.checked })} />
+                  <span>Enabled</span>
+                </label>
+                <label className="checkbox-field">
+                  <input
+                    type="checkbox"
+                    checked={item.merge_trigger}
+                    onChange={(event) => void toggleKey(item, { merge_trigger: event.target.checked })}
+                  />
+                  <span>Merge</span>
+                </label>
+                <button className="mini-button" disabled={loading} type="button" onClick={() => void deleteKey(item.id)}>
+                  <Trash2 size={15} />
+                  <span>Delete</span>
+                </button>
+              </div>
+            </div>
+          ))
+        ) : (
+          <div className="empty-inline">No routing keys yet</div>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function ProjectAccessPanel({ project }: { project: Project }) {
   const [tokens, setTokens] = useState<ProjectAccessToken[]>([]);
   const [createdToken, setCreatedToken] = useState<ProjectAccessTokenCreated | undefined>();
@@ -4806,8 +5352,32 @@ function listLabel(view: ViewKey): string {
   if (view === "projects") return "projects";
   if (view === "inbox") return "leads";
   if (view === "ideas" || view === "gaps") return "threads";
-  if (view === "evidence") return "evidence";
+  if (view === "evidence") return "notes";
   return "entries";
+}
+
+function listFirstGridClass(view: ViewKey): string {
+  if (view === "inbox") return "content-grid inbox-list-grid";
+  if (view === "evidence") return "content-grid notes-list-grid";
+  if (view === "ideas") return "content-grid ideas-list-grid";
+  if (view === "gaps") return "content-grid gaps-list-grid";
+  return "content-grid";
+}
+
+function isKnowledgeDetailView(view: ViewKey): view is KnowledgeDetailView {
+  return view === "evidence" || view === "ideas" || view === "gaps";
+}
+
+function knowledgeDetailTitle(view: KnowledgeDetailView): string {
+  if (view === "evidence") return "Note detail";
+  if (view === "ideas") return "Idea detail";
+  return "Gap detail";
+}
+
+function knowledgeDetailSubtitle(view: KnowledgeDetailView): string {
+  if (view === "evidence") return "Review and edit this note before it feeds later knowledge compilation.";
+  if (view === "ideas") return "Review this idea thread, source context, and next reasoning step.";
+  return "Review the missing context, question, and resolution path for this gap.";
 }
 
 function buildWhiteboardKnowledgeItems(
@@ -5096,6 +5666,226 @@ function evidenceEntryMatchesLead(entry: MemoryEntry, lead: Lead): boolean {
   return isEvidenceEntry(entry) && entry.source === lead.source && entry.raw_content === lead.raw_content;
 }
 
+function leadRowPreview(lead: Lead): string {
+  return truncateText((lead.raw_content || lead.summary || lead.source).replace(/\s+/g, " "), 180);
+}
+
+function leadSenderLabel(lead: Lead): string {
+  const metaSender = readLeadMetaString(lead.meta, "sender") || readLeadMetaString(lead.meta, "source_sender") || readLeadMetaString(lead.meta, "author");
+  if (metaSender) return truncateText(metaSender, 28);
+
+  const source = lead.source.trim();
+  const normalized = source.toLocaleLowerCase();
+  if (normalized.startsWith("clipboard:")) return "Clipboard";
+  if (normalized.includes("seatalk")) return "SeaTalk";
+  if (normalized.includes("telegram")) return "Telegram";
+  if (normalized.includes("codex")) return "Codex";
+  if (normalized.startsWith("chrome-extension")) return "Chrome";
+  if (normalized.includes("macos")) return "Mac";
+  if (normalized.includes("agent-api") || normalized.includes("agent_api")) return "Agent API";
+  if (normalized.includes("mcp")) return "MCP";
+  if (normalized === "manual") return "Me";
+  if (normalized.startsWith("im:")) return titleCaseSource(source.slice(3));
+  if (normalized.startsWith("webhook:")) return "Webhook";
+  return truncateText(titleCaseSource(source), 28);
+}
+
+function leadSourceKind(lead: Lead): string {
+  const normalized = lead.source.trim().toLocaleLowerCase();
+  if (normalized.startsWith("clipboard:")) return "clipboard";
+  if (normalized.includes("seatalk") || normalized.startsWith("im:")) return "im";
+  if (normalized.includes("codex")) return "codex";
+  if (normalized.startsWith("chrome-extension")) return "browser";
+  if (normalized.includes("macos") || normalized.includes("file")) return "file";
+  if (normalized.includes("agent")) return "agent";
+  if (normalized === "manual") return "manual";
+  return "other";
+}
+
+function readLeadMetaString(meta: Record<string, unknown>, key: string): string | undefined {
+  const value = meta[key];
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function titleCaseSource(value: string): string {
+  const first = value.split(/[/:]/).find(Boolean) || value;
+  return first
+    .replace(/[-_]+/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => `${part.slice(0, 1).toLocaleUpperCase()}${part.slice(1)}`)
+    .join(" ");
+}
+
+function hoursSince(value: string): number {
+  const time = new Date(value).getTime();
+  if (Number.isNaN(time)) return 0;
+  return (Date.now() - time) / (1000 * 60 * 60);
+}
+
+function findRelatedEvidenceGroup(entries: MemoryEntry[]): MemoryEntry[] {
+  const evidence = entries.filter((entry) => isEvidenceEntry(entry) && entry.status !== "archived");
+  const groups = new Map<string, MemoryEntry[]>();
+
+  for (const entry of evidence) {
+    const keys = [entry.project ? `project:${entry.project}` : "", ...entry.topics.map((topic) => `topic:${topic.toLocaleLowerCase()}`)].filter(Boolean);
+    for (const key of keys) {
+      const group = groups.get(key) ?? [];
+      group.push(entry);
+      groups.set(key, group);
+    }
+  }
+
+  return [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
+}
+
+function buildSuggestionScanSignature({
+  entries,
+  leads,
+  threads,
+  projects
+}: {
+  entries: MemoryEntry[];
+  leads: Lead[];
+  threads: Thread[];
+  projects: Project[];
+}): string {
+  const latest = [...entries, ...leads, ...threads, ...projects].reduce((current, item) => {
+    const updatedAt = new Date(item.updated_at).getTime();
+    return Number.isFinite(updatedAt) && updatedAt > current ? updatedAt : current;
+  }, 0);
+  return [entries.length, leads.length, threads.length, projects.length, latest].join(":");
+}
+
+function localDateKey(): string {
+  const date = new Date();
+  const month = `${date.getMonth() + 1}`.padStart(2, "0");
+  const day = `${date.getDate()}`.padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function readSuggestionScanCache(): SuggestionScanCache | undefined {
+  try {
+    const raw = window.localStorage.getItem(suggestionScanCacheKey);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as Partial<SuggestionScanCache>;
+    if (!parsed.date || !parsed.signature || !Array.isArray(parsed.suggestions)) return undefined;
+    return parsed as SuggestionScanCache;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeSuggestionScanCache(cache: SuggestionScanCache): void {
+  try {
+    window.localStorage.setItem(suggestionScanCacheKey, JSON.stringify(cache));
+  } catch {
+    // Local cache is an optimization; Suggestions still render from in-memory state.
+  }
+}
+
+async function safeJudgeClipboard(candidate: ClipboardCaptureCandidate): Promise<ClipboardJudgeResponse> {
+  try {
+    return await judgeClipboard(clipboardJudgeInput(candidate));
+  } catch (error) {
+    const coreTitle = clipboardFallbackJudgeTitle(candidate);
+    return {
+      title: `clipboard:${coreTitle}`,
+      summary: `clipboard:${coreTitle}`,
+      knowledge_tags: clipboardCaptureTags(candidate.kind),
+      classification_tags: [],
+      confidence: "low",
+      source: "fallback",
+      reason: error instanceof Error ? error.message : "clipboard_judge_request_failed"
+    };
+  }
+}
+
+function clipboardJudgeInput(candidate: ClipboardCaptureCandidate): ClipboardJudgeInput {
+  if (candidate.kind === "image") {
+    return {
+      kind: "image",
+      preview: candidate.preview,
+      data_url: candidate.dataUrl,
+      mime_type: candidate.mimeType
+    };
+  }
+
+  if (candidate.kind === "document") {
+    return {
+      kind: "document",
+      text: candidate.text,
+      preview: candidate.preview,
+      filename: candidate.filename,
+      path: candidate.path
+    };
+  }
+
+  return {
+    kind: candidate.kind,
+    text: candidate.text,
+    preview: candidate.preview
+  };
+}
+
+function clipboardFallbackJudgeTitle(candidate: ClipboardCaptureCandidate): string {
+  const value = "filename" in candidate && candidate.filename ? candidate.filename : candidate.preview || candidate.kind;
+  return truncateText(
+    value
+      .replace(/^clipboard:/i, "")
+      .replace(/\(from ai\)$/i, "")
+      .trim(),
+    64
+  );
+}
+
+function clipboardJudgeMeta(judge: ClipboardJudgeResponse): Record<string, unknown> {
+  return {
+    source: judge.source,
+    provider: judge.provider,
+    model: judge.model,
+    confidence: judge.confidence,
+    title: judge.title,
+    knowledge_tags: judge.knowledge_tags,
+    classification_tags: judge.classification_tags,
+    reason: judge.reason
+  };
+}
+
+function mergeClipboardTags(primary: string[], fallback: string[]): string[] {
+  return [...new Set([...primary, ...fallback].map((tag) => tag.trim()).filter(Boolean))];
+}
+
+function clipboardDismissedKey(signature: string): string {
+  return `spa:clipboard-dismissed:${signature}`;
+}
+
+function clipboardCaptureSummaryPrefix(kind: ClipboardCaptureCandidate["kind"]): string {
+  if (kind === "link") return "Clipboard link";
+  if (kind === "document") return "Document reference";
+  if (kind === "image") return "Clipboard screenshot";
+  return "Clipboard note";
+}
+
+function clipboardCaptureContent(candidate: Exclude<ClipboardCaptureCandidate, { kind: "image" }>): string {
+  if (candidate.kind === "document") {
+    return `Local document reference\nName: ${candidate.filename || candidate.preview}\nPath: ${candidate.path || candidate.text}`;
+  }
+  return candidate.text;
+}
+
+function clipboardCaptureSource(kind: ClipboardCaptureCandidate["kind"]): string {
+  if (kind === "document") return "clipboard:document-reference";
+  return `clipboard:${kind}`;
+}
+
+function clipboardCaptureTags(kind: ClipboardCaptureCandidate["kind"]): string[] {
+  if (kind === "link") return ["clipboard", "link"];
+  if (kind === "document") return ["clipboard", "document reference", "note"];
+  if (kind === "image") return ["clipboard", "image", "note"];
+  return ["clipboard", "note"];
+}
+
 function readStringMeta(meta: Record<string, unknown>, key: string): string | undefined {
   const value = meta[key];
   return typeof value === "string" && value.trim() ? value : undefined;
@@ -5103,7 +5893,7 @@ function readStringMeta(meta: Record<string, unknown>, key: string): string | un
 
 function inferLeadArtifactReason(lead: Lead, threads: Thread[], evidenceEntries: MemoryEntry[] = []): string {
   if (threads.length > 0) return `${threads.length} active thread proposal(s) exist for this lead.`;
-  if (evidenceEntries.length > 0) return `${evidenceEntries.length} evidence artifact(s) exist for this lead.`;
+  if (evidenceEntries.length > 0) return `${evidenceEntries.length} note artifact(s) exist for this lead.`;
   if (lead.status === "inbox") return "Pipeline has not run for this lead yet.";
   if (lead.status === "archived") return "Lead is archived, so no active artifact is expected.";
   const tags = lead.knowledge_tags.map((tag) => tag.toLocaleLowerCase());
@@ -5114,6 +5904,30 @@ function inferLeadArtifactReason(lead: Lead, threads: Thread[], evidenceEntries:
 function formatTraceValue(value?: string | number | null): string {
   if (value === undefined || value === null || value === "") return "none";
   return String(value);
+}
+
+function displayTagValue(value: string): string {
+  const normalized = value.trim().toLocaleLowerCase();
+  if (normalized === "evidence") return "note";
+  if (normalized === "badcase") return "negative note";
+  if (normalized === "goodcase") return "positive note";
+  return value;
+}
+
+function displayTagValues(values: string[]): string[] {
+  const seen = new Set<string>();
+  return values
+    .map(displayTagValue)
+    .filter((value) => {
+      const normalized = value.trim().toLocaleLowerCase();
+      if (!normalized || seen.has(normalized)) return false;
+      seen.add(normalized);
+      return true;
+    });
+}
+
+function formatDisplayTags(values: string[]): string {
+  return displayTagValues(values).join(", ");
 }
 
 function formatShortDate(value: string): string {

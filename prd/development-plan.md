@@ -1,6 +1,6 @@
 # SPA Development Plan
 
-Last updated: 2026-05-16
+Last updated: 2026-05-17
 
 ## Purpose
 
@@ -37,6 +37,7 @@ Already present or partially present:
 - PRD directory and product-redesign documentation.
 - 2026-05-16 code baseline: the renderer now has the revised top-level IA (`Inbox`, artifact lenses, `Whiteboard`, `Projects`, `Agent`, `Archive`), Project Reports live inside Project workspace, Brain config save uses a single active provider, saved API keys render as masked values, Telegram lives under Agent > Integrations, Chrome capture and macOS image capture exist, and typecheck passes.
 - 2026-05-16 Slice A start: `InboundMessage` persistence and API now exist; Telegram routes paired messages through inbound records before creating Leads; Agent > Integrations shows recent inbound routes; Agent also has Rules and Suggestions tab placeholders for the next conduct/proactivity slices.
+- 2026-05-16 merge routing start: Project settings can manage local Project/Topic keys; Lead creation can use enabled key matches for project/topic hints and merge-trigger metadata, preparing the later local `MergeProposal` flow.
 
 Known gaps:
 
@@ -73,6 +74,7 @@ Recommended next build sequence:
    - Make Project Reports include leads, threads, evidence, and unresolved gaps as source material, not only confirmed memory entries.
    - Show "source quality" and "unconfirmed but relevant" warnings so weekly drafts preserve context without pretending everything is verified.
    - Add a short daily or end-of-week review workflow that asks the user which captured fragments matter.
+   - Align Project Reports to the user's real weekly-update template and show section readiness for progress, insights, findings/problem-solving, PIC thinking, next-week plans, reusable conclusions, and references.
 
 4. Promote trace/provenance before new collaboration UI.
    - Implement a lightweight `ProvenanceLink` model before cloud group sync.
@@ -201,6 +203,8 @@ Goal:
 Scope:
 
 - Add local `MergeProposal` records generated from Project Reports, strong ideas, badcases/evidence, gaps, and proactive suggestions.
+- Add Project/Topic key configuration as the recognition layer before merge proposal generation. Each key includes key text, label, kind, match mode, enabled state, merge-trigger flag, and optional merge-up target key.
+- Use key matches to add local classification/topic hints and store matched-key metadata on Leads or artifacts, so later merge proposal generation can explain why the item belongs to a project/topic.
 - Include source objects, proposed group, project, summary, recommended audience, redaction notes, confidence, and approval status.
 - Add a Project-level review surface for merge candidates.
 - User approval is required before anything leaves the local app.
@@ -208,6 +212,7 @@ Scope:
 Acceptance criteria:
 
 - SPA can produce a local merge candidate from a Project Report or selected artifacts.
+- A Lead matching a merge-trigger Project/Topic key is marked as a local candidate seed without uploading to the cloud.
 - The user can approve, reject, edit, or redact a merge proposal.
 - Cloud portal work can consume approved local merge proposals later without redesigning the source model.
 
@@ -221,10 +226,19 @@ Scope:
 
 - Prepare the V0 product and architecture contract in parallel with Features 1-6.
 - Defer production cloud implementation, sync, and upload until Features 1-6 are usable.
-- Define the V0 objects: `Group`, `GroupMember`, `GroupArtifact`, `MergeProposal`, `MergeFeedback`, `GroupContract`, and `ActionProposal`.
+- Define the V0 objects: `Group`, `TopicGroup`, `GroupMember`, `MemberReportPush`, `TopicGroupWeeklySynthesis`, `GroupArtifact`, `MergeProposal`, `MergeFeedback`, `GroupContract`, and `ActionProposal`.
 - Treat V0 as PIC-first: optimize the first implementation around the PIC merge queue, merge decisions, structured feedback, and conversion into action or contract.
 - Use `Merge Workbench` as the first prototype surface: a single PIC review workspace with weekly report push lane, default-shared badcase/idea lane, proposal detail, provenance/redaction preview, decision chips, and embedded feedback composer.
+- Add a lightweight Topic Group surface before or beside the Workbench: left L1/L2/L3 tree navigation, right selected-group settings, add L1, insert child under L1/L2, save settings, delete leaf groups, duplicate-key validation, L3 child prevention, PIC owner, push status, and merge-up target. Defer bulk member assignment and permission management to later Admin/Settings work.
+- Restrict Topic Group hierarchy to maximum depth L3 in V0. Accepted L3 material can merge to L2, and L2 synthesis can merge to L1.
 - Track weekly report push status by member/week/project so the PIC can see who pushed, who did not, who is late, and which reports need feedback or acceptance.
+- Make weekly merge template-aware: progress/metrics, this-week sub-topic progress, next-week plan/target, reusable conclusions, key insights/thinking, findings/problem-solving, PIC thinking, and references should be visible as merge sections with ready/weak/missing/conflict states.
+- Design section-specific feedback so the PIC can ask for a missing metric, next-week target, analysis, solution, reference, or thinking update without writing a generic message.
+- 2026-05-17 accepted development direction: feedback is signal-native. The first prototype should keep `Feedback` as a tracking lens only; signal/report-section detail and the right context rail are where comments/feedback are created.
+- Add fixture-level push/pull collaboration behavior: SPA pushes ideas, badcases, and weekly reports through a merge request contract; Merge Portal comments produce feedback events; SPA pulls feedback with route/cursor, attaches it to the target local signal id, and then compiles or archives locally.
+- Add the push-route collaboration contract: Merge Portal computes `<topic_group_key>/<member_key>` routes in Topic Group Admin/Settings, admins/PICs hand those routes to members offline or through existing IM, and each member saves the route in their local SPA Project/Topic configuration before push is enabled.
+- Local SPA should parse and store `push_route_key`, show route readiness on Project/Topic settings and Project Reports, and attach the route to weekly report pushes, badcases, ideas, and approved merge proposals.
+- Portal ingestion should resolve `push_route_key` into Topic Group and contributor, then reject unresolved routes with actionable states such as unknown topic, unknown member, disabled member, or revoked route.
 - Define role/permission behavior for member, group PIC, and admin-level setup.
 - Define the cloud sync/input contract for approved local `MergeProposal` records, member report summaries, and group contracts.
 - Define a mock-data or fixture path so the PIC workflow can be evaluated before real cloud sync exists.
@@ -234,6 +248,9 @@ Scope:
 Acceptance criteria:
 
 - A short V0 spec exists with object definitions, required fields, lifecycle states, permissions, and privacy boundaries.
+- The spec defines Topic Group keys, L1/L2/L3 depth rules, parent/merge-up targets, and how pushed reports/signals route by key.
+- The spec defines weekly template sections, section states, section-level provenance, and `TopicGroupWeeklySynthesis` roll-up behavior.
+- The prototype shows that feedback creation happens on a selected signal/report section, while the Feedback surface tracks pull status and opens the source signal.
 - A simulated group dataset can exercise the PIC synthesis workflow without uploading private local SPA data.
 - The first V0 slice lets the PIC review simulated approved merge proposals, send structured feedback, accept selected proposals into artifacts, and create an action proposal or contract from the accepted material.
 - No realtime group chat replacement is built in V0.

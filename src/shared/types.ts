@@ -21,6 +21,10 @@ export const entryStatuses = [
 
 export const projectKinds = ["project", "topic", "area"] as const;
 
+export const projectTopicKeyKinds = ["project", "topic"] as const;
+
+export const projectTopicKeyMatchTypes = ["contains", "exact"] as const;
+
 export const leadStatuses = ["inbox", "triaged", "threaded", "merged", "archived"] as const;
 
 export const threadTypes = ["idea", "gap"] as const;
@@ -56,9 +60,17 @@ export const inboundRouteOutcomes = [
   "agent_action_requested"
 ] as const;
 
+export const proactiveSuggestionKinds = ["follow_up", "knowledge_gap", "report_review", "tool", "knowledge_map", "merge_candidate"] as const;
+
+export const proactiveSuggestionApprovals = ["local", "approval_required", "external_approval"] as const;
+
+export const proactiveSuggestionConfidences = ["high", "medium", "low"] as const;
+
 export type EntryType = (typeof entryTypes)[number];
 export type EntryStatus = (typeof entryStatuses)[number];
 export type ProjectKind = (typeof projectKinds)[number];
+export type ProjectTopicKeyKind = (typeof projectTopicKeyKinds)[number];
+export type ProjectTopicKeyMatchType = (typeof projectTopicKeyMatchTypes)[number];
 export type LeadStatus = (typeof leadStatuses)[number];
 export type ThreadType = (typeof threadTypes)[number];
 export type ThreadStatus = (typeof threadStatuses)[number];
@@ -73,6 +85,37 @@ export type WhiteboardCardType = (typeof whiteboardCardTypes)[number];
 export type InboundRouteMode = (typeof inboundRouteModes)[number];
 export type InboundMessageStatus = (typeof inboundMessageStatuses)[number];
 export type InboundRouteOutcome = (typeof inboundRouteOutcomes)[number];
+export type ProactiveSuggestionKind = (typeof proactiveSuggestionKinds)[number];
+export type ProactiveSuggestionApproval = (typeof proactiveSuggestionApprovals)[number];
+export type ProactiveSuggestionConfidence = (typeof proactiveSuggestionConfidences)[number];
+
+export type ProactiveSuggestionTarget =
+  | { kind: "lead"; id: string }
+  | { kind: "thread"; id: string; threadType: ThreadType }
+  | { kind: "project"; id: string; name: string }
+  | { kind: "whiteboard" }
+  | { kind: "agent"; tab: "chat" | "brain" | "rules" | "integrations" | "agent-api" | "suggestions" | "agent" };
+
+export interface ProactiveSuggestion {
+  id: string;
+  kind: ProactiveSuggestionKind;
+  title: string;
+  summary: string;
+  evidence: string[];
+  prompt: string;
+  confidence: ProactiveSuggestionConfidence;
+  approval: ProactiveSuggestionApproval;
+  target: ProactiveSuggestionTarget;
+}
+
+export interface SuggestionScanResponse {
+  suggestions: ProactiveSuggestion[];
+  scanned_at: string;
+  source: "llm" | "local_prefilter";
+  provider?: BrainProvider;
+  model?: string;
+  reason?: string;
+}
 
 export interface CaptureInput {
   content: string;
@@ -118,6 +161,33 @@ export interface ProjectInput {
   status?: Project["status"];
 }
 
+export interface ProjectTopicKey {
+  id: string;
+  project_id: string;
+  project_name: string;
+  created_at: string;
+  updated_at: string;
+  key: string;
+  label: string;
+  kind: ProjectTopicKeyKind;
+  match_type: ProjectTopicKeyMatchType;
+  enabled: boolean;
+  merge_trigger: boolean;
+  merge_target_key?: string;
+}
+
+export interface ProjectTopicKeyInput {
+  key: string;
+  label?: string;
+  kind?: ProjectTopicKeyKind;
+  match_type?: ProjectTopicKeyMatchType;
+  enabled?: boolean;
+  merge_trigger?: boolean;
+  merge_target_key?: string;
+}
+
+export type ProjectTopicKeyPatch = Partial<ProjectTopicKeyInput>;
+
 export interface KnowledgeTag {
   name: string;
   created_at: string;
@@ -144,9 +214,12 @@ export interface ImageLeadInput {
   content_base64?: string;
   filename?: string;
   caption?: string;
+  summary?: string;
   source?: string;
   project?: string | null;
   topics?: string[];
+  knowledge_tags?: string[];
+  classification_tags?: string[];
   meta?: Record<string, unknown>;
 }
 
@@ -652,10 +725,12 @@ export const brainProviderTypes = ["openai", "deepseek", "glm", "custom"] as con
 export const brainPromptKeys = [
   "chat_assistant",
   "lead_triage",
+  "clipboard_judge",
   "thread_proposal",
   "gap_question",
   "weekly_draft",
-  "merge_knowledge"
+  "merge_knowledge",
+  "suggestion_scan"
 ] as const;
 
 export type BrainProvider = (typeof brainProviderTypes)[number];
@@ -714,6 +789,31 @@ export interface BrainTestResult {
   reason?: string;
   response_text?: string;
   error?: string;
+}
+
+export type ClipboardJudgeKind = "text" | "link" | "image" | "document";
+
+export interface ClipboardJudgeInput {
+  kind: ClipboardJudgeKind;
+  text?: string;
+  preview?: string;
+  data_url?: string;
+  mime_type?: string;
+  filename?: string;
+  path?: string;
+}
+
+export interface ClipboardJudgeResponse {
+  title: string;
+  summary: string;
+  knowledge_tags: string[];
+  classification_tags: string[];
+  confidence: "high" | "medium" | "low";
+  source: "llm" | "fallback";
+  provider?: BrainProvider;
+  model?: string;
+  reason?: string;
+  raw_response?: string;
 }
 
 export const chatModes = ["ask", "search", "summarize", "discover"] as const;
