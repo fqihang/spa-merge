@@ -14,6 +14,8 @@ import type {
   ChatKnowledgeSource,
   ChatMessageInput,
   ChatMode,
+  InboundMessageInput,
+  InboundRouteInput,
   Lead,
   MemoryEntry,
   ProactiveSuggestion,
@@ -188,7 +190,8 @@ const projectTopicKeySchema = z
     match_type: z.enum(projectTopicKeyMatchTypes).optional(),
     enabled: z.boolean().optional(),
     merge_trigger: z.boolean().optional(),
-    merge_target_key: z.string().optional()
+    merge_target_key: z.string().optional(),
+    push_route_key: z.string().optional()
   })
   .strict();
 
@@ -316,6 +319,66 @@ const routeInboundMessageSchema = z
   })
   .strict()
   .optional();
+
+const officeImConversationSchema = z
+  .object({
+    id: z.string().min(1),
+    type: z.string().optional(),
+    name: z.string().optional(),
+    url: z.string().optional(),
+    meta: z.record(z.string(), z.unknown()).optional()
+  })
+  .strict();
+
+const officeImSenderSchema = z
+  .object({
+    id: z.string().optional(),
+    name: z.string().optional(),
+    display_name: z.string().optional(),
+    username: z.string().optional(),
+    email: z.string().optional(),
+    avatar_url: z.string().optional(),
+    meta: z.record(z.string(), z.unknown()).optional()
+  })
+  .strict();
+
+const officeImMessageSchema = z
+  .object({
+    id: z.string().optional(),
+    timestamp: z.string().optional(),
+    text: z.string().optional(),
+    url: z.string().optional(),
+    type: z.string().optional(),
+    thread_id: z.string().optional(),
+    meta: z.record(z.string(), z.unknown()).optional()
+  })
+  .strict();
+
+const officeImMessageIntakeSchema = z
+  .object({
+    provider: z.string().min(1),
+    workspace_id: z.string().optional(),
+    tenant_id: z.string().optional(),
+    conversation: officeImConversationSchema.optional(),
+    sender: officeImSenderSchema.optional(),
+    message: officeImMessageSchema.optional(),
+    source_id: z.string().optional(),
+    sender_name: z.string().optional(),
+    received_at: z.string().optional(),
+    body: z.string().optional(),
+    attachments: z.array(inboundAttachmentSchema).optional(),
+    route_mode: z.enum(inboundRouteModes).optional(),
+    auto_route: z.boolean().optional(),
+    project: z.string().nullable().optional(),
+    topics: z.array(z.string()).optional(),
+    raw_payload: z.record(z.string(), z.unknown()).optional(),
+    dedupe_key: z.string().optional()
+  })
+  .strict()
+  .refine(
+    (value) => Boolean((value.message?.text ?? value.body ?? "").trim()) || Boolean(value.attachments?.length),
+    "Provide message.text, body, or at least one attachment."
+  );
 
 const updateLeadSchema = z.object({
   raw_content: z.string().optional(),
@@ -780,6 +843,24 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.post("/integrations/office-im/messages", (request, response, next) => {
+    try {
+      const input = officeImMessageIntakeSchema.parse(request.body);
+      const normalized = normalizeOfficeImMessageIntake(input);
+      const existing = normalized.inbound.dedupe_key ? store.getInboundMessageByDedupeKey(normalized.inbound.dedupe_key) : undefined;
+      const inbound = store.createInboundMessage(normalized.inbound);
+
+      if (normalized.auto_route) {
+        response.status(existing ? 200 : 201).json(store.routeInboundMessage(inbound.id, normalized.route));
+        return;
+      }
+
+      response.status(existing ? 200 : 201).json({ inbound });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/leads", (request, response, next) => {
     try {
       const filters = listLeadsSchema.parse(request.query);
@@ -1148,6 +1229,80 @@ export function createServer(store = new MemoryStore()) {
 
   telegram.refresh();
   return { app, store, telegram };
+}
+
+function normalizeOfficeImMessageIntake(input: z.infer<typeof officeImMessageIntakeSchema>): {
+  inbound: InboundMessageInput;
+  route: InboundRouteInput;
+  auto_route: boolean;
+} {
+  const provider = normalizeOfficeImProvider(input.provider);
+  const messageId = input.message?.id?.trim() || input.source_id?.trim();
+  const conversationId = input.conversation?.id?.trim();
+  const routeMode = input.route_mode ?? "capture";
+  const body = normalizeOfficeImBody(input.body ?? input.message?.text ?? "", routeMode);
+  const dedupeKey =
+    input.dedupe_key?.trim() ||
+    (messageId ? ["office-im", provider, conversationId || input.workspace_id?.trim() || input.tenant_id?.trim() || "direct", messageId].join(":") : undefined);
+  const sourceId = messageId ?? input.message?.thread_id?.trim() ?? conversationId ?? input.workspace_id?.trim();
+  const receivedAt = input.received_at?.trim() || input.message?.timestamp?.trim();
+
+  return {
+    auto_route: input.auto_route ?? true,
+    route: {
+      route_mode: routeMode,
+      project: input.project,
+      topics: input.topics
+    },
+    inbound: {
+      received_at: receivedAt,
+      source_type: `im:${provider}`,
+      source_id: sourceId,
+      sender: formatOfficeImSender(input.sender, input.sender_name),
+      route_mode: routeMode,
+      body,
+      attachments: input.attachments ?? [],
+      raw_payload: {
+        provider,
+        original_provider: input.provider,
+        workspace_id: input.workspace_id,
+        tenant_id: input.tenant_id,
+        conversation: input.conversation,
+        sender: input.sender,
+        message: input.message,
+        message_url: input.message?.url,
+        route_mode: routeMode,
+        auto_route: input.auto_route ?? true,
+        project: input.project,
+        topics: input.topics,
+        office_im_connector_version: "office-im-v1",
+        raw_payload: input.raw_payload ?? {}
+      },
+      dedupe_key: dedupeKey
+    }
+  };
+}
+
+function normalizeOfficeImProvider(value: string): string {
+  const normalized = value
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/^im:/, "")
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return normalized || "office-im";
+}
+
+function normalizeOfficeImBody(value: string, routeMode: z.infer<typeof officeImMessageIntakeSchema>["route_mode"]): string {
+  const trimmed = value.trim();
+  return routeMode === "capture" ? trimmed.replace(/^\/lead(?:\s+|$)/i, "").trim() : trimmed;
+}
+
+function formatOfficeImSender(sender?: z.infer<typeof officeImSenderSchema>, senderName?: string): string | undefined {
+  const name = senderName?.trim() || sender?.display_name?.trim() || sender?.name?.trim() || sender?.username?.trim() || sender?.email?.trim() || sender?.id?.trim();
+  if (!name) return undefined;
+  const id = sender?.id?.trim();
+  return id && id !== name ? `${name} (${id})` : name;
 }
 
 function normalizeBrainConfigPatch(input: z.infer<typeof brainConfigPatchSchema>): Partial<Record<BrainProvider, BrainLlmProviderPatch>> {

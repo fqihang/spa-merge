@@ -20,6 +20,15 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { feedbackEvents, reviewItems, signalComments, topicGroups as seedTopicGroups } from "./data";
+import {
+  createTranslator,
+  getInitialLanguage,
+  languageOptions,
+  persistLanguage,
+  type I18nKey,
+  type LanguageCode,
+  type TFunction
+} from "./i18n";
 import type {
   Decision,
   FeedbackEvent,
@@ -34,59 +43,54 @@ import type {
   WeeklyTemplateSection
 } from "./types";
 
-const statusLabels: Record<ReviewStatus, string> = {
-  not_pushed: "Not pushed",
-  pushed: "Pushed",
-  late: "Late",
-  needs_feedback: "Needs feedback",
-  accepted: "Accepted",
-  new: "New",
-  rejected: "Rejected"
+const statusLabelKeys: Record<ReviewStatus, I18nKey> = {
+  not_pushed: "status.review.notPushed",
+  pushed: "status.review.pushed",
+  late: "status.review.late",
+  needs_feedback: "status.review.needsFeedback",
+  accepted: "status.review.accepted",
+  new: "status.review.new",
+  rejected: "status.review.rejected"
 };
 
-const decisionLabels: Record<Decision, string> = {
-  accept: "Accept",
-  request_evidence: "Request evidence",
-  request_clarification: "Request clarification",
-  suggest_rewrite: "Suggest rewrite",
-  suggest_redaction: "Suggest redaction",
-  convert_to_action: "Convert to action",
-  assign_contract: "Assign contract",
-  reject: "Reject",
-  archive: "Archive"
+const decisionLabelKeys: Record<Decision, I18nKey> = {
+  accept: "decision.accept",
+  request_evidence: "decision.requestEvidence",
+  request_clarification: "decision.requestClarification",
+  suggest_rewrite: "decision.suggestRewrite",
+  suggest_redaction: "decision.suggestRedaction",
+  convert_to_action: "decision.convertToAction",
+  assign_contract: "decision.assignContract",
+  reject: "decision.reject",
+  archive: "decision.archive"
 };
 
-const decisionOutput: Record<Decision, string> = {
-  accept: "TopicGroupWeeklySynthesis section or GroupArtifact",
-  request_evidence: "MergeFeedback",
-  request_clarification: "MergeFeedback",
-  suggest_rewrite: "MergeFeedback",
-  suggest_redaction: "MergeFeedback",
-  convert_to_action: "ActionProposal",
-  assign_contract: "GroupContract",
-  reject: "Rejected decision record",
-  archive: "Archived decision record"
+const decisionOutputKeys: Record<Decision, I18nKey> = {
+  accept: "decision.output.accept",
+  request_evidence: "decision.output.requestEvidence",
+  request_clarification: "decision.output.requestClarification",
+  suggest_rewrite: "decision.output.suggestRewrite",
+  suggest_redaction: "decision.output.suggestRedaction",
+  convert_to_action: "decision.output.convertToAction",
+  assign_contract: "decision.output.assignContract",
+  reject: "decision.output.reject",
+  archive: "decision.output.archive"
 };
 
-const sectionStateLabels: Record<TemplateSectionState, string> = {
-  ready: "Ready",
-  weak: "Weak evidence",
-  missing: "Missing",
-  conflict: "Conflict",
-  accepted: "Accepted"
+const sectionStateLabelKeys: Record<TemplateSectionState, I18nKey> = {
+  ready: "section.state.ready",
+  weak: "section.state.weak",
+  missing: "section.state.missing",
+  conflict: "section.state.conflict",
+  accepted: "section.state.accepted"
 };
 
-const feedbackDefaults: Partial<Record<Decision, string>> = {
-  request_evidence:
-    "Please add source evidence, screenshot, metric impact, or a concrete example before this can be merged.",
-  request_clarification:
-    "Please clarify the user impact, affected project, and why this should be handled at group level.",
-  suggest_rewrite:
-    "Please rewrite this for a group audience with clear context, evidence, and expected next step.",
-  suggest_redaction:
-    "Please remove or mask private details before this becomes group-visible.",
-  reject:
-    "Rejecting for now because this is out of scope, duplicate, or not actionable enough for group handling."
+const feedbackDefaultKeys: Partial<Record<Decision, I18nKey>> = {
+  request_evidence: "feedback.default.requestEvidence",
+  request_clarification: "feedback.default.requestClarification",
+  suggest_rewrite: "feedback.default.suggestRewrite",
+  suggest_redaction: "feedback.default.suggestRedaction",
+  reject: "feedback.default.reject"
 };
 
 const statusOrder: ReviewStatus[] = [
@@ -99,35 +103,50 @@ const statusOrder: ReviewStatus[] = [
   "rejected"
 ];
 
-type Surface = "desk" | "feedback" | "outcomes" | "admin";
-type SourceGroup = "weekly" | "signals" | "attention" | "child";
+type Surface = "desk" | "feedback" | "admin";
+type SourceGroup = "needs_action" | "weekly" | "signals" | "child";
+type FeedbackTextMode = "default" | "source" | "custom";
 
-const surfaceTitle: Record<Surface, string> = {
-  desk: "PIC Synthesis Desk",
-  feedback: "Feedback Tracking",
-  outcomes: "Outcomes",
-  admin: "Admin Settings"
+const surfaceTitleKeys: Record<Surface, I18nKey> = {
+  desk: "surface.desk.title",
+  feedback: "surface.feedback.title",
+  admin: "surface.admin.title"
 };
 
-const sourceGroupLabels: Record<SourceGroup, string> = {
-  weekly: "Weekly pushes",
-  signals: "Signals",
-  attention: "Missing / late",
-  child: "Child syntheses"
+const sourceGroupLabelKeys: Record<SourceGroup, I18nKey> = {
+  needs_action: "source.group.needsAction.label",
+  weekly: "source.group.weekly.label",
+  signals: "source.group.signals.label",
+  child: "source.group.child.label"
 };
 
-const sourceGroupDescriptions: Record<SourceGroup, string> = {
-  weekly: "Member weekly reports for the selected Topic Group and week.",
-  signals: "Badcases & Ideas routed into this Topic Group as default-shared source signals.",
-  attention: "Weak, missing, late, or feedback-blocked sources.",
-  child: "Accepted child Topic Group syntheses for upward roll-up."
+const sourceGroupDescriptionKeys: Record<SourceGroup, I18nKey> = {
+  needs_action: "source.group.needsAction.description",
+  weekly: "source.group.weekly.description",
+  signals: "source.group.signals.description",
+  child: "source.group.child.description"
 };
 
-const feedbackStatusLabels: Record<FeedbackEventStatus, string> = {
-  pending_pull: "Pending SPA pull",
-  pulled: "Pulled to SPA",
-  compiled: "Compiled by SPA",
-  archived: "Archived"
+const feedbackStatusLabelKeys: Record<FeedbackEventStatus, I18nKey> = {
+  pending_pull: "feedback.status.pendingPull",
+  pulled: "feedback.status.pulled",
+  compiled: "feedback.status.compiled",
+  archived: "feedback.status.archived"
+};
+
+const itemTypeLabelKeys: Record<ReviewItem["type"], I18nKey> = {
+  weekly_report: "item.type.weeklyReport",
+  badcase: "item.type.badcase",
+  idea: "item.type.idea",
+  gap: "item.type.gap",
+  action_candidate: "item.type.actionCandidate",
+  contract_candidate: "item.type.contractCandidate"
+};
+
+const feedbackVisibilityLabelKeys: Record<SignalComment["visibility"], I18nKey> = {
+  private_to_contributor: "comments.visibility.privateToContributor",
+  group_visible: "comments.visibility.groupVisible",
+  pic_note: "comments.visibility.picNote"
 };
 
 function scoreStatus(status: ReviewStatus) {
@@ -153,14 +172,24 @@ function sourceGroupMatchesItem(
   if (!scopedTopicKeys.has(item.topicGroupKey)) return false;
   if (sourceGroup === "weekly") return item.lane === "weekly";
   if (sourceGroup === "signals") return item.lane === "signals";
-  if (sourceGroup === "attention") return itemHasAttentionNeed(item);
+  if (sourceGroup === "needs_action") return itemHasAttentionNeed(item);
   return false;
+}
+
+function recommendedDecisionForContext(item?: ReviewItem, section?: WeeklyTemplateSection): Decision {
+  if (!item) return "request_clarification";
+  if (item.status === "not_pushed" || item.status === "late") return "request_clarification";
+  if (section && ["weak", "missing", "conflict"].includes(section.state)) return "request_evidence";
+  if (item.evidenceQuality === "Weak" || item.evidenceQuality === "Missing") return "request_evidence";
+  if (item.status === "rejected") return "archive";
+  return "accept";
 }
 
 function getItemIcon(item: ReviewItem) {
   if (item.type === "weekly_report") return FileText;
   if (item.type === "badcase") return ShieldCheck;
   if (item.type === "idea") return Lightbulb;
+  /* v8 ignore next -- current V0 fixtures only render weekly reports, badcases, and ideas. */
   return ClipboardList;
 }
 
@@ -174,13 +203,21 @@ function decisionNeedsFeedback(decision: Decision) {
   ].includes(decision);
 }
 
+function getFeedbackDefault(decision: Decision, t: TFunction) {
+  const key = feedbackDefaultKeys[decision];
+  return key ? t(key) : "";
+}
+
 export function App() {
+  const [language, setLanguage] = useState<LanguageCode>(() => getInitialLanguage());
+  const t = useMemo(() => createTranslator(language), [language]);
   const [surface, setSurface] = useState<Surface>("desk");
-  const [sourceGroup, setSourceGroup] = useState<SourceGroup>("weekly");
+  const [sourceGroup, setSourceGroup] = useState<SourceGroup>("needs_action");
   const [selectedTopicKey, setSelectedTopicKey] = useState("growth.checkout");
   const [selectedId, setSelectedId] = useState("wr-001");
   const [decision, setDecision] = useState<Decision>("request_evidence");
-  const [feedbackText, setFeedbackText] = useState(feedbackDefaults.request_evidence ?? "");
+  const [feedbackText, setFeedbackText] = useState(() => getFeedbackDefault("request_evidence", t));
+  const [feedbackTextMode, setFeedbackTextMode] = useState<FeedbackTextMode>("default");
   const [selectedSectionKey, setSelectedSectionKey] = useState<string>("findings_problem_solving");
 
   const selectedTopicGroup =
@@ -224,6 +261,16 @@ export function App() {
   );
 
   useEffect(() => {
+    persistLanguage(language);
+  }, [language]);
+
+  useEffect(() => {
+    if (feedbackTextMode === "default") {
+      setFeedbackText(getFeedbackDefault(decision, t));
+    }
+  }, [decision, feedbackTextMode, t]);
+
+  useEffect(() => {
     const nextSection =
       selectedItem?.weeklySections?.find((section) =>
         ["weak", "missing", "conflict"].includes(section.state)
@@ -233,6 +280,7 @@ export function App() {
       if (["weak", "missing", "conflict"].includes(nextSection.state)) {
         setDecision("request_evidence");
         setFeedbackText(nextSection.feedbackPrompt);
+        setFeedbackTextMode("source");
       }
     }
   }, [selectedItem?.id]);
@@ -245,6 +293,7 @@ export function App() {
     ) {
       setDecision("request_evidence");
       setFeedbackText(selectedSection.feedbackPrompt);
+      setFeedbackTextMode("source");
     }
   }, [selectedItem?.id, selectedSection?.key]);
 
@@ -269,9 +318,11 @@ export function App() {
   );
   const sourceCounts = useMemo(
     () => ({
+      needs_action: reviewItems.filter((item) =>
+        sourceGroupMatchesItem(item, "needs_action", scopedTopicKeys)
+      ).length,
       weekly: reviewItems.filter((item) => sourceGroupMatchesItem(item, "weekly", scopedTopicKeys)).length,
       signals: reviewItems.filter((item) => sourceGroupMatchesItem(item, "signals", scopedTopicKeys)).length,
-      attention: reviewItems.filter((item) => sourceGroupMatchesItem(item, "attention", scopedTopicKeys)).length,
       child: seedTopicGroups.filter((group) => group.parentKey === selectedTopicKey).length
     }),
     [scopedTopicKeys, selectedTopicKey]
@@ -309,7 +360,8 @@ export function App() {
 
   function chooseDecision(nextDecision: Decision) {
     setDecision(nextDecision);
-    setFeedbackText(feedbackDefaults[nextDecision] ?? "");
+    setFeedbackText(getFeedbackDefault(nextDecision, t));
+    setFeedbackTextMode("default");
   }
 
   function chooseTemplateSection(section: WeeklyTemplateSection) {
@@ -317,9 +369,11 @@ export function App() {
     if (["weak", "missing", "conflict"].includes(section.state)) {
       setDecision("request_evidence");
       setFeedbackText(section.feedbackPrompt);
+      setFeedbackTextMode("source");
     } else {
       setDecision("accept");
       setFeedbackText("");
+      setFeedbackTextMode("default");
     }
   }
 
@@ -332,18 +386,34 @@ export function App() {
     if (event.targetSectionKey) setSelectedSectionKey(event.targetSectionKey);
   }
 
+  const recommendedDecision = recommendedDecisionForContext(selectedItem, selectedSection);
+
   return (
     <main className="app-shell">
       <header className="scope-bar">
         <div>
-          <p className="eyebrow">Merge Portal V0</p>
-          <h1>{surfaceTitle[surface]}</h1>
+          <p className="eyebrow">{t("app.eyebrow")}</p>
+          <h1>{t(surfaceTitleKeys[surface])}</h1>
         </div>
-        <div className="scope-controls" aria-label="Current review scope">
-          <label className="topic-scope-control">
-            <span>Topic Group</span>
+        <div className="scope-controls" aria-label={t("scope.aria")}>
+          <label className="topic-scope-control language-control">
+            <span>{t("language.selector.label")}</span>
             <select
-              aria-label="Topic Group scope"
+              aria-label={t("language.selector.aria")}
+              onChange={(event) => setLanguage(event.target.value as LanguageCode)}
+              value={language}
+            >
+              {languageOptions.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="topic-scope-control">
+            <span>{t("scope.topic.label")}</span>
+            <select
+              aria-label={t("scope.topic.aria")}
               onChange={(event) => chooseTopicGroup(event.target.value)}
               value={selectedTopicKey}
             >
@@ -355,100 +425,86 @@ export function App() {
             </select>
           </label>
           <span>{selectedTopicPath}</span>
-          <span>Project: All active</span>
-          <span>Week: 2026-W20</span>
+          <span>{t("scope.project.allActive")}</span>
+          <span>{t("scope.week", { week: "2026-W20" })}</span>
         </div>
         {surface !== "admin" && (
-          <div className="push-summary" aria-label="Weekly push summary">
-            <StatusPill label="Pushed" value={weeklySummary.pushed} tone="green" />
-            <StatusPill label="Missing" value={weeklySummary.missing} tone="red" />
-            <StatusPill label="Late" value={weeklySummary.late} tone="amber" />
-            <StatusPill label="Feedback" value={weeklySummary.needsFeedback} tone="blue" />
+          <div className="push-summary" aria-label={t("scope.summary.aria")}>
+            <StatusPill label={t("scope.summary.pushed")} value={weeklySummary.pushed} tone="green" />
+            <StatusPill label={t("scope.summary.missing")} value={weeklySummary.missing} tone="red" />
+            <StatusPill label={t("scope.summary.late")} value={weeklySummary.late} tone="amber" />
+            <StatusPill label={t("scope.summary.feedback")} value={weeklySummary.needsFeedback} tone="blue" />
           </div>
         )}
         <button
-          aria-label="Open Admin settings"
+          aria-label={t("settings.open")}
           className={`settings-entry ${surface === "admin" ? "active" : ""}`}
           onClick={() => chooseSurface("admin")}
-          title="Admin settings"
+          title={t("settings.title")}
           type="button"
         >
           <Settings size={18} />
         </button>
       </header>
 
-      <nav className="secondary-lens-bar" aria-label="Secondary lenses">
+      <nav className="secondary-lens-bar" aria-label={t("nav.aria")}>
         <button
           className={surface === "desk" ? "active primary" : "primary"}
           onClick={() => chooseSurface("desk")}
           type="button"
         >
           <FileText size={16} />
-          PIC Synthesis Desk
+          {t("nav.desk")}
         </button>
-        <span>Secondary lenses</span>
+        <span>{t("nav.logs")}</span>
         <button
           className={surface === "feedback" ? "active" : ""}
           onClick={() => chooseSurface("feedback")}
           type="button"
         >
           <MessageSquareText size={16} />
-          Feedback
-        </button>
-        <button
-          className={surface === "outcomes" ? "active" : ""}
-          onClick={() => chooseSurface("outcomes")}
-          type="button"
-        >
-          <CheckCircle2 size={16} />
-          Outcomes
+          {t("nav.feedback")}
         </button>
       </nav>
 
       {surface === "admin" ? (
-        <TopicGroupAdmin initialSelectedKey={selectedTopicKey} />
+        <TopicGroupAdmin initialSelectedKey={selectedTopicKey} t={t} />
       ) : surface === "feedback" ? (
         <FeedbackTrackingSurface
           events={scopedFeedbackEvents}
           onOpenTarget={openFeedbackTarget}
+          t={t}
           topicKey={selectedTopicKey}
         />
-      ) : surface === "outcomes" ? (
-        <ThinSurface
-          eyebrow="Outcomes lens"
-          title="Accepted synthesis outcomes"
-          description="Track accepted sections, group artifacts, action proposals, and group contracts after the PIC synthesis decision."
-          items={[
-            "Draft release-readiness action from checkout stability synthesis.",
-            "Create group contract for ranking data owner confirmation.",
-            "Review whether refund-risk badcase becomes a reusable conclusion."
-          ]}
-        />
       ) : (
-        <section className="workbench desk" aria-label="PIC Synthesis Desk">
+        <section className="workbench desk" aria-label={t("surface.desk.title")}>
         <aside className="queue-panel">
           <div className="source-panel-head">
-            <p className="eyebrow">Source Rail</p>
-            <h2>{sourceGroupLabels[sourceGroup]}</h2>
-            <p>{sourceGroupDescriptions[sourceGroup]}</p>
+            <p className="eyebrow">{t("source.eyebrow")}</p>
+            <h2>{t(sourceGroupLabelKeys[sourceGroup])}</h2>
+            <p>{t(sourceGroupDescriptionKeys[sourceGroup])}</p>
           </div>
 
-          <div className="source-group-switcher" aria-label="Source groups">
-            {(Object.keys(sourceGroupLabels) as SourceGroup[]).map((key) => (
+          <div className="source-group-switcher" aria-label={t("source.groups.aria")}>
+            {(Object.keys(sourceGroupLabelKeys) as SourceGroup[]).map((key) => (
               <button
                 className={sourceGroup === key ? "active" : ""}
                 key={key}
                 onClick={() => chooseSourceGroup(key)}
                 type="button"
               >
-                <span>{sourceGroupLabels[key]}</span>
+                <span>{t(sourceGroupLabelKeys[key])}</span>
                 <strong>{sourceCounts[key]}</strong>
               </button>
             ))}
           </div>
 
           <div className="queue-meta">
-            <span>{sourceGroup === "child" ? childTopicGroups.length : deskItems.length} items</span>
+            <span>
+              {t("source.items.count", {
+                count: sourceGroup === "child" ? childTopicGroups.length : deskItems.length
+              })}
+            </span>
             <span>{selectedTopicKey}</span>
           </div>
 
@@ -456,10 +512,10 @@ export function App() {
             {sourceGroup === "child" ? (
               childTopicGroups.length > 0 ? (
                 childTopicGroups.map((group) => (
-                  <ChildSynthesisCard group={group} key={group.id} />
+                  <ChildSynthesisCard group={group} key={group.id} t={t} />
                 ))
               ) : (
-                <div className="empty-state compact">No child syntheses in this scope yet</div>
+                <div className="empty-state compact">{t("empty.noChildSyntheses")}</div>
               )
             ) : deskItems.length > 0 ? (
               deskItems.map((item) => (
@@ -468,10 +524,11 @@ export function App() {
                   key={item.id}
                   selected={item.id === selectedItem?.id}
                   onSelect={() => setSelectedId(item.id)}
+                  t={t}
                 />
               ))
             ) : (
-              <div className="empty-state compact">No source items in this scope</div>
+              <div className="empty-state compact">{t("empty.noSourceItems")}</div>
             )}
           </div>
         </aside>
@@ -484,144 +541,160 @@ export function App() {
                   group={selectedTopicGroup}
                   summary={weeklySummary}
                   sourceCount={deskItems.length}
+                  t={t}
                 />
               )}
-              <div className="review-header">
-                <div>
-                  <p className="eyebrow">{selectedItem.type.replace(/_/g, " ")}</p>
-                  <h2>{selectedItem.title}</h2>
-                </div>
-                <span className={`status-chip ${selectedItem.status}`}>
-                  {statusLabels[selectedItem.status]}
-                </span>
-              </div>
-
-              <div className="summary-band">
-                <p>{selectedItem.summary}</p>
-              </div>
-
-              <div className="review-grid">
-                <InfoBlock label="Contributor" value={selectedItem.contributor} icon={<UserRound size={15} />} />
-                <InfoBlock label="Project" value={selectedItem.project} icon={<ClipboardList size={15} />} />
-                <InfoBlock
-                  label="Topic Group"
-                  value={selectedItem.topicGroupKey}
-                  icon={<GitMerge size={15} />}
-                />
-                <InfoBlock
-                  label="Confidence"
-                  value={selectedItem.confidence}
-                  icon={<ShieldCheck size={15} />}
-                />
-                <InfoBlock
-                  label="Evidence"
-                  value={selectedItem.evidenceQuality}
-                  icon={<FileText size={15} />}
-                />
-              </div>
-
-              <div className="tab-strip" aria-label="Review detail tabs">
-                <button type="button" className="active">Summary</button>
-                <button type="button">Template</button>
-                <button type="button">Evidence</button>
-                <button type="button">Redaction</button>
-                <button type="button">History</button>
-              </div>
 
               {selectedItem.weeklySections && (
                 <WeeklyTemplateCoverage
                   sections={selectedItem.weeklySections}
                   selectedKey={selectedSection?.key}
                   topicGroupKey={selectedItem.topicGroupKey}
-                  week={selectedItem.week ?? "Selected week"}
+                  week={selectedItem.week ?? t("coverage.selectedWeek")}
                   onSelect={chooseTemplateSection}
+                  t={t}
                 />
               )}
+
+              <details className="supporting-evidence">
+                <summary>{t("detail.selectedEvidence")}</summary>
+                <div className="review-header">
+                  <div>
+                    <p className="eyebrow">{t(itemTypeLabelKeys[selectedItem.type])}</p>
+                    <h2>{selectedItem.title}</h2>
+                  </div>
+                  <span className={`status-chip ${selectedItem.status}`}>
+                    {t(statusLabelKeys[selectedItem.status])}
+                  </span>
+                </div>
+
+                <div className="summary-band">
+                  <p>{selectedItem.summary}</p>
+                </div>
+
+                <div className="review-grid">
+                  <InfoBlock label={t("info.contributor")} value={selectedItem.contributor} icon={<UserRound size={15} />} />
+                  <InfoBlock label={t("info.project")} value={selectedItem.project} icon={<ClipboardList size={15} />} />
+                  <InfoBlock
+                    label={t("info.topicGroup")}
+                    value={selectedItem.topicGroupKey}
+                    icon={<GitMerge size={15} />}
+                  />
+                  <InfoBlock
+                    label={t("info.confidence")}
+                    value={selectedItem.confidence}
+                    icon={<ShieldCheck size={15} />}
+                  />
+                  <InfoBlock
+                    label={t("info.evidence")}
+                    value={selectedItem.evidenceQuality}
+                    icon={<FileText size={15} />}
+                  />
+                </div>
+
+                <section className="detail-section">
+                  <h3>{t("detail.whyItMatters")}</h3>
+                  <p>{selectedItem.whyItMatters}</p>
+                  <div className="chip-row detail-chips">
+                    <span>{selectedItem.topicGroupPath}</span>
+                    <span>{t("detail.keyPrefix", { key: selectedItem.topicGroupKey })}</span>
+                  </div>
+                </section>
+
+                <section className="detail-section two-column">
+                  <div>
+                    <h3>{t("detail.provenance")}</h3>
+                    <div className="chip-row">
+                      <span>{selectedItem.source.type}</span>
+                      <span>{selectedItem.source.id}</span>
+                      <span>{selectedItem.source.path}</span>
+                    </div>
+                  </div>
+                  <div>
+                    <h3>{t("detail.redactionPreview")}</h3>
+                    <p className="preview-text">{selectedItem.visiblePreview}</p>
+                    <div className="chip-row">
+                      <span>{selectedItem.redactionState}</span>
+                      {selectedItem.hiddenFields.map((field) => (
+                        <span key={field}>{t("detail.hiddenPrefix", { field })}</span>
+                      ))}
+                      {selectedItem.hiddenFields.length === 0 && <span>{t("detail.noHiddenFields")}</span>}
+                    </div>
+                  </div>
+                </section>
+
+                <section className="detail-section">
+                  <h3>{t("detail.reviewHistory")}</h3>
+                  <ul className="history-list">
+                    {selectedItem.history.map((entry) => (
+                      <li key={entry}>{entry}</li>
+                    ))}
+                  </ul>
+                </section>
+              </details>
 
               <SignalCommentThread
                 comments={selectedComments}
                 events={selectedFeedbackEvents}
                 item={selectedItem}
                 selectedSection={selectedSection}
+                t={t}
               />
-
-              <section className="detail-section">
-                <h3>Why it matters</h3>
-                <p>{selectedItem.whyItMatters}</p>
-                <div className="chip-row detail-chips">
-                  <span>{selectedItem.topicGroupPath}</span>
-                  <span>Key: {selectedItem.topicGroupKey}</span>
-                </div>
-              </section>
-
-              <section className="detail-section two-column">
-                <div>
-                  <h3>Provenance</h3>
-                  <div className="chip-row">
-                    <span>{selectedItem.source.type}</span>
-                    <span>{selectedItem.source.id}</span>
-                    <span>{selectedItem.source.path}</span>
-                  </div>
-                </div>
-                <div>
-                  <h3>Redaction preview</h3>
-                  <p className="preview-text">{selectedItem.visiblePreview}</p>
-                  <div className="chip-row">
-                    <span>{selectedItem.redactionState}</span>
-                    {selectedItem.hiddenFields.map((field) => (
-                      <span key={field}>Hidden: {field}</span>
-                    ))}
-                    {selectedItem.hiddenFields.length === 0 && <span>No hidden fields</span>}
-                  </div>
-                </div>
-              </section>
-
-              <section className="detail-section">
-                <h3>Review history</h3>
-                <ul className="history-list">
-                  {selectedItem.history.map((entry) => (
-                    <li key={entry}>{entry}</li>
-                  ))}
-                </ul>
-              </section>
             </section>
 
             <aside className="decision-rail">
               <div className="rail-header">
-                <p className="eyebrow">Context rail</p>
-                <h2>{selectedItem.type === "weekly_report" ? "Section decision" : "Signal decision"}</h2>
+                <p className="eyebrow">{t("context.eyebrow")}</p>
+                <h2>{t("context.nextAction.title")}</h2>
               </div>
 
-              <div className="decision-grid" aria-label="Decision chips">
-                {(Object.keys(decisionLabels) as Decision[]).map((key) => (
-                  <button
-                    className={decision === key ? "selected" : ""}
-                    key={key}
-                    onClick={() => chooseDecision(key)}
-                    type="button"
-                  >
-                    {decisionLabels[key]}
-                  </button>
-                ))}
-              </div>
+              <section className="recommended-action-card" aria-label={t("recommended.aria")}>
+                <span>{t("recommended.label")}</span>
+                <strong>{t(decisionLabelKeys[recommendedDecision])}</strong>
+                <p>
+                  {recommendedDecision === "accept"
+                    ? t("recommended.ready")
+                    : getFeedbackDefault(recommendedDecision, t) || t("recommended.fallback")}
+                </p>
+                <button onClick={() => chooseDecision(recommendedDecision)} type="button">
+                  {t("recommended.use")}
+                </button>
+              </section>
+
+              <details className="more-actions">
+                <summary>{t("decision.moreActions")}</summary>
+                <div className="decision-grid" aria-label={t("decision.chips.aria")}>
+                  {(Object.keys(decisionLabelKeys) as Decision[]).map((key) => (
+                    <button
+                      className={decision === key ? "selected" : ""}
+                      key={key}
+                      onClick={() => chooseDecision(key)}
+                      type="button"
+                    >
+                      {t(decisionLabelKeys[key])}
+                    </button>
+                  ))}
+                </div>
+              </details>
 
               <section className="outcome-preview">
-                <h3>Outcome preview</h3>
-                <p>{decisionOutput[decision]}</p>
+                <h3>{t("outcome.preview.title")}</h3>
+                <p>{t(decisionOutputKeys[decision])}</p>
               </section>
 
               <SyncContractCard
                 events={selectedFeedbackEvents}
                 item={selectedItem}
                 selectedSection={selectedSection}
+                t={t}
               />
 
               {selectedSection && selectedItem?.type === "weekly_report" && (
                 <section className="section-feedback-card">
-                  <h3>Section-specific feedback</h3>
+                  <h3>{t("feedback.section.title")}</h3>
                   <div className="section-feedback-meta">
                     <span className={`section-state ${selectedSection.state}`}>
-                      {sectionStateLabels[selectedSection.state]}
+                      {t(sectionStateLabelKeys[selectedSection.state])}
                     </span>
                     <span>{selectedSection.label}</span>
                   </div>
@@ -634,49 +707,53 @@ export function App() {
                   <div className="feedback-title">
                     <MessageSquareText size={16} />
                     <div>
-                      <h3>Signal comment feedback</h3>
-                      <small>Feedback composer</small>
+                      <h3>{t("feedback.composer.title")}</h3>
+                      <small>{t("feedback.composer.subtitle")}</small>
                     </div>
                   </div>
                   <div className="feedback-target">
-                    Target:{" "}
+                    {t("feedback.target.prefix")}{" "}
                     {selectedSection && selectedItem.type === "weekly_report"
                       ? `${selectedSection.label} · ${selectedSection.direction}`
                       : selectedItem.title}
                   </div>
                   <textarea
-                    aria-label="Feedback message"
+                    aria-label={t("feedback.message.aria")}
                     value={feedbackText}
-                    onChange={(event) => setFeedbackText(event.target.value)}
+                    onChange={(event) => {
+                      setFeedbackText(event.target.value);
+                      setFeedbackTextMode("custom");
+                    }}
                   />
                   <div className="routing-grid">
-                    <span>Signal comment</span>
-                    <span>FeedbackEvent</span>
-                    <span>GET /feedbacks</span>
-                    <span>Compile or archive</span>
+                    <span>{t("feedback.route.returnsToSpa", { contributor: selectedItem.contributor })}</span>
+                    <span>{t("feedback.route.attaches")}</span>
+                    <span>{t("feedback.route.compileArchive")}</span>
                   </div>
                 </section>
               )}
 
               <button className="send-button" type="button">
                 {decision === "accept" ? <CheckCircle2 size={17} /> : <Send size={17} />}
-                {decisionNeedsFeedback(decision) ? "Create signal comment" : `Confirm ${decisionLabels[decision]}`}
+                {decisionNeedsFeedback(decision)
+                  ? t("action.createSignalComment")
+                  : t("action.confirmDecision", { decision: t(decisionLabelKeys[decision]) })}
               </button>
             </aside>
           </>
         ) : (
           <>
             <section className="review-panel">
-              <div className="empty-state">No source item is routed to this Topic Group yet.</div>
+              <div className="empty-state">{t("empty.noSourceItemRouted")}</div>
             </section>
             <aside className="decision-rail">
               <div className="rail-header">
-                <p className="eyebrow">Context rail</p>
-                <h2>No selection</h2>
+                <p className="eyebrow">{t("context.eyebrow")}</p>
+                <h2>{t("empty.noSelection")}</h2>
               </div>
               <section className="outcome-preview">
-                <h3>Outcome preview</h3>
-                <p>Select a weekly section or signal to decide feedback, action, or merge output.</p>
+                <h3>{t("outcome.preview.title")}</h3>
+                <p>{t("empty.noSelectionDescription")}</p>
               </section>
             </aside>
           </>
@@ -690,58 +767,55 @@ export function App() {
 function SynthesisOverview({
   group,
   summary,
-  sourceCount
+  sourceCount,
+  t
 }: {
   group: TopicGroup;
   summary: { pushed: number; missing: number; late: number; needsFeedback: number };
   sourceCount: number;
+  t: TFunction;
 }) {
-  return (
-    <section className="synthesis-overview" aria-label="TopicGroupWeeklySynthesis output preview">
-      <div>
-        <p className="eyebrow">Synthesis Canvas</p>
-        <h2>{group.key} · 2026-W20</h2>
-        <p>
-          Produce one template-aligned TopicGroupWeeklySynthesis from member pushes and accepted
-          child signals.
-        </p>
-      </div>
-      <div className="synthesis-output-card">
-        <span>Draft output</span>
-        <strong>TopicGroupWeeklySynthesis</strong>
-        <small>
-          {sourceCount} source items · {summary.pushed} pushed · {summary.needsFeedback} need feedback
-        </small>
-      </div>
-    </section>
-  );
-}
+  const blockerCount = summary.needsFeedback + summary.missing + summary.late;
+  const readinessLabel =
+    blockerCount === 0
+      ? t("synthesis.readiness.ready")
+      : blockerCount <= 2
+        ? t("synthesis.readiness.close")
+        : t("synthesis.readiness.blocked");
 
-function ThinSurface({
-  eyebrow,
-  title,
-  description,
-  items
-}: {
-  eyebrow: string;
-  title: string;
-  description: string;
-  items: string[];
-}) {
   return (
-    <section className="thin-surface">
-      <div className="thin-surface-head">
-        <p className="eyebrow">{eyebrow}</p>
-        <h2>{title}</h2>
-        <p>{description}</p>
+    <section className="synthesis-overview" aria-label={t("synthesis.output.aria")}>
+      <div>
+        <p className="eyebrow">{t("synthesis.eyebrow")}</p>
+        <h2>{t("synthesis.title")} · {group.key} · 2026-W20</h2>
+        <p>{t("synthesis.description")}</p>
       </div>
-      <div className="thin-surface-list">
-        {items.map((item) => (
-          <div className="thin-surface-item" key={item}>
-            <CheckCircle2 size={16} />
-            <span>{item}</span>
-          </div>
-        ))}
+      <div className="synthesis-output-card" aria-label={t("synthesis.readinessCard.aria")}>
+        <span>{t("synthesis.readiness")}</span>
+        <strong>{readinessLabel}</strong>
+        <small>{t("synthesis.blockers", { count: blockerCount })}</small>
+        <div className="synthesis-readiness-grid">
+          <span>{t("synthesis.metric.sources", { count: sourceCount })}</span>
+          <span>{t("synthesis.metric.pushed", { count: summary.pushed })}</span>
+          <span>{t("synthesis.metric.feedback", { count: summary.needsFeedback })}</span>
+        </div>
+      </div>
+      <div className="cockpit-promise-grid" aria-label={t("synthesis.promises.aria")}>
+        <article>
+          <span>{t("synthesis.promise.member.label")}</span>
+          <strong>{t("synthesis.promise.member.title")}</strong>
+          <p>{t("synthesis.promise.member.body")}</p>
+        </article>
+        <article>
+          <span>{t("synthesis.promise.pic.label")}</span>
+          <strong>{t("synthesis.promise.pic.title")}</strong>
+          <p>{t("synthesis.promise.pic.body")}</p>
+        </article>
+        <article>
+          <span>{t("synthesis.promise.group.label")}</span>
+          <strong>{t("synthesis.promise.group.title")}</strong>
+          <p>{t("synthesis.promise.group.body")}</p>
+        </article>
       </div>
     </section>
   );
@@ -750,34 +824,33 @@ function ThinSurface({
 function FeedbackTrackingSurface({
   events,
   onOpenTarget,
+  t,
   topicKey
 }: {
   events: FeedbackEvent[];
   onOpenTarget: (event: FeedbackEvent) => void;
+  t: TFunction;
   topicKey: string;
 }) {
   const pending = events.filter((event) => event.status === "pending_pull").length;
   const compiled = events.filter((event) => event.status === "compiled" || event.status === "archived").length;
 
   return (
-    <section className="feedback-tracking thin-surface" aria-label="Feedback tracking lens">
+    <section className="feedback-tracking thin-surface" aria-label={t("feedback.surface.aria")}>
       <div className="thin-surface-head">
-        <p className="eyebrow">Feedback tracking lens</p>
-        <h2>Pull feedback events</h2>
-        <p>
-          This surface tracks unresolved feedback by Topic Group. Creation still happens as a
-          comment on the source signal or weekly section.
-        </p>
+        <p className="eyebrow">{t("feedback.surface.eyebrow")}</p>
+        <h2>{t("feedback.surface.title")}</h2>
+        <p>{t("feedback.surface.description")}</p>
       </div>
 
-      <div className="feedback-metrics" aria-label="Feedback pull status">
-        <StatusPill label="Pending pull" value={pending} tone="amber" />
-        <StatusPill label="Compiled/archived" value={compiled} tone="green" />
+      <div className="feedback-metrics" aria-label={t("feedback.metrics.aria")}>
+        <StatusPill label={t("feedback.metrics.pendingPull")} value={pending} tone="amber" />
+        <StatusPill label={t("feedback.metrics.compiledArchived")} value={compiled} tone="green" />
         <span className="feedback-scope">{topicKey}</span>
       </div>
 
       <div className="feedback-event-list">
-        {events.map((event) => (
+        {events.length > 0 ? events.map((event) => (
           <article className="feedback-event-card" key={event.id}>
             <div className="feedback-event-head">
               <div>
@@ -787,13 +860,13 @@ function FeedbackTrackingSurface({
                 </span>
               </div>
               <em className={`feedback-status ${event.status}`}>
-                {feedbackStatusLabels[event.status]}
+                {t(feedbackStatusLabelKeys[event.status])}
               </em>
             </div>
             <p>{event.commentBody}</p>
             {event.compileOutcome && (
               <div className="compile-outcome">
-                <span>LLM compile outcome</span>
+                <span>{t("feedback.compileOutcome")}</span>
                 {event.compileOutcome}
               </div>
             )}
@@ -803,10 +876,12 @@ function FeedbackTrackingSurface({
               <code>{event.cursor}</code>
             </div>
             <button className="secondary-button" onClick={() => onOpenTarget(event)} type="button">
-              Open source signal
+              {t("feedback.openSourceSignal")}
             </button>
           </article>
-        ))}
+        )) : (
+          <div className="empty-state compact">{t("feedback.empty")}</div>
+        )}
       </div>
     </section>
   );
@@ -816,12 +891,14 @@ function SignalCommentThread({
   comments,
   events,
   item,
-  selectedSection
+  selectedSection,
+  t
 }: {
   comments: SignalComment[];
   events: FeedbackEvent[];
   item: ReviewItem;
   selectedSection?: WeeklyTemplateSection;
+  t: TFunction;
 }) {
   const selectedSectionComments = comments.filter(
     (comment) => !comment.targetSectionKey || comment.targetSectionKey === selectedSection?.key
@@ -829,16 +906,13 @@ function SignalCommentThread({
   const visibleComments = selectedSectionComments.length > 0 ? selectedSectionComments : comments;
 
   return (
-    <section className="signal-comments detail-section" aria-label="Signal comments">
+    <section className="signal-comments detail-section" aria-label={t("comments.aria")}>
       <div className="signal-comments-head">
         <div>
-          <h3>Signal comments</h3>
-          <p>
-            Feedback is created on the source signal. Pullable comments become FeedbackEvent
-            records for SPA.
-          </p>
+          <h3>{t("comments.title")}</h3>
+          <p>{t("comments.description")}</p>
         </div>
-        <span>{events.length} feedback events</span>
+        <span>{t("comments.events", { count: events.length })}</span>
       </div>
 
       {visibleComments.length > 0 ? (
@@ -854,17 +928,17 @@ function SignalCommentThread({
               </div>
               <p>{comment.body}</p>
               <div className="comment-meta">
-                <span>{comment.visibility.replace(/_/g, " ")}</span>
+                <span>{t(feedbackVisibilityLabelKeys[comment.visibility])}</span>
                 {comment.requestedNextStep && <span>{comment.requestedNextStep}</span>}
-                <span>{comment.emitsFeedbackEvent ? "Emits FeedbackEvent" : "PIC note only"}</span>
+                <span>
+                  {comment.emitsFeedbackEvent ? t("comments.emitFeedbackEvent") : t("comments.picNoteOnly")}
+                </span>
               </div>
             </article>
           ))}
         </div>
       ) : (
-        <div className="empty-state compact">
-          No comments yet for {item.title}. Add feedback from the context rail.
-        </div>
+        <div className="empty-state compact">{t("comments.empty", { title: item.title })}</div>
       )}
     </section>
   );
@@ -873,16 +947,26 @@ function SignalCommentThread({
 function SyncContractCard({
   events,
   item,
-  selectedSection
+  selectedSection,
+  t
 }: {
   events: FeedbackEvent[];
   item: ReviewItem;
   selectedSection?: WeeklyTemplateSection;
+  t: TFunction;
 }) {
   const nextCursor = events[0]?.cursor ?? "cursor-next";
   return (
-    <section className="sync-contract-card">
-      <h3>SPA push / pull contract</h3>
+    <details className="sync-contract-card">
+      <summary>{t("sync.summary")}</summary>
+      <p>
+        {selectedSection
+          ? t("sync.description.section", {
+              contributor: item.contributor,
+              sectionLabel: selectedSection.label
+            })
+          : t("sync.description.signal", { contributor: item.contributor })}
+      </p>
       <div className="sync-contract-grid">
         <span>
           <strong>POST /merge-requests</strong>
@@ -890,23 +974,18 @@ function SyncContractCard({
         </span>
         <span>
           <strong>GET /feedbacks</strong>
-          since {nextCursor}
+          {t("sync.since", { cursor: nextCursor })}
         </span>
         <span>
-          <strong>Target local signal</strong>
+          <strong>{t("sync.targetLocalSignal")}</strong>
           {item.targetLocalSignalId}
         </span>
         <span>
-          <strong>Portal source</strong>
+          <strong>{t("sync.portalSource")}</strong>
           {item.portalMergeRequestId}
         </span>
       </div>
-      <p>
-        {selectedSection
-          ? `Selected section feedback will attach to ${selectedSection.label}.`
-          : "Signal feedback will attach under the original SPA thread."}
-      </p>
-    </section>
+    </details>
   );
 }
 
@@ -915,13 +994,15 @@ function WeeklyTemplateCoverage({
   selectedKey,
   topicGroupKey,
   week,
-  onSelect
+  onSelect,
+  t
 }: {
   sections: WeeklyTemplateSection[];
   selectedKey?: string;
   topicGroupKey: string;
   week: string;
   onSelect: (section: WeeklyTemplateSection) => void;
+  t: TFunction;
 }) {
   const stateCounts = sections.reduce<Record<TemplateSectionState, number>>(
     (counts, section) => ({
@@ -932,30 +1013,28 @@ function WeeklyTemplateCoverage({
   );
 
   return (
-    <section className="template-coverage detail-section" aria-label="Weekly Template Coverage">
+    <section className="template-coverage detail-section" aria-label={t("coverage.aria")}>
       <div className="template-coverage-head">
         <div>
-          <h3>Weekly Template Coverage</h3>
-          <p>
-            TopicGroupWeeklySynthesis preview for {topicGroupKey} · {week}
-          </p>
+          <h3>{t("coverage.title")}</h3>
+          <p>{t("coverage.description", { topicGroupKey, week })}</p>
         </div>
-        <div className="coverage-state-summary" aria-label="Template section states">
+        <div className="coverage-state-summary" aria-label={t("coverage.states.aria")}>
           {(Object.keys(stateCounts) as TemplateSectionState[]).map((state) => (
             <span className={`section-state ${state}`} key={state}>
-              {sectionStateLabels[state]} {stateCounts[state]}
+              {t(sectionStateLabelKeys[state])} {stateCounts[state]}
             </span>
           ))}
         </div>
       </div>
 
-      <div className="coverage-table" role="table" aria-label="Template section coverage matrix">
+      <div className="coverage-table" role="table" aria-label={t("coverage.table.aria")}>
         <div className="coverage-row coverage-header" role="row">
-          <span>Template section</span>
-          <span>Direction</span>
-          <span>Status</span>
-          <span>Source</span>
-          <span>Merge output</span>
+          <span>{t("coverage.column.templateSection")}</span>
+          <span>{t("coverage.column.direction")}</span>
+          <span>{t("coverage.column.status")}</span>
+          <span>{t("coverage.column.source")}</span>
+          <span>{t("coverage.column.mergeOutput")}</span>
         </div>
         {sections.map((section) => (
           <button
@@ -972,9 +1051,9 @@ function WeeklyTemplateCoverage({
             <span>{section.direction}</span>
             <span>
               <em className={`section-state ${section.state}`}>
-                {sectionStateLabels[section.state]}
+                {t(sectionStateLabelKeys[section.state])}
               </em>
-              <small>Evidence: {section.evidence}</small>
+              <small>{t("coverage.evidencePrefix", { evidence: section.evidence })}</small>
             </span>
             <span>
               {section.sourceMembers.join(", ")}
@@ -999,7 +1078,7 @@ type TopicGroupDraft = {
 
 const topicLevelOrder: TopicLevel[] = ["L1", "L2", "L3"];
 
-function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }) {
+function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: string; t: TFunction }) {
   const [groups, setGroups] = useState<TopicGroup[]>(seedTopicGroups);
   const [selectedKey, setSelectedKey] = useState(initialSelectedKey ?? seedTopicGroups[0]?.key ?? "");
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => topicKeysWithChildren(seedTopicGroups));
@@ -1008,7 +1087,10 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
   const [draft, setDraft] = useState<TopicGroupDraft>(() =>
     selectedGroup ? toTopicGroupDraft(selectedGroup) : emptyTopicGroupDraft()
   );
-  const [notice, setNotice] = useState("Ready");
+  const [notice, setNotice] = useState<{
+    key: I18nKey;
+    values?: Record<string, string | number>;
+  }>({ key: "admin.notice.ready" });
 
   useEffect(() => {
     if (!selectedGroup && groups[0]) setSelectedKey(groups[0].key);
@@ -1035,32 +1117,34 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
     setGroups((current) => [...current, group]);
     setSelectedKey(group.key);
     setExpandedKeys((current) => new Set([...current, group.key]));
-    setNotice("Added L1 Topic Group");
+    setNotice({ key: "admin.notice.addedRoot" });
   }
 
   function insertChildTopic() {
     if (!selectedGroup) return;
     const level = nextTopicLevel(selectedGroup.level);
+    /* v8 ignore start -- the Insert Child control is disabled for L3 Topic Groups in the rendered UI. */
     if (!level) {
-      setNotice("L3 cannot have child Topic Groups");
+      setNotice({ key: "admin.notice.l3NoChildren" });
       return;
     }
+    /* v8 ignore stop */
     const group = createTopicGroup(groups, selectedGroup);
     setGroups((current) => [...current, group]);
     setSelectedKey(group.key);
     setExpandedKeys((current) => new Set([...current, selectedGroup.key]));
-    setNotice(`Inserted ${level} under ${selectedGroup.key}`);
+    setNotice({ key: "admin.notice.insertedChild", values: { level, parentKey: selectedGroup.key } });
   }
 
   function saveTopicGroup() {
     if (!selectedGroup) return;
     const nextKey = normalizeTopicGroupKey(draft.key);
     if (!nextKey) {
-      setNotice("Key is required");
+      setNotice({ key: "admin.notice.keyRequired" });
       return;
     }
     if (groups.some((group) => group.id !== selectedGroup.id && group.key === nextKey)) {
-      setNotice("Key must be unique");
+      setNotice({ key: "admin.notice.keyUnique" });
       return;
     }
     const nextMembers = draft.members.map((member) => ({
@@ -1071,7 +1155,7 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
     }));
     const memberKeys = nextMembers.map((member) => member.key).filter(Boolean);
     if (new Set(memberKeys).size !== memberKeys.length) {
-      setNotice("Member keys must be unique inside this Topic Group");
+      setNotice({ key: "admin.notice.memberKeysUnique" });
       return;
     }
     const oldKey = selectedGroup.key;
@@ -1097,7 +1181,7 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
       })
     );
     setSelectedKey(nextKey);
-    setNotice("Saved Topic Group settings");
+    setNotice({ key: "admin.notice.saved" });
   }
 
   function updateDraftMember(index: number, patch: Partial<TopicMember>) {
@@ -1123,7 +1207,7 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
         }
       ]
     }));
-    setNotice("Added member key row");
+    setNotice({ key: "admin.notice.memberAdded" });
   }
 
   function removeDraftMember(index: number) {
@@ -1131,20 +1215,20 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
       ...current,
       members: current.members.filter((_, memberIndex) => memberIndex !== index)
     }));
-    setNotice("Removed member key row");
+    setNotice({ key: "admin.notice.memberRemoved" });
   }
 
   function deleteTopicGroup() {
     if (!selectedGroup) return;
     if (children.length > 0) {
-      setNotice("Delete child Topic Groups first");
+      setNotice({ key: "admin.notice.deleteChildrenFirst" });
       return;
     }
     const remaining = groups.filter((group) => group.id !== selectedGroup.id);
     const fallback = parentGroup ?? remaining[0];
     setGroups(remaining);
     setSelectedKey(fallback?.key ?? "");
-    setNotice(`Deleted ${selectedGroup.key}`);
+    setNotice({ key: "admin.notice.deleted", values: { key: selectedGroup.key } });
   }
 
   function toggleTopicGroup(key: string) {
@@ -1157,31 +1241,31 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
   }
 
   return (
-    <section className="topic-admin" aria-label="Topic Group">
+    <section className="topic-admin" aria-label={t("admin.aria")}>
       <div className="topic-group-layout">
         <aside className="topic-tree-panel">
           <div className="topic-panel-head">
             <div>
-              <p className="eyebrow">Routing tree</p>
-              <h2>Topic Group</h2>
+              <p className="eyebrow">{t("admin.routing.eyebrow")}</p>
+              <h2>{t("admin.topicGroup.title")}</h2>
             </div>
             <button className="small-action-button" onClick={addRootTopic} type="button">
               <Plus size={15} />
-              L1
+              {t("admin.addRoot")}
             </button>
           </div>
 
           <label className="topic-search">
             <Search size={15} />
             <input
-              aria-label="Search topic groups"
+              aria-label={t("admin.search.aria")}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search group key or owner"
+              placeholder={t("admin.search.placeholder")}
               value={query}
             />
           </label>
 
-          <div className="topic-tree" role="tree" aria-label="Topic Group tree">
+          <div className="topic-tree" role="tree" aria-label={t("admin.tree.aria")}>
             {rootGroups.map((group) => (
               <TopicTreeNode
                 depth={0}
@@ -1193,6 +1277,7 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
                 onToggle={toggleTopicGroup}
                 query={query}
                 selectedKey={selectedKey}
+                t={t}
               />
             ))}
           </div>
@@ -1203,7 +1288,7 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
             <>
               <div className="topic-settings-head">
                 <div>
-                  <p className="eyebrow">{selectedGroup.level} settings</p>
+                  <p className="eyebrow">{t("admin.settingsEyebrow", { level: selectedGroup.level })}</p>
                   <h2>{selectedGroup.name}</h2>
                 </div>
               </div>
@@ -1211,39 +1296,39 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
               <div className="topic-toolbar">
                 <button className="secondary-button" disabled={!canInsertChild} onClick={insertChildTopic} type="button">
                   <Plus size={15} />
-                  Insert Child
+                  {t("admin.insertChild")}
                 </button>
                 <button className="secondary-button" onClick={saveTopicGroup} type="button">
                   <Save size={15} />
-                  Save
+                  {t("admin.save")}
                 </button>
                 <button className="danger-button" onClick={deleteTopicGroup} type="button">
                   <Trash2 size={15} />
-                  Delete
+                  {t("admin.delete")}
                 </button>
               </div>
 
-              <div className="topic-notice">{notice}</div>
+              <div className="topic-notice">{t(notice.key, notice.values)}</div>
 
               <div className="topic-form-grid">
                 <label>
-                  <span>Topic ID key</span>
+                  <span>{t("admin.form.topicIdKey")}</span>
                   <input value={draft.key} onChange={(event) => setDraft({ ...draft, key: event.target.value })} />
                 </label>
                 <label>
-                  <span>Name</span>
+                  <span>{t("admin.form.name")}</span>
                   <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
                 </label>
                 <label>
-                  <span>Level</span>
+                  <span>{t("admin.form.level")}</span>
                   <input readOnly value={selectedGroup.level} />
                 </label>
                 <label>
-                  <span>Parent</span>
-                  <input readOnly value={parentGroup?.key ?? "Root"} />
+                  <span>{t("admin.form.parent")}</span>
+                  <input readOnly value={parentGroup?.key ?? t("admin.form.root")} />
                 </label>
                 <label>
-                  <span>Merge up target</span>
+                  <span>{t("admin.form.mergeTarget")}</span>
                   <input
                     disabled={selectedGroup.level === "L1"}
                     value={draft.mergeTargetKey}
@@ -1251,11 +1336,11 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
                   />
                 </label>
                 <label>
-                  <span>PIC owner</span>
+                  <span>{t("admin.form.picOwner")}</span>
                   <input value={draft.pic} onChange={(event) => setDraft({ ...draft, pic: event.target.value })} />
                 </label>
                 <label className="topic-description-field">
-                  <span>Description</span>
+                  <span>{t("admin.form.description")}</span>
                   <textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
                 </label>
               </div>
@@ -1263,49 +1348,47 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
               <section className="member-key-section">
                 <div className="member-key-head">
                   <div>
-                    <h3>Member push keys</h3>
-                    <p>
-                      Each member gets a stable key. Incoming pushes can resolve both Topic Group and member from the push route.
-                    </p>
+                    <h3>{t("admin.members.title")}</h3>
+                    <p>{t("admin.members.description")}</p>
                   </div>
                   <button className="secondary-button" onClick={addDraftMember} type="button">
                     <Plus size={15} />
-                    Add member
+                    {t("admin.members.add")}
                   </button>
                 </div>
-                <div className="member-key-table" aria-label="Member push key settings">
+                <div className="member-key-table" aria-label={t("admin.members.table.aria")}>
                   <div className="member-key-row member-key-header">
-                    <span>Member</span>
-                    <span>Member key</span>
-                    <span>Role</span>
-                    <span>Push route</span>
-                    <span>Action</span>
+                    <span>{t("admin.members.member")}</span>
+                    <span>{t("admin.members.memberKey")}</span>
+                    <span>{t("admin.members.role")}</span>
+                    <span>{t("admin.members.pushRoute")}</span>
+                    <span>{t("admin.members.action")}</span>
                   </div>
                   {draft.members.map((member, index) => (
                     <div className="member-key-row" key={member.id}>
                       <input
-                        aria-label="Member name"
+                        aria-label={t("admin.memberName.aria")}
                         value={member.name}
                         onChange={(event) => updateDraftMember(index, { name: event.target.value })}
                       />
                       <input
-                        aria-label="Member key"
+                        aria-label={t("admin.memberKey.aria")}
                         value={member.key}
                         onChange={(event) => updateDraftMember(index, { key: event.target.value })}
                       />
                       <select
-                        aria-label="Member role"
+                        aria-label={t("admin.memberRole.aria")}
                         value={member.role}
                         onChange={(event) =>
                           updateDraftMember(index, { role: event.target.value as TopicMember["role"] })
                         }
                       >
                         <option value="PIC">PIC</option>
-                        <option value="Member">Member</option>
+                        <option value="Member">{t("admin.members.member")}</option>
                       </select>
                       <code>{normalizeTopicGroupKey(draft.key)}/{normalizeMemberKey(member.key || member.name)}</code>
                       <button
-                        aria-label={`Remove ${member.name}`}
+                        aria-label={t("admin.removeMember.aria", { name: member.name })}
                         className="icon-danger-button"
                         onClick={() => removeDraftMember(index)}
                         type="button"
@@ -1318,7 +1401,7 @@ function TopicGroupAdmin({ initialSelectedKey }: { initialSelectedKey?: string }
               </section>
             </>
           ) : (
-            <div className="empty-state">No Topic Group selected</div>
+            <div className="empty-state">{t("empty.noTopicGroupSelected")}</div>
           )}
         </section>
       </div>
@@ -1334,7 +1417,8 @@ function TopicTreeNode({
   onSelect,
   onToggle,
   query,
-  selectedKey
+  selectedKey,
+  t
 }: {
   depth: number;
   expandedKeys: Set<string>;
@@ -1344,6 +1428,7 @@ function TopicTreeNode({
   onToggle: (key: string) => void;
   query: string;
   selectedKey: string;
+  t: TFunction;
 }) {
   const children = sortTopicGroups(groups.filter((candidate) => candidate.parentKey === group.key));
   const visibleChildren = children.filter((child) => topicSubtreeMatches(child, groups, query));
@@ -1356,7 +1441,9 @@ function TopicTreeNode({
     <div className="topic-tree-node" role="treeitem" aria-expanded={hasChildren ? isExpanded : undefined}>
       <div className={`topic-tree-row ${selectedKey === group.key ? "selected" : ""}`} style={{ paddingLeft: 6 + depth * 18 }}>
         <button
-          aria-label={`${isExpanded ? "Collapse" : "Expand"} ${group.name}`}
+          aria-label={t(isExpanded ? "admin.disclosure.collapse" : "admin.disclosure.expand", {
+            name: group.name
+          })}
           className="topic-disclosure"
           disabled={!hasChildren}
           onClick={() => onToggle(group.key)}
@@ -1385,6 +1472,7 @@ function TopicTreeNode({
               onToggle={onToggle}
               query={query}
               selectedKey={selectedKey}
+              t={t}
             />
           ))}
         </div>
@@ -1404,6 +1492,7 @@ function toTopicGroupDraft(group: TopicGroup): TopicGroupDraft {
   };
 }
 
+/* v8 ignore next -- seedTopicGroups is non-empty; this is retained as a defensive fallback. */
 function emptyTopicGroupDraft(): TopicGroupDraft {
   return {
     key: "",
@@ -1540,11 +1629,13 @@ function StatusPill({
 function QueueItem({
   item,
   selected,
-  onSelect
+  onSelect,
+  t
 }: {
   item: ReviewItem;
   selected: boolean;
   onSelect: () => void;
+  t: TFunction;
 }) {
   const Icon = getItemIcon(item);
   return (
@@ -1558,7 +1649,7 @@ function QueueItem({
           {item.contributor} · {item.project} · {item.topicGroupKey}
         </span>
         <span className="queue-tags">
-          <span className={`status-chip ${item.status}`}>{statusLabels[item.status]}</span>
+          <span className={`status-chip ${item.status}`}>{t(statusLabelKeys[item.status])}</span>
           <span>{item.evidenceQuality}</span>
         </span>
       </span>
@@ -1567,20 +1658,19 @@ function QueueItem({
   );
 }
 
-function ChildSynthesisCard({ group }: { group: TopicGroup }) {
+function ChildSynthesisCard({ group, t }: { group: TopicGroup; t: TFunction }) {
+  const target = group.mergeTargetKey ?? t("child.parentTopicGroup");
   return (
-    <article className="child-synthesis-card" aria-label="Child Topic Group synthesis">
+    <article className="child-synthesis-card" aria-label={t("child.aria")}>
       <div>
         <strong>{group.name}</strong>
         <code>{group.key}</code>
       </div>
-      <p>
-        Child synthesis source for roll-up into {group.mergeTargetKey ?? "parent Topic Group"}.
-      </p>
+      <p>{t("child.description", { target })}</p>
       <div className="queue-tags">
         <span>{group.level}</span>
         <span>{group.pic}</span>
-        <span>{group.weeklyStatus.pushed} pushed</span>
+        <span>{t("child.pushed", { count: group.weeklyStatus.pushed })}</span>
       </div>
     </article>
   );

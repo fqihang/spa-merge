@@ -10,6 +10,7 @@ This directory is the product requirements home for SPA.
 - `weekly-reports.md`: Project Reports PRD for project-scoped weekly report artifacts, source review, templates, editing, review, import/export, and project access tokens.
 - `group-communication-ost.md`: opportunity solution tree for Personal Assistance mode group communication, including local SPA, cloud group portal, merge proposals, reminders, and agent ecosystem capture.
 - `whiteboard.md`: dedicated Whiteboard module PRD for the Obsidian-like visual knowledge canvas.
+- `prd-reflection-2026-05-17.md`: five-round product reflection report comparing user scenarios, current requirements, implementation reality, and recommended next product slices.
 - `brain-prompts.md`: requirements derived from Brain prompts and prompt behavior.
 - `inbox.md`: raw incoming requirements or ambiguous notes waiting for consolidation.
 - `change-log.md`: dated requirement changes and product decisions.

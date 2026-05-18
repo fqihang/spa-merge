@@ -142,6 +142,14 @@ import {
   projectTopicKeyMatchTypes,
   threadStatuses
 } from "../shared/types";
+import {
+  createTranslator,
+  languageOptions,
+  type LanguageCode,
+  type TranslationKey,
+  type Translator,
+  usePreferredLanguage
+} from "./i18n";
 
 type ViewKey = "inbox" | "evidence" | "ideas" | "gaps" | "archive" | "whiteboard" | "projects" | "agent";
 type AgentWorkspaceTab = "chat" | "brain" | "rules" | "integrations" | "agent-api" | "suggestions" | "agent";
@@ -150,139 +158,167 @@ type SuggestionKind = ProactiveSuggestion["kind"];
 type SuggestionTarget = ProactiveSuggestion["target"];
 type KnowledgeDetailView = Extract<ViewKey, "evidence" | "ideas" | "gaps">;
 
-const typeLabels: Record<EntryType, string> = {
-  progress: "进展",
-  risk: "风险",
-  idea: "Idea",
-  evidence: "Note",
-  badcase: "Negative Note",
-  goodcase: "Positive Note",
-  decision: "决策",
-  todo: "待办",
-  gap: "缺口",
-  note: "记录"
+const fallbackT = createTranslator("en");
+
+const typeLabelKeys: Record<EntryType, TranslationKey> = {
+  progress: "type.progress",
+  risk: "type.risk",
+  idea: "type.idea",
+  evidence: "type.evidence",
+  badcase: "type.badcase",
+  goodcase: "type.goodcase",
+  decision: "type.decision",
+  todo: "type.todo",
+  gap: "type.gap",
+  note: "type.note"
 };
 
-const statusLabels: Record<EntryStatus, string> = {
-  raw: "Raw",
-  triaged: "Triaged",
-  confirmed: "Confirmed",
-  used: "Used",
-  archived: "Archived"
+const statusLabelKeys: Record<EntryStatus, TranslationKey> = {
+  raw: "status.raw",
+  triaged: "status.triaged",
+  confirmed: "status.confirmed",
+  used: "status.used",
+  archived: "status.archived"
 };
 
-type NavItem = { key: ViewKey; label: string; icon: typeof Inbox };
+const leadStatusLabelKeys: Record<Lead["status"], TranslationKey> = {
+  inbox: "status.inbox",
+  triaged: "status.triaged",
+  threaded: "status.threaded",
+  merged: "status.merged",
+  archived: "status.archived"
+};
 
-const navSections: Array<{ key: string; title: string; className?: string; items: NavItem[] }> = [
+const threadStatusLabelKeys: Record<Thread["status"], TranslationKey> = {
+  open: "status.open",
+  in_review: "status.inReview",
+  merged: "status.merged",
+  archived: "status.archived"
+};
+
+const projectStatusLabelKeys: Record<Project["status"], TranslationKey> = {
+  active: "status.active",
+  paused: "status.paused",
+  archived: "status.archived"
+};
+
+const weeklyStatusLabelKeys: Record<WeeklyReportStatus, TranslationKey> = {
+  draft: "status.draft",
+  ready: "status.ready"
+};
+
+type NavItem = { key: ViewKey; labelKey: TranslationKey; icon: typeof Inbox };
+
+const navSections: Array<{ key: string; titleKey: TranslationKey; className?: string; items: NavItem[] }> = [
   {
     key: "inbox",
-    title: "Inbox",
+    titleKey: "nav.section.inbox",
     items: [
-      { key: "inbox", label: "Inbox", icon: Inbox }
+      { key: "inbox", labelKey: "nav.inbox", icon: Inbox }
     ]
   },
   {
     key: "artifacts",
-    title: "Artifacts",
+    titleKey: "nav.section.artifacts",
     items: [
-      { key: "evidence", label: "Notes", icon: BookOpen },
-      { key: "ideas", label: "Ideas", icon: Lightbulb },
-      { key: "gaps", label: "Gaps", icon: CircleAlert },
-      { key: "archive", label: "Archive", icon: Archive }
+      { key: "evidence", labelKey: "nav.evidence", icon: BookOpen },
+      { key: "ideas", labelKey: "nav.ideas", icon: Lightbulb },
+      { key: "gaps", labelKey: "nav.gaps", icon: CircleAlert },
+      { key: "archive", labelKey: "nav.archive", icon: Archive }
     ]
   },
   {
     key: "visual",
-    title: "Visual",
+    titleKey: "nav.section.visual",
     items: [
-      { key: "whiteboard", label: "Whiteboard", icon: Network }
+      { key: "whiteboard", labelKey: "nav.whiteboard", icon: Network }
     ]
   },
   {
     key: "projects",
-    title: "Projects",
+    titleKey: "nav.section.projects",
     items: [
-      { key: "projects", label: "Projects", icon: ClipboardList }
+      { key: "projects", labelKey: "nav.projects", icon: ClipboardList }
     ]
   }
 ];
 
-const viewCopy: Record<ViewKey, { title: string; subtitle: string }> = {
+const viewCopy: Record<ViewKey, { titleKey: TranslationKey; subtitleKey: TranslationKey }> = {
   inbox: {
-    title: "Inbox",
-    subtitle: "Incoming Leads from capture, IM, skills, and agent routes before they become artifacts."
+    titleKey: "view.inbox.title",
+    subtitleKey: "view.inbox.subtitle"
   },
   evidence: {
-    title: "Notes",
-    subtitle: "Fragment notes from text, screenshots, links, documents, and reviewed local knowledge."
+    titleKey: "view.evidence.title",
+    subtitleKey: "view.evidence.subtitle"
   },
   ideas: {
-    title: "Ideas",
-    subtitle: "Idea artifacts proposed from Leads and agent processing."
+    titleKey: "view.ideas.title",
+    subtitleKey: "view.ideas.subtitle"
   },
   gaps: {
-    title: "Gaps",
-    subtitle: "Open questions and missing context before artifacts are finalized."
+    titleKey: "view.gaps.title",
+    subtitleKey: "view.gaps.subtitle"
   },
   archive: {
-    title: "Archive",
-    subtitle: "Recovery and audit view for inactive artifacts."
+    titleKey: "view.archive.title",
+    subtitleKey: "view.archive.subtitle"
   },
   whiteboard: {
-    title: "Whiteboard",
-    subtitle: "A visual workspace for arranging local knowledge, questions, summaries, and relationships."
+    titleKey: "view.whiteboard.title",
+    subtitleKey: "view.whiteboard.subtitle"
   },
   projects: {
-    title: "Projects",
-    subtitle: "Project workspaces aggregate artifacts and produce reports."
+    titleKey: "view.projects.title",
+    subtitleKey: "view.projects.subtitle"
   },
   agent: {
-    title: "Agent",
-    subtitle: "Advanced conversation, configuration, integrations, and agent-facing APIs."
+    titleKey: "view.agent.title",
+    subtitleKey: "view.agent.subtitle"
   }
 };
 
-const agentMainTabs: Array<{ key: AgentWorkspaceTab; label: string; icon: typeof MessageSquare }> = [
-  { key: "chat", label: "Chat", icon: MessageSquare },
-  { key: "suggestions", label: "Suggestions", icon: Sparkles },
-  { key: "agent", label: "Agent", icon: BrainCircuit }
+const agentMainTabs: Array<{ key: AgentWorkspaceTab; labelKey: TranslationKey; icon: typeof MessageSquare }> = [
+  { key: "chat", labelKey: "nav.chat", icon: MessageSquare },
+  { key: "suggestions", labelKey: "nav.suggestions", icon: Sparkles },
+  { key: "agent", labelKey: "nav.agent", icon: BrainCircuit }
 ];
 
-const agentSettingsTabs: Array<{ key: AgentWorkspaceTab; label: string; icon: typeof MessageSquare }> = [
-  { key: "brain", label: "Brain", icon: BrainCircuit },
-  { key: "rules", label: "Rules", icon: ClipboardList },
-  { key: "integrations", label: "Integrations", icon: Plug },
-  { key: "agent-api", label: "Agent API", icon: KeyRound }
+const agentSettingsTabs: Array<{ key: AgentWorkspaceTab; labelKey: TranslationKey; icon: typeof MessageSquare }> = [
+  { key: "brain", labelKey: "nav.brain", icon: BrainCircuit },
+  { key: "rules", labelKey: "nav.rules", icon: ClipboardList },
+  { key: "integrations", labelKey: "nav.integrations", icon: Plug },
+  { key: "agent-api", labelKey: "nav.agentApi", icon: KeyRound }
 ];
 
-const agentSurfaceCopy: Record<AgentWorkspaceTab, { title: string; subtitle: string }> = {
+const agentSurfaceCopy: Record<AgentWorkspaceTab, { titleKey: TranslationKey; subtitleKey: TranslationKey }> = {
   chat: {
-    title: "Chat",
-    subtitle: "Direct conversation with SPA over local knowledge, Brain prompts, and recent context."
+    titleKey: "agent.chat.title",
+    subtitleKey: "agent.chat.subtitle"
   },
   brain: {
-    title: "Brain",
-    subtitle: "Model/provider configuration and prompt skills that shape SPA's reasoning behavior."
+    titleKey: "agent.brain.title",
+    subtitleKey: "agent.brain.subtitle"
   },
   rules: {
-    title: "Rules",
-    subtitle: "Assistant persona, behavior rules, autonomy boundaries, and tool-delegation preferences."
+    titleKey: "agent.rules.title",
+    subtitleKey: "agent.rules.subtitle"
   },
   integrations: {
-    title: "Integrations",
-    subtitle: "External channels, connector health, pairing, credentials, and inbound routing."
+    titleKey: "agent.integrations.title",
+    subtitleKey: "agent.integrations.subtitle"
   },
   "agent-api": {
-    title: "Agent API",
-    subtitle: "Future scoped tokens, routes, MCP/API health, and skill-to-SPA message delivery."
+    titleKey: "agent.agentApi.title",
+    subtitleKey: "agent.agentApi.subtitle"
   },
   suggestions: {
-    title: "Suggestions",
-    subtitle: "Review suggested next actions."
+    titleKey: "agent.suggestions.title",
+    subtitleKey: "agent.suggestions.subtitle"
   },
   agent: {
-    title: "Agent",
-    subtitle: "Supervised agent workbench for future delegated tasks, plans, and actions."
+    titleKey: "agent.workbench.title",
+    subtitleKey: "agent.workbench.subtitle"
   }
 };
 
@@ -290,58 +326,61 @@ function isAgentSettingsTab(tab: AgentWorkspaceTab): boolean {
   return agentSettingsTabs.some((item) => item.key === tab);
 }
 
-const suggestionKindCopy: Record<SuggestionKind, { label: string; tone: string; icon: typeof Sparkles; action: string; link: string }> = {
+const suggestionKindCopy: Record<
+  SuggestionKind,
+  { labelKey: TranslationKey; toneKey: TranslationKey; icon: typeof Sparkles; actionKey: TranslationKey; linkKey: TranslationKey }
+> = {
   follow_up: {
-    label: "Follow-up",
-    tone: "Time-sensitive next step",
+    labelKey: "suggestion.followUp.label",
+    toneKey: "suggestion.followUp.tone",
     icon: Inbox,
-    action: "Open lead",
-    link: "Inbox"
+    actionKey: "suggestion.followUp.action",
+    linkKey: "suggestion.followUp.link"
   },
   knowledge_gap: {
-    label: "Knowledge gap",
-    tone: "Missing context to resolve",
+    labelKey: "suggestion.knowledgeGap.label",
+    toneKey: "suggestion.knowledgeGap.tone",
     icon: CircleAlert,
-    action: "Open gap",
-    link: "Gaps"
+    actionKey: "suggestion.knowledgeGap.action",
+    linkKey: "suggestion.knowledgeGap.link"
   },
   report_review: {
-    label: "Report review",
-    tone: "Improve report quality",
+    labelKey: "suggestion.reportReview.label",
+    toneKey: "suggestion.reportReview.tone",
     icon: ClipboardList,
-    action: "Open project",
-    link: "Project Reports"
+    actionKey: "suggestion.reportReview.action",
+    linkKey: "suggestion.reportReview.link"
   },
   tool: {
-    label: "Tool delegation",
-    tone: "Better handled by another tool",
+    labelKey: "suggestion.tool.label",
+    toneKey: "suggestion.tool.tone",
     icon: Wand2,
-    action: "Copy prompt",
-    link: "Agent Chat"
+    actionKey: "suggestion.tool.action",
+    linkKey: "suggestion.tool.link"
   },
   knowledge_map: {
-    label: "Knowledge map",
-    tone: "Organize related material",
+    labelKey: "suggestion.knowledgeMap.label",
+    toneKey: "suggestion.knowledgeMap.tone",
     icon: Network,
-    action: "Open whiteboard",
-    link: "Whiteboard"
+    actionKey: "suggestion.knowledgeMap.action",
+    linkKey: "suggestion.knowledgeMap.link"
   },
   merge_candidate: {
-    label: "Merge candidate",
-    tone: "Potential group/shared artifact",
+    labelKey: "suggestion.mergeCandidate.label",
+    toneKey: "suggestion.mergeCandidate.tone",
     icon: Sparkles,
-    action: "Copy merge prompt",
-    link: "Future group portal"
+    actionKey: "suggestion.mergeCandidate.action",
+    linkKey: "suggestion.mergeCandidate.link"
   }
 };
 
-const searchPlaceholders: Partial<Record<ViewKey, string>> = {
-  inbox: "Find leads",
-  projects: "Find projects",
-  evidence: "Find notes",
-  ideas: "Find idea threads",
-  gaps: "Find gap threads",
-  archive: "Search archive"
+const searchPlaceholderKeys: Partial<Record<ViewKey, TranslationKey>> = {
+  inbox: "search.inbox",
+  projects: "search.projects",
+  evidence: "search.evidence",
+  ideas: "search.ideas",
+  gaps: "search.gaps",
+  archive: "search.archive"
 };
 
 const brainFunctions: Array<{ key: BrainPromptKey; title: string; description: string }> = [
@@ -394,11 +433,11 @@ const brainProviderLabels: Record<BrainProvider, string> = {
   custom: "Custom"
 };
 
-const chatModeLabels: Record<ChatMode, string> = {
-  ask: "Ask",
-  search: "Search",
-  summarize: "Summarize",
-  discover: "Discover"
+const chatModeLabelKeys: Record<ChatMode, TranslationKey> = {
+  ask: "chat.mode.ask",
+  search: "chat.mode.search",
+  summarize: "chat.mode.summarize",
+  discover: "chat.mode.discover"
 };
 
 const chatSuggestions: Array<{ mode: ChatMode; text: string; label: string }> = [
@@ -499,7 +538,7 @@ function buildProactiveSuggestions({
       summary: "A Project workspace should be able to produce a source-backed report. Review whether the recent notes are enough before drafting.",
       evidence:
         projectEvidence.length > 0
-          ? projectEvidence.map((entry) => `${typeLabels[entry.type]}: ${truncateText(entry.summary || entry.raw_content, 92)}`)
+          ? projectEvidence.map((entry) => `${entryTypeLabel(entry.type)}: ${truncateText(entry.summary || entry.raw_content, 92)}`)
           : [`${activeProject.entry_count} total project entries`, "No recent reviewed notes surfaced in this view"],
       prompt: `Review report readiness for project "${activeProject.name}". Summarize available notes, missing source material, risky claims, and the next best report action.`,
       confidence: projectEvidence.length >= 3 ? "medium" : "low",
@@ -517,7 +556,7 @@ function buildProactiveSuggestions({
       title: "Map a cluster of related notes",
       summary: "Multiple related notes may be easier to reason about spatially with questions and relationships around them.",
       evidence: [
-        `${typeLabels[evidenceEntry.type]}: ${truncateText(evidenceEntry.summary || evidenceEntry.raw_content, 110)}`,
+        `${entryTypeLabel(evidenceEntry.type)}: ${truncateText(evidenceEntry.summary || evidenceEntry.raw_content, 110)}`,
         `${evidenceGroup.length} related notes`,
         evidenceEntry.topics.length ? `Topics: ${formatDisplayTags(evidenceEntry.topics.slice(0, 3))}` : "No topic tags"
       ],
@@ -577,6 +616,8 @@ function buildProactiveSuggestions({
 
 export default function App() {
   const isDesktopShell = typeof window !== "undefined" && Boolean(window.poa);
+  const [language, setLanguage] = usePreferredLanguage();
+  const t = useMemo(() => createTranslator(language), [language]);
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [threads, setThreads] = useState<Thread[]>([]);
@@ -764,7 +805,8 @@ export default function App() {
     void runSuggestionScan(false, suggestionScanSignature, false);
   }, [loading, suggestionScanSignature]);
 
-  const searchPlaceholder = searchPlaceholders[activeView];
+  const searchPlaceholderKey = searchPlaceholderKeys[activeView];
+  const searchPlaceholder = searchPlaceholderKey ? t(searchPlaceholderKey) : undefined;
   const pageCopy = viewCopy[activeView];
   const agentCopy = agentSurfaceCopy[activeAgentTab];
   const isKnowledgeDetailOpen = isKnowledgeDetailView(activeView) && knowledgeDetailOpen;
@@ -775,26 +817,26 @@ export default function App() {
   const workspaceTitle =
     activeProject ??
     (activeView === "agent"
-      ? agentCopy.title
+      ? t(agentCopy.titleKey)
       : activeView === "inbox" && inboxCreateOpen
-        ? "New lead / note"
+        ? t("common.newLeadNote")
         : activeView === "inbox" && inboxDetailOpen
-          ? "Lead detail"
+          ? t("view.inboxDetail.title")
           : isKnowledgeDetailOpen
-            ? knowledgeDetailTitle(activeView)
-          : pageCopy.title);
+            ? knowledgeDetailTitle(activeView, t)
+          : t(pageCopy.titleKey));
   const workspaceSubtitle =
     activeProject
-      ? "Project context for classification and artifact ownership."
+      ? t("view.project.subtitle")
       : activeView === "agent"
-        ? agentCopy.subtitle
+        ? t(agentCopy.subtitleKey)
         : activeView === "inbox" && inboxCreateOpen
-          ? "Capture a raw fragment into Inbox; SPA can later turn it into a Note, Idea, Gap, decision, or report source."
+          ? t("view.inboxCreate.subtitle")
           : activeView === "inbox" && inboxDetailOpen
-            ? "Review this Inbox item, update metadata, or run the pipeline."
+            ? t("view.inboxDetail.subtitle")
           : isKnowledgeDetailOpen
-            ? knowledgeDetailSubtitle(activeView)
-          : pageCopy.subtitle;
+            ? knowledgeDetailSubtitle(activeView, t)
+          : t(pageCopy.subtitleKey);
 
   const filteredEntries = useMemo(() => {
     const queryText = activeView === "evidence" || activeView === "archive" ? query.trim().toLocaleLowerCase() : "";
@@ -1259,6 +1301,7 @@ export default function App() {
   function renderAgentMainNavButton(tab: (typeof agentMainTabs)[number]) {
     const TabIcon = tab.icon;
     const isActiveAgentItem = activeView === "agent" && activeAgentTab === tab.key;
+    const label = t(tab.labelKey);
     return (
       <button
         className={isActiveAgentItem ? "nav-item active" : "nav-item"}
@@ -1272,10 +1315,10 @@ export default function App() {
           setKnowledgeDetailOpen(false);
           setQuery("");
         }}
-        title={tab.label}
+        title={label}
       >
         <TabIcon size={17} />
-        <span>{tab.label}</span>
+        <span>{label}</span>
         {tab.key === "suggestions" && proactiveSuggestions.length > 0 ? <b className="nav-sub-count">{proactiveSuggestions.length}</b> : null}
       </button>
     );
@@ -1288,16 +1331,17 @@ export default function App() {
           <img className="brand-mark" src={spaDoctorIcon} alt="" />
           <div>
             <strong>SPA</strong>
-            <span>{loading ? "Syncing" : "S Personal Assistance"}</span>
+            <span>{loading ? t("brand.syncing") : t("brand.tagline")}</span>
           </div>
         </div>
 
         <nav className="nav-list">
           {navSections.map((section) => (
             <div className={section.className ? `nav-section ${section.className}` : "nav-section"} key={section.key}>
-              <div className="nav-section-title">{section.title}</div>
+              <div className="nav-section-title">{t(section.titleKey)}</div>
               {section.items.map((view) => {
                 const Icon = view.icon;
+                const label = t(view.labelKey);
                 if (view.key === "projects") {
                   const projectsOpen = activeView === "projects";
                   return (
@@ -1312,10 +1356,10 @@ export default function App() {
                           setKnowledgeDetailOpen(false);
                           setQuery("");
                         }}
-                        title={view.label}
+                        title={label}
                       >
                         <Icon size={17} />
-                        <span>{view.label}</span>
+                        <span>{label}</span>
                         <ChevronDown className={projectsOpen ? "nav-caret open" : "nav-caret"} size={15} />
                       </button>
 
@@ -1333,7 +1377,7 @@ export default function App() {
                               <b>{project.entry_count}</b>
                             </button>
                           ))}
-                          {activeSidebarProjects.length === 0 ? <div className="nav-project-empty">No active projects</div> : null}
+                          {activeSidebarProjects.length === 0 ? <div className="nav-project-empty">{t("common.noActiveProjects")}</div> : null}
                         </div>
                       ) : null}
                     </div>
@@ -1354,17 +1398,17 @@ export default function App() {
                       if (view.key !== "projects") setActiveProject(undefined);
                       setQuery("");
                     }}
-                    title={view.label}
+                    title={label}
                   >
                     <Icon size={17} />
-                    <span>{view.label}</span>
+                    <span>{label}</span>
                   </button>
                 );
               })}
             </div>
           ))}
           <div className="nav-section agent-tools">
-            <div className="nav-section-title">Agent</div>
+            <div className="nav-section-title">{t("nav.section.agent")}</div>
             <div className="nav-agent-flat-list">
               {agentMainTabs.slice(0, 1).map(renderAgentMainNavButton)}
               <div className="nav-agent-settings-group">
@@ -1379,10 +1423,10 @@ export default function App() {
                     setKnowledgeDetailOpen(false);
                     setQuery("");
                   }}
-                  title="Settings"
+                  title={t("nav.settings")}
                 >
                   <Settings size={17} />
-                  <span>Settings</span>
+                  <span>{t("nav.settings")}</span>
                   <ChevronDown className={settingsNavOpen ? "nav-caret open" : "nav-caret"} size={15} />
                 </button>
                 {settingsNavOpen ? (
@@ -1390,6 +1434,7 @@ export default function App() {
                     {agentSettingsTabs.map((tab) => {
                       const TabIcon = tab.icon;
                       const isActiveAgentItem = activeView === "agent" && activeAgentTab === tab.key;
+                      const label = t(tab.labelKey);
                       return (
                         <button
                           className={isActiveAgentItem ? "nav-agent-item active" : "nav-agent-item"}
@@ -1403,10 +1448,10 @@ export default function App() {
                             setKnowledgeDetailOpen(false);
                             setQuery("");
                           }}
-                          title={tab.label}
+                          title={label}
                         >
                           <TabIcon size={15} />
-                          <span>{tab.label}</span>
+                          <span>{label}</span>
                         </button>
                       );
                     })}
@@ -1429,7 +1474,7 @@ export default function App() {
             {showBackToList ? (
               <button className="mini-button" type="button" onClick={returnToCurrentList}>
                 <ArrowLeft size={16} />
-                <span>{activeView === "inbox" ? "Back to Inbox" : "Back to List"}</span>
+                <span>{activeView === "inbox" ? t("common.backToInbox") : t("common.backToList")}</span>
               </button>
             ) : activeView === "inbox" ? (
               <button
@@ -1443,7 +1488,7 @@ export default function App() {
                 }}
               >
                 <Plus size={16} />
-                <span>New lead / note</span>
+                <span>{t("common.newLeadNote")}</span>
               </button>
             ) : null}
             {showSearch ? (
@@ -1452,7 +1497,17 @@ export default function App() {
                 <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchPlaceholder} />
               </div>
             ) : null}
-            <button className="icon-button" type="button" title="Refresh" onClick={() => void handleTopbarRefresh()}>
+            <label className="language-selector" aria-label={t("language.selectorLabel")}>
+              <span>{t("language.label")}</span>
+              <select value={language} onChange={(event) => setLanguage(event.target.value as LanguageCode)}>
+                {languageOptions.map((option) => (
+                  <option value={option.code} key={option.code}>
+                    {t(languageLabelKey(option.code))}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button className="icon-button" type="button" title={t("common.refresh")} onClick={() => void handleTopbarRefresh()}>
               {loading || suggestionScanLoading ? <Loader2 size={17} className="spin" /> : <RefreshCw size={17} />}
             </button>
           </div>
@@ -1464,6 +1519,7 @@ export default function App() {
           <LeadCreatePage
             refElement={captureRef}
             disabled={saving}
+            t={t}
             onSubmit={handleCreateLead}
           />
         ) : activeView === "inbox" && inboxDetailOpen ? (
@@ -1477,22 +1533,23 @@ export default function App() {
                 onSave={handleSaveLead}
                 onProcess={handleProcessLead}
                 apiBase={apiBase}
+                t={t}
               />
             ) : (
               <div className="empty-detail">
                 <Inbox size={28} />
-                <span>Select a lead</span>
+                <span>{t("common.selectLead")}</span>
               </div>
             )}
           </section>
         ) : activeView === "evidence" && isKnowledgeDetailOpen ? (
           <section className="detail-pane detail-page note-detail-page">
             {selectedEntry ? (
-              <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} />
+              <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} t={t} />
             ) : (
               <div className="empty-detail">
                 <Pencil size={28} />
-                <span>Select a note</span>
+                <span>{t("common.selectNote")}</span>
               </div>
             )}
           </section>
@@ -1508,7 +1565,7 @@ export default function App() {
             ) : (
               <div className="empty-detail">
                 {activeView === "gaps" ? <CircleAlert size={28} /> : <Lightbulb size={28} />}
-                <span>Select a thread</span>
+                <span>{t("common.selectThread")}</span>
               </div>
             )}
           </section>
@@ -1522,6 +1579,7 @@ export default function App() {
             threads={threads}
             onOpenTarget={openSuggestionTarget}
             onSelectTab={setActiveAgentTab}
+            t={t}
           />
         ) : activeView === "whiteboard" ? (
           <WhiteboardPanel
@@ -1537,6 +1595,7 @@ export default function App() {
             onSave={handleSaveWhiteboard}
             onDelete={handleDeleteWhiteboard}
             onExport={handleExportWhiteboard}
+            t={t}
           />
         ) : activeView === "projects" && activeProject && selectedProject ? (
           <section className="project-workspace-shell">
@@ -1557,7 +1616,7 @@ export default function App() {
             <div className="pane-header">
               <div>
                 <strong>{listCount(activeView, filteredProjects.length, filteredLeads.length, filteredThreads.length, filteredEntries.length)}</strong>
-                <span>{listLabel(activeView)}</span>
+                <span>{listLabel(activeView, t)}</span>
               </div>
               {activeView === "projects" ? (
                 <button
@@ -1569,7 +1628,7 @@ export default function App() {
                   }}
                 >
                   <Plus size={15} />
-                  <span>New</span>
+                  <span>{t("common.new")}</span>
                 </button>
               ) : (
                 <Tags size={17} />
@@ -1589,20 +1648,20 @@ export default function App() {
                       }}
                     >
                       <div className="entry-row-top">
-                        <span className={`project-status status-${project.status}`}>{project.status}</span>
-                        <time>{project.latest_entry_at ? formatShortDate(project.latest_entry_at) : "No entries"}</time>
+                        <span className={`project-status status-${project.status}`}>{projectStatusLabel(project.status, t)}</span>
+                        <time>{project.latest_entry_at ? formatShortDate(project.latest_entry_at) : t("common.noEntries")}</time>
                       </div>
                       <strong>{project.name}</strong>
-                      <p>{project.description || "No description yet"}</p>
+                      <p>{project.description || t("common.noDescription")}</p>
                       <div className="entry-row-bottom">
-                        <span>{project.entry_count} entries</span>
+                        <span>{t("project.entries")}: {project.entry_count}</span>
                       </div>
                     </button>
                   ))}
                   {filteredProjects.length === 0 ? (
                     <div className="empty-state">
                       <ClipboardList size={28} />
-                      <span>No projects</span>
+                      <span>{t("common.noProjects")}</span>
                     </div>
                   ) : null}
                 </>
@@ -1626,7 +1685,7 @@ export default function App() {
                       </div>
                       <div className="gmail-lead-content">
                         <div className="gmail-lead-message">
-                          <strong>{lead.summary || "Untitled lead"}</strong>
+                          <strong>{lead.summary || t("common.untitledLead")}</strong>
                           <span>{leadRowPreview(lead)}</span>
                         </div>
                         <div className="gmail-lead-tags">
@@ -1638,14 +1697,14 @@ export default function App() {
                       </div>
                       <div className="gmail-lead-side">
                         <time>{formatShortDate(lead.created_at)}</time>
-                        <span className={`status-dot status-${lead.status}`}>{lead.status}</span>
+                        <span className={`status-dot status-${lead.status}`}>{leadStatusLabel(lead.status, t)}</span>
                       </div>
                     </button>
                   ))}
                   {filteredLeads.length === 0 ? (
                     <div className="empty-state">
                       <Inbox size={28} />
-                      <span>No leads</span>
+                      <span>{t("common.noLeads")}</span>
                     </div>
                   ) : null}
                 </>
@@ -1662,21 +1721,21 @@ export default function App() {
                       }}
                     >
                       <div className="entry-row-top">
-                        <span className={`type-pill type-${thread.type}`}>{thread.type}</span>
+                        <span className={`type-pill type-${thread.type}`}>{thread.type === "gap" ? t("type.gap") : t("type.idea")}</span>
                         <time>{formatShortDate(thread.updated_at)}</time>
                       </div>
                       <strong>{thread.title}</strong>
                       <p className="row-description">{thread.type === "gap" ? thread.question || thread.description : thread.problem || thread.description}</p>
                       <div className="entry-row-bottom">
                         <span>{thread.classification_tags[0] ?? "Unclassified"}</span>
-                        <span className={`status-dot status-${thread.status}`}>{thread.status}</span>
+                        <span className={`status-dot status-${thread.status}`}>{threadStatusLabel(thread.status, t)}</span>
                       </div>
                     </button>
                   ))}
                   {filteredThreads.length === 0 ? (
                     <div className="empty-state">
                       {activeView === "gaps" ? <CircleAlert size={28} /> : <Lightbulb size={28} />}
-                      <span>No {activeView}</span>
+                      <span>{activeView === "gaps" ? t("view.gaps.title") : t("view.ideas.title")}: 0</span>
                     </div>
                   ) : null}
                 </>
@@ -1693,20 +1752,20 @@ export default function App() {
                       }}
                     >
                       <div className="entry-row-top">
-                        <span className={`type-pill type-${entry.type}`}>{typeLabels[entry.type]}</span>
+                        <span className={`type-pill type-${entry.type}`}>{entryTypeLabel(entry.type, t)}</span>
                         <time>{formatShortDate(entry.created_at)}</time>
                       </div>
                       <strong>{entry.summary}</strong>
                       <div className="entry-row-bottom">
                         <span>{entry.project}</span>
-                        <span className={`status-dot status-${entry.status}`}>{statusLabels[entry.status]}</span>
+                        <span className={`status-dot status-${entry.status}`}>{entryStatusLabel(entry.status, t)}</span>
                       </div>
                     </button>
                   ))}
                   {filteredEntries.length === 0 ? (
                     <div className="empty-state">
                       <Database size={28} />
-                      <span>No entries</span>
+                      <span>{t("common.noEntries")}</span>
                     </div>
                   ) : null}
                 </>
@@ -1738,11 +1797,11 @@ export default function App() {
                 />
               )
             ) : selectedEntry ? (
-              <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} />
+              <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} t={t} />
             ) : (
               <div className="empty-detail">
                 <Pencil size={28} />
-                <span>Select an entry</span>
+                <span>{t("common.selectEntry")}</span>
               </div>
             )}
           </div>
@@ -1756,6 +1815,7 @@ export default function App() {
           disabled={saving}
           onAccept={() => void acceptClipboardCandidate()}
           onDismiss={dismissClipboardCandidate}
+          t={t}
         />
       ) : null}
     </div>
@@ -1805,7 +1865,8 @@ function WhiteboardPanel({
   onSelect,
   onSave,
   onDelete,
-  onExport
+  onExport,
+  t
 }: {
   whiteboards: Whiteboard[];
   selectedBoard?: Whiteboard;
@@ -1819,6 +1880,7 @@ function WhiteboardPanel({
   onSave: (board: Whiteboard) => Promise<void>;
   onDelete: (board: Whiteboard) => Promise<void>;
   onExport: (board: Whiteboard) => Promise<void>;
+  t: Translator;
 }) {
   const [draft, setDraft] = useState<Whiteboard | undefined>(selectedBoard);
   const [dirty, setDirty] = useState(false);
@@ -2241,7 +2303,7 @@ function WhiteboardPanel({
   }
 
   function createFolder() {
-    const name = window.prompt("Folder name");
+    const name = window.prompt(t("common.newFolder"));
     if (!name?.trim()) return;
     setActiveFolderPath(joinWhiteboardFolder(activeFolderPath, name));
   }
@@ -2284,9 +2346,9 @@ function WhiteboardPanel({
           <div className="whiteboard-vault-search">
             <div className="search-box whiteboard-search">
               <Search size={15} />
-              <input value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder="Search whiteboards" />
+              <input value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder={t("whiteboard.search")} />
             </div>
-            <button className="icon-button" type="button" title="New folder" onClick={createFolder}>
+            <button className="icon-button" type="button" title={t("common.newFolder")} onClick={createFolder}>
               <Folder size={16} />
             </button>
           </div>
@@ -2301,11 +2363,11 @@ function WhiteboardPanel({
           </div>
           <div className="whiteboard-empty-shell">
             <Network size={34} />
-            <h2>Whiteboard</h2>
-            <p>Create a named whiteboard, then click the canvas to start notes.</p>
+            <h2>{t("view.whiteboard.title")}</h2>
+            <p>{t("view.whiteboard.subtitle")}</p>
             <button className="primary-button" type="button" disabled={disabled} onClick={() => void createBoardInActiveFolder()}>
               <Plus size={16} />
-              <span>New whiteboard</span>
+              <span>{t("whiteboard.newTab")}</span>
             </button>
           </div>
         </div>
@@ -2319,9 +2381,9 @@ function WhiteboardPanel({
         <div className="whiteboard-vault-search">
           <div className="search-box whiteboard-search">
             <Search size={15} />
-            <input value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder="Search whiteboards" />
+            <input value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder={t("whiteboard.search")} />
           </div>
-          <button className="icon-button" type="button" title="New folder" onClick={createFolder}>
+          <button className="icon-button" type="button" title={t("common.newFolder")} onClick={createFolder}>
             <Folder size={16} />
           </button>
         </div>
@@ -2344,7 +2406,7 @@ function WhiteboardPanel({
                       ref={tabTitleInputRef}
                       className="whiteboard-tab-title-input"
                       value={draft.title}
-                      aria-label="Rename whiteboard tab"
+                      aria-label={t("common.whiteboardTitle")}
                       onChange={(event) => editDraft((current) => ({ ...current, title: event.target.value }))}
                       onBlur={() => {
                         setRenamingTabId(undefined);
@@ -2360,7 +2422,7 @@ function WhiteboardPanel({
                   <button
                     className="whiteboard-tab-main"
                     type="button"
-                    title="Double-click to rename"
+                    title={t("common.edit")}
                     onClick={() => onSelect(board.id)}
                     onDoubleClick={(event) => {
                       event.preventDefault();
@@ -2371,7 +2433,7 @@ function WhiteboardPanel({
                     <span>{displayBoard.title}</span>
                   </button>
                 )}
-                <button className="whiteboard-tab-close" type="button" title="Delete whiteboard" onClick={() => void onDelete(displayBoard)}>
+                <button className="whiteboard-tab-close" type="button" title={t("common.deleteWhiteboard")} onClick={() => void onDelete(displayBoard)}>
                   <X size={13} />
                 </button>
               </div>
@@ -2381,7 +2443,7 @@ function WhiteboardPanel({
             <Plus size={17} />
           </button>
           <div className="whiteboard-tab-spacer" />
-          <button className="icon-button" type="button" title="Export .canvas" onClick={() => void onExport(draft)}>
+          <button className="icon-button" type="button" title={t("common.exportCanvas")} onClick={() => void onExport(draft)}>
             <Download size={16} />
           </button>
           <button className="icon-button" type="button" title="More">
@@ -2394,7 +2456,7 @@ function WhiteboardPanel({
             value={draft.title}
             onChange={(event) => editDraft((current) => ({ ...current, title: event.target.value }))}
             onBlur={() => void saveWhiteboardDraft()}
-            aria-label="Whiteboard title"
+            aria-label={t("common.whiteboardTitle")}
           />
           <select
             value={draft.folder_path}
@@ -2418,39 +2480,39 @@ function WhiteboardPanel({
             onBlur={() => void saveWhiteboardDraft()}
             aria-label="Whiteboard project"
           >
-            <option value="">No project</option>
+            <option value="">{t("common.noProjects")}</option>
             {projects.map((project) => (
               <option value={project.name} key={project.id}>
                 {project.name}
               </option>
             ))}
           </select>
-          <div className={`whiteboard-save-state ${saveState}`}>{whiteboardSaveStateLabel(saveState)}</div>
+          <div className={`whiteboard-save-state ${saveState}`}>{whiteboardSaveStateLabel(saveState, t)}</div>
         </div>
 
         <div className="whiteboard-canvas-frame">
           <div className="whiteboard-canvas-controls">
-            <button className="icon-button" type="button" title="New note" onClick={() => addNoteAt()}>
+            <button className="icon-button" type="button" title={t("whiteboard.addNote")} onClick={() => addNoteAt()}>
               <Plus size={16} />
             </button>
-            <button className="icon-button" type="button" title="Reset view" onClick={resetView}>
+            <button className="icon-button" type="button" title={t("whiteboard.resetView")} onClick={resetView}>
               <RefreshCw size={16} />
             </button>
-            <button className="icon-button" type="button" title="Zoom in" onClick={() => setZoom(0.1)}>
+            <button className="icon-button" type="button" title={t("whiteboard.zoomIn")} onClick={() => setZoom(0.1)}>
               <ZoomIn size={16} />
             </button>
-            <button className="icon-button" type="button" title="Zoom out" onClick={() => setZoom(-0.1)}>
+            <button className="icon-button" type="button" title={t("whiteboard.zoomOut")} onClick={() => setZoom(-0.1)}>
               <ZoomOut size={16} />
             </button>
           </div>
           <div className="whiteboard-create-dock">
-            <button type="button" title="Create note" onClick={() => addNoteAt()}>
+            <button type="button" title={t("common.createNote")} onClick={() => addNoteAt()}>
               <FileText size={25} />
             </button>
-            <button type="button" title="Create question" onClick={() => addCard("question", "Open question")}>
+            <button type="button" title={t("common.createQuestion")} onClick={() => addCard("question", "Open question")}>
               <Sparkles size={25} />
             </button>
-            <button type="button" title={`${knowledgeCount} local sources available later`}>
+            <button type="button" title={t("whiteboard.sourcesAvailable", { count: knowledgeCount })}>
               <Tags size={25} />
             </button>
           </div>
@@ -2517,16 +2579,16 @@ function WhiteboardPanel({
                     top: selectedCard.y - 58
                   }}
                 >
-                  <button type="button" title="Delete card" onClick={deleteSelectedCard}>
+                  <button type="button" title={t("common.deleteCard")} onClick={deleteSelectedCard}>
                     <Trash2 size={17} />
                   </button>
                   <button type="button" title="Color" onClick={cycleSelectedCardColor}>
                     <Palette size={17} />
                   </button>
-                  <button type="button" title="Connect selected cards" onClick={connectSelectedCards}>
+                  <button type="button" title={t("common.connectSelectedCards")} onClick={connectSelectedCards}>
                     <Link2 size={17} />
                   </button>
-                  <button type="button" title="Edit" onClick={() => setEditingCardId(selectedCard.id)}>
+                  <button type="button" title={t("common.edit")} onClick={() => setEditingCardId(selectedCard.id)}>
                     <Pencil size={17} />
                   </button>
                 </div>
@@ -2551,14 +2613,14 @@ function WhiteboardPanel({
                   onDoubleClick={() => setEditingCardId(card.id)}
                 >
                   <div className="whiteboard-card-head">
-                    <span>{whiteboardCardTypeLabel(card.type)}</span>
+                    <span>{whiteboardCardTypeLabel(card.type, t)}</span>
                     {card.source ? <b>{card.source.kind}</b> : <span className="whiteboard-drag-dots">::</span>}
                   </div>
                   {card.source ? <strong>{card.title}</strong> : null}
                   <textarea
                     className="whiteboard-note-editor"
                     value={card.content}
-                    placeholder="Type a note..."
+                    placeholder={t("whiteboard.notePlaceholder")}
                     autoFocus={editingCardId === card.id}
                     onFocus={() => {
                       setSelectedCardIds([card.id]);
@@ -2587,15 +2649,17 @@ interface LeadCaptureFormState {
 function LeadCreatePage({
   refElement,
   disabled,
-  onSubmit
+  onSubmit,
+  t
 }: {
   refElement: React.RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
   onSubmit: (input: LeadCaptureFormState) => Promise<void>;
+  t: Translator;
 }) {
   return (
     <section className="lead-create-page">
-      <LeadCaptureForm refElement={refElement} disabled={disabled} onSubmit={onSubmit} />
+      <LeadCaptureForm refElement={refElement} disabled={disabled} onSubmit={onSubmit} t={t} />
     </section>
   );
 }
@@ -2603,11 +2667,13 @@ function LeadCreatePage({
 function LeadCaptureForm({
   refElement,
   disabled,
-  onSubmit
+  onSubmit,
+  t
 }: {
   refElement: React.RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
   onSubmit: (input: LeadCaptureFormState) => Promise<void>;
+  t: Translator;
 }) {
   const [form, setForm] = useState<LeadCaptureFormState>({
     content: "",
@@ -2628,8 +2694,8 @@ function LeadCaptureForm({
     <form className="capture-form" onSubmit={submit}>
       <div className="capture-head">
         <div>
-          <span className="type-pill type-note">New Lead</span>
-          <strong>Lead intake</strong>
+          <span className="type-pill type-note">{t("common.newLead")}</span>
+          <strong>{t("common.lead")}</strong>
         </div>
         <p>{"Lead -> Pipeline/Agent -> Artifact"}</p>
       </div>
@@ -2637,19 +2703,19 @@ function LeadCaptureForm({
         ref={refElement}
         value={form.content}
         onChange={(event) => setForm({ ...form, content: event.target.value })}
-        placeholder="Capture a raw note, question, decision, or follow-up..."
+        placeholder={t("common.capturePlaceholder")}
       />
       <div className="capture-controls">
-        <input value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} placeholder="Source" />
+        <input value={form.source} onChange={(event) => setForm({ ...form, source: event.target.value })} placeholder={t("common.source")} />
         <input
           value={form.classificationTags}
           onChange={(event) => setForm({ ...form, classificationTags: event.target.value })}
-          placeholder="Project/topic suggestions"
+          placeholder={t("common.projectTopicSuggestions")}
         />
-        <input value={form.knowledgeTags} onChange={(event) => setForm({ ...form, knowledgeTags: event.target.value })} placeholder="Artifact tags" />
+        <input value={form.knowledgeTags} onChange={(event) => setForm({ ...form, knowledgeTags: event.target.value })} placeholder={t("common.artifactTags")} />
         <button className="primary-button" disabled={disabled || !form.content.trim()} type="submit">
           {disabled ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
-          <span>Save to Inbox</span>
+          <span>{t("common.saveToInbox")}</span>
         </button>
       </div>
     </form>
@@ -2660,42 +2726,44 @@ function ClipboardCapturePrompt({
   candidate,
   disabled,
   onAccept,
-  onDismiss
+  onDismiss,
+  t
 }: {
   candidate: ClipboardCaptureCandidate;
   disabled: boolean;
   onAccept: () => void;
   onDismiss: () => void;
+  t: Translator;
 }) {
   const title =
     candidate.kind === "image"
-      ? "Add screenshot to Inbox?"
+      ? t("clipboard.imageTitle")
       : candidate.kind === "link"
-        ? "Add link to Inbox?"
+        ? t("clipboard.linkTitle")
         : candidate.kind === "document"
-          ? "Add document reference to Inbox?"
-          : "Add clipboard text to Inbox?";
+          ? t("clipboard.documentTitle")
+          : t("clipboard.textTitle");
   const description =
     candidate.kind === "image"
-      ? `${candidate.width} x ${candidate.height} screenshot from clipboard`
+      ? t("clipboard.imageDescription", { width: candidate.width, height: candidate.height })
       : candidate.kind === "link"
-        ? "Clipboard looks like a web or file link."
+        ? t("clipboard.linkDescription")
         : candidate.kind === "document"
-          ? "Clipboard looks like a local document reference."
-        : "Clipboard text can become a note candidate.";
+          ? t("clipboard.documentDescription")
+        : t("clipboard.textDescription");
 
   return (
     <div className="clipboard-modal-overlay" role="presentation">
-      <section className="clipboard-prompt" role="dialog" aria-modal="true" aria-label="Clipboard capture prompt">
+      <section className="clipboard-prompt" role="dialog" aria-modal="true" aria-label={t("clipboard.dialogLabel")}>
         <div className="clipboard-prompt-body">
           <div className="clipboard-prompt-copy">
-            <span className="type-pill type-note">Clipboard</span>
+            <span className="type-pill type-note">{t("common.clipboard")}</span>
             <h2>{title}</h2>
             <p>{description}</p>
           </div>
           <div className="clipboard-preview">
             {candidate.kind === "image" ? (
-              <img src={candidate.dataUrl} alt="Clipboard screenshot preview" />
+              <img src={candidate.dataUrl} alt={t("clipboard.previewAlt")} />
             ) : candidate.kind === "link" ? (
               <a href={candidate.text} target="_blank" rel="noreferrer">
                 {candidate.preview}
@@ -2710,11 +2778,11 @@ function ClipboardCapturePrompt({
         <div className="clipboard-prompt-actions">
           <button className="mini-button" type="button" onClick={onDismiss}>
             <X size={15} />
-            <span>Ignore</span>
+            <span>{t("common.ignore")}</span>
           </button>
           <button className="primary-button" disabled={disabled} type="button" onClick={onAccept}>
             {disabled ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
-            <span>Save to Inbox</span>
+            <span>{t("common.saveToInbox")}</span>
           </button>
         </div>
       </section>
@@ -2745,11 +2813,13 @@ function LeadImagePreview({ lead, apiBase, mode }: { lead: Lead; apiBase: string
 function EntryDetail({
   entry,
   disabled,
-  onSave
+  onSave,
+  t
 }: {
   entry: MemoryEntry;
   disabled: boolean;
   onSave: (entry: MemoryEntry) => Promise<void>;
+  t: Translator;
 }) {
   const [draft, setDraft] = useState(entry);
 
@@ -2767,40 +2837,40 @@ function EntryDetail({
     >
       <div className="detail-head">
         <div>
-          <span className={`type-pill type-${draft.type}`}>{typeLabels[draft.type]}</span>
-          <h2>{draft.summary || "Untitled"}</h2>
+          <span className={`type-pill type-${draft.type}`}>{entryTypeLabel(draft.type, t)}</span>
+          <h2>{draft.summary || t("common.untitled")}</h2>
         </div>
         <button className="primary-button" disabled={disabled} type="submit">
           {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-          <span>Save</span>
+          <span>{t("common.save")}</span>
         </button>
       </div>
 
       <div className="field-grid">
         <label>
-          <span>Project</span>
+          <span>{t("common.project")}</span>
           <input value={draft.project} onChange={(event) => setDraft({ ...draft, project: event.target.value })} />
         </label>
         <label>
-          <span>Source</span>
+          <span>{t("common.source")}</span>
           <input value={draft.source} onChange={(event) => setDraft({ ...draft, source: event.target.value })} />
         </label>
         <label>
-          <span>Type</span>
+          <span>{t("common.type")}</span>
           <select value={draft.type} onChange={(event) => setDraft({ ...draft, type: event.target.value as EntryType })}>
             {entryTypes.map((type) => (
               <option value={type} key={type}>
-                {typeLabels[type]}
+                {entryTypeLabel(type, t)}
               </option>
             ))}
           </select>
         </label>
         <label>
-          <span>Status</span>
+          <span>{t("common.status")}</span>
           <select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as EntryStatus })}>
             {entryStatuses.map((status) => (
               <option value={status} key={status}>
-                {statusLabels[status]}
+                {entryStatusLabel(status, t)}
               </option>
             ))}
           </select>
@@ -2808,37 +2878,38 @@ function EntryDetail({
       </div>
 
       <label className="full-field">
-        <span>Summary</span>
+        <span>{t("common.summary")}</span>
         <input value={draft.summary} onChange={(event) => setDraft({ ...draft, summary: event.target.value })} />
       </label>
 
       <label className="full-field">
-        <span>Topics</span>
+        <span>{t("common.topics")}</span>
         <input value={formatDisplayTags(draft.topics)} onChange={(event) => setDraft({ ...draft, topics: splitTopics(event.target.value) })} />
       </label>
 
       <label className="full-field grow">
-        <span>Content</span>
+        <span>{t("common.content")}</span>
         <textarea value={draft.raw_content} onChange={(event) => setDraft({ ...draft, raw_content: event.target.value })} />
       </label>
 
       <div className="detail-meta">
-        <span>Created {formatFullDate(draft.created_at)}</span>
-        <span>Confidence {Math.round(draft.confidence * 100)}%</span>
+        <span>{t("common.created", { date: formatFullDate(draft.created_at) })}</span>
+        <span>{t("trace.confidence", { percent: Math.round(draft.confidence * 100) })}</span>
       </div>
 
       <ArtifactTracePanel
-        title="Trace"
+        title={t("common.trace")}
         rows={[
-          { label: "Source", value: draft.source },
-          { label: "Source fields", value: `project: ${draft.project || "unassigned"}; type: ${typeLabels[draft.type]}; status: ${statusLabels[draft.status]}` },
-          { label: "Manual fields", value: `summary, project, source, type, status, topics, content` },
-          { label: "Occurred", value: formatFullDate(draft.occurred_at) }
+          { label: t("common.source"), value: draft.source },
+          { label: t("common.sourceFields"), value: `project: ${draft.project || "unassigned"}; type: ${entryTypeLabel(draft.type, t)}; status: ${entryStatusLabel(draft.status, t)}` },
+          { label: t("trace.manualFields"), value: `summary, project, source, type, status, topics, content` },
+          { label: t("trace.occurred"), value: formatFullDate(draft.occurred_at) }
         ]}
         chips={[
-          { label: "topics", values: draft.topics },
-          { label: "artifact", values: [typeLabels[draft.type], statusLabels[draft.status]] }
+          { label: t("common.topics"), values: draft.topics },
+          { label: t("common.artifact"), values: [entryTypeLabel(draft.type, t), entryStatusLabel(draft.status, t)] }
         ]}
+        t={t}
       />
     </form>
   );
@@ -2851,7 +2922,8 @@ function LeadPanel({
   disabled,
   onSave,
   onProcess,
-  apiBase
+  apiBase,
+  t
 }: {
   lead: Lead;
   threads: Thread[];
@@ -2860,6 +2932,7 @@ function LeadPanel({
   onSave: (lead: Lead) => Promise<void>;
   onProcess: (lead: Lead) => Promise<void>;
   apiBase: string;
+  t: Translator;
 }) {
   const [draft, setDraft] = useState(lead);
 
@@ -2881,33 +2954,33 @@ function LeadPanel({
     >
       <div className="detail-head">
         <div>
-          <span className="type-pill type-note">Lead</span>
-          <h2>{draft.summary || "Untitled lead"}</h2>
+          <span className="type-pill type-note">{t("common.lead")}</span>
+          <h2>{draft.summary || t("common.untitledLead")}</h2>
         </div>
         <div className="detail-actions">
           <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
             <BrainCircuit size={16} />
-            <span>Run Pipeline</span>
+            <span>{t("common.runPipeline")}</span>
           </button>
           <button className="primary-button" disabled={disabled} type="submit">
             {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-            <span>Save</span>
+            <span>{t("common.save")}</span>
           </button>
         </div>
       </div>
 
       <div className="pipeline-strip">
         <div>
-          <span>Lead</span>
-          <strong>{draft.status}</strong>
+          <span>{t("common.lead")}</span>
+          <strong>{leadStatusLabel(draft.status, t)}</strong>
         </div>
         <div>
-          <span>Agent</span>
-          <strong>{draft.status === "inbox" ? "ready" : "reviewed"}</strong>
+          <span>{t("common.agent")}</span>
+          <strong>{draft.status === "inbox" ? t("status.ready") : t("status.reviewed")}</strong>
         </div>
         <div>
-          <span>Artifact</span>
-          <strong>{draft.status === "threaded" || draft.status === "merged" ? "proposed" : "pending"}</strong>
+          <span>{t("common.artifact")}</span>
+          <strong>{draft.status === "threaded" || draft.status === "merged" ? t("status.proposed") : t("common.pending")}</strong>
         </div>
       </div>
 
@@ -2917,19 +2990,19 @@ function LeadPanel({
         <div className="section-head-row">
           <div>
             <span className="type-pill type-note">Pipeline</span>
-            <h3>Classification and proposals</h3>
+            <h3>{t("common.classification")}</h3>
           </div>
         </div>
         <div className="trace-chip-groups">
-          <TagGroup label="Knowledge tags" values={draft.knowledge_tags} emptyLabel="No knowledge tags" />
-          <TagGroup label="Classification tags" values={draft.classification_tags} emptyLabel="No classification tags" />
+          <TagGroup label={t("common.knowledgeTags")} values={draft.knowledge_tags} emptyLabel={t("common.noKnowledgeTags")} />
+          <TagGroup label={t("common.classificationTags")} values={draft.classification_tags} emptyLabel={t("common.classificationTags")} />
         </div>
         <div className="proposal-list">
           {activeThreads.map((thread) => (
             <div className="proposal-card" key={thread.id}>
               <div className="entry-row-top">
-                <span className={`type-pill type-${thread.type}`}>{thread.type}</span>
-                <span className={`status-dot status-${thread.status}`}>{thread.status}</span>
+                <span className={`type-pill type-${thread.type}`}>{thread.type === "gap" ? t("type.gap") : t("type.idea")}</span>
+                <span className={`status-dot status-${thread.status}`}>{threadStatusLabel(thread.status, t)}</span>
               </div>
               <strong>{thread.title}</strong>
               <span>{readStringMeta(thread.meta, "proposal_reason") || "existing_thread"}</span>
@@ -2940,8 +3013,8 @@ function LeadPanel({
               evidenceEntries.map((entry) => (
                 <div className="proposal-card" key={entry.id}>
                   <div className="entry-row-top">
-                    <span className={`type-pill type-${entry.type}`}>{typeLabels[entry.type]}</span>
-                    <span className={`status-dot status-${entry.status}`}>{statusLabels[entry.status]}</span>
+                    <span className={`type-pill type-${entry.type}`}>{entryTypeLabel(entry.type, t)}</span>
+                    <span className={`status-dot status-${entry.status}`}>{entryStatusLabel(entry.status, t)}</span>
                   </div>
                   <strong>{entry.summary}</strong>
                   <span>default_note_artifact</span>
@@ -2949,7 +3022,7 @@ function LeadPanel({
               ))
             ) : (
               <div className="trace-empty">
-                <strong>No artifact yet</strong>
+                <strong>{t("common.artifact")}: 0</strong>
                 <span>{artifactReason}</span>
               </div>
             )
@@ -2960,29 +3033,29 @@ function LeadPanel({
       <div className="action-grid">
         <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
           <Tags size={16} />
-          <span>Run Triage</span>
+          <span>{t("common.runTriage")}</span>
         </button>
         <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
           <Lightbulb size={16} />
-          <span>Propose Thread</span>
+          <span>{t("suggestion.knowledgeGap.action")}</span>
         </button>
         <button className="mini-button" disabled={disabled} type="button" onClick={() => void onSave({ ...draft, status: "archived" })}>
           <Archive size={16} />
-          <span>Archive Lead</span>
+          <span>{t("common.archiveLead")}</span>
         </button>
       </div>
 
       <div className="field-grid">
         <label>
-          <span>Source</span>
+          <span>{t("common.source")}</span>
           <input value={draft.source} onChange={(event) => setDraft({ ...draft, source: event.target.value })} />
         </label>
         <label>
-          <span>Status</span>
+          <span>{t("common.status")}</span>
           <select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as Lead["status"] })}>
             {leadStatuses.map((status) => (
               <option value={status} key={status}>
-                {status}
+                {leadStatusLabel(status, t)}
               </option>
             ))}
           </select>
@@ -2990,17 +3063,17 @@ function LeadPanel({
       </div>
 
       <label className="full-field">
-        <span>Summary</span>
+        <span>{t("common.summary")}</span>
         <input value={draft.summary} onChange={(event) => setDraft({ ...draft, summary: event.target.value })} />
       </label>
 
       <label className="full-field">
-        <span>Knowledge Tags</span>
+        <span>{t("common.knowledgeTags")}</span>
         <input value={formatDisplayTags(draft.knowledge_tags)} onChange={(event) => setDraft({ ...draft, knowledge_tags: splitTopics(event.target.value) })} />
       </label>
 
       <label className="full-field">
-        <span>Classification Tags</span>
+        <span>{t("common.classificationTags")}</span>
         <input
           value={draft.classification_tags.join(", ")}
           onChange={(event) => setDraft({ ...draft, classification_tags: splitTopics(event.target.value) })}
@@ -3008,23 +3081,23 @@ function LeadPanel({
       </label>
 
       <label className="full-field grow">
-        <span>Raw Lead</span>
+        <span>{t("common.rawLead")}</span>
         <textarea value={draft.raw_content} onChange={(event) => setDraft({ ...draft, raw_content: event.target.value })} />
       </label>
 
       <div className="detail-meta">
-        <span>Created {formatFullDate(draft.created_at)}</span>
-        <span>{draft.classification_tags.length} classification tags</span>
+        <span>{t("common.created", { date: formatFullDate(draft.created_at) })}</span>
+        <span>{t("common.classificationTagsCount", { count: draft.classification_tags.length })}</span>
       </div>
 
       <ArtifactTracePanel
-        title="Trace"
+        title={t("common.trace")}
         rows={[
-          { label: "Source", value: draft.source },
-          { label: "Source lead", value: draft.id },
-          { label: "Source fields", value: `raw_content, summary, source, status, knowledge_tags, classification_tags` },
+          { label: t("common.source"), value: draft.source },
+          { label: t("common.sourceLead"), value: draft.id },
+          { label: t("common.sourceFields"), value: `raw_content, summary, source, status, knowledge_tags, classification_tags` },
           {
-            label: "Artifact outcome",
+            label: t("trace.artifactOutcome"),
             value:
               activeThreads.length > 0
                 ? `${activeThreads.length} active thread proposal(s)`
@@ -3034,9 +3107,10 @@ function LeadPanel({
           }
         ]}
         chips={[
-          { label: "knowledge", values: draft.knowledge_tags },
-          { label: "classification", values: draft.classification_tags }
+          { label: t("common.knowledgeLower"), values: draft.knowledge_tags },
+          { label: t("common.classificationTagsLower"), values: draft.classification_tags }
         ]}
+        t={t}
       />
     </form>
   );
@@ -3101,7 +3175,8 @@ function AgentWorkspace({
   suggestions,
   threads,
   onOpenTarget,
-  onSelectTab
+  onSelectTab,
+  t
 }: {
   activeTab: AgentWorkspaceTab;
   entries: MemoryEntry[];
@@ -3111,42 +3186,44 @@ function AgentWorkspace({
   threads: Thread[];
   onOpenTarget: (target: SuggestionTarget) => void;
   onSelectTab: (tab: AgentWorkspaceTab) => void;
+  t: Translator;
 }) {
   return (
     <section className="agent-workspace">
       <div className="agent-tab-body">
         {activeTab === "chat" ? (
-          <ChatPanel />
+          <ChatPanel t={t} />
         ) : activeTab === "brain" ? (
-          <BrainPanel />
+          <BrainPanel t={t} />
         ) : activeTab === "rules" ? (
           <AgentPlaceholderPanel
             icon={ClipboardList}
-            eyebrow="Rules"
-            title="Assistant Rules"
-            description="Next surface for SPA persona, behavior rules, autonomy boundaries, privacy posture, and tool-delegation preferences."
+            eyebrow={t("agent.rules.title")}
+            title={t("agent.rules.panelTitle")}
+            description={t("agent.rules.panelDescription")}
           />
         ) : activeTab === "integrations" ? (
           <IntegrationsPanel />
         ) : activeTab === "agent-api" ? (
           <AgentPlaceholderPanel
             icon={KeyRound}
-            eyebrow="Agent API"
-            title="Agent API"
-            description="Future surface for scoped agent tokens, message routes, MCP/API health, and skill-to-SPA delivery."
+            eyebrow={t("agent.agentApi.title")}
+            title={t("agent.agentApi.title")}
+            description={t("agent.api.panelDescription")}
           />
         ) : activeTab === "suggestions" ? (
           <SuggestionsPanel
             suggestions={suggestions}
             onOpenTarget={onOpenTarget}
             onSelectTab={onSelectTab}
+            t={t}
           />
         ) : (
           <AgentPlaceholderPanel
             icon={BrainCircuit}
-            eyebrow="Agent"
-            title="Agent Workbench"
-            description="Future surface for supervised delegated tasks, plans, tool actions, approvals, and agent progress."
+            eyebrow={t("agent.workbench.title")}
+            title={t("agent.workbench.panelTitle")}
+            description={t("agent.workbench.panelDescription")}
           />
         )}
       </div>
@@ -3157,11 +3234,13 @@ function AgentWorkspace({
 function SuggestionsPanel({
   suggestions,
   onOpenTarget,
-  onSelectTab
+  onSelectTab,
+  t
 }: {
   suggestions: ProactiveSuggestion[];
   onOpenTarget: (target: SuggestionTarget) => void;
   onSelectTab: (tab: AgentWorkspaceTab) => void;
+  t: Translator;
 }) {
   const [copiedId, setCopiedId] = useState<string | undefined>();
 
@@ -3184,11 +3263,11 @@ function SuggestionsPanel({
                 <div>
                   <span className="suggestion-kind-label">
                     <Icon size={15} />
-                    {copy.label}
+                    {t(copy.labelKey)}
                   </span>
                   <h3>{suggestion.title}</h3>
                 </div>
-                <span className={`suggestion-approval ${suggestion.approval}`}>{suggestionApprovalLabel(suggestion.approval)}</span>
+                <span className={`suggestion-approval ${suggestion.approval}`}>{suggestionApprovalLabel(suggestion.approval, t)}</span>
               </div>
               <p>{suggestion.summary}</p>
 
@@ -3196,7 +3275,7 @@ function SuggestionsPanel({
                 {suggestion.evidence.slice(0, 2).map((item) => (
                   <span key={item}>{item}</span>
                 ))}
-                {suggestion.evidence.length > 2 ? <span>+{suggestion.evidence.length - 2} more supporting signal</span> : null}
+                {suggestion.evidence.length > 2 ? <span>{t("suggestion.moreSignals", { count: suggestion.evidence.length - 2 })}</span> : null}
               </div>
 
               <div className="suggestion-actions compact">
@@ -3205,7 +3284,7 @@ function SuggestionsPanel({
                   type="button"
                   onClick={() => (primaryCopiesPrompt ? void copyPrompt(suggestion) : onOpenTarget(suggestion.target))}
                 >
-                  <span>{primaryCopiesPrompt && copiedId === suggestion.id ? "Copied" : copy.action}</span>
+                  <span>{primaryCopiesPrompt && copiedId === suggestion.id ? t("common.copied") : t(copy.actionKey)}</span>
                 </button>
                 {primaryCopiesPrompt ? (
                   <button
@@ -3214,15 +3293,15 @@ function SuggestionsPanel({
                     onClick={() => (suggestion.kind === "tool" ? onSelectTab("chat") : onOpenTarget(suggestion.target))}
                   >
                     {suggestion.kind === "tool" ? <MessageSquare size={14} /> : null}
-                    <span>{suggestion.kind === "tool" ? "Open Chat" : "Open source"}</span>
+                    <span>{suggestion.kind === "tool" ? t("common.openChat") : t("common.openSource")}</span>
                   </button>
                 ) : (
                   <button className="mini-button" type="button" onClick={() => void copyPrompt(suggestion)}>
                     <Copy size={14} />
-                    <span>{copiedId === suggestion.id ? "Copied" : "Copy prompt"}</span>
+                    <span>{copiedId === suggestion.id ? t("common.copied") : t("common.copyPrompt")}</span>
                   </button>
                 )}
-                <span className="suggestion-confidence">{suggestion.confidence} confidence</span>
+                <span className="suggestion-confidence">{t("suggestion.confidence", { level: suggestion.confidence })}</span>
               </div>
             </article>
           );
@@ -3232,7 +3311,7 @@ function SuggestionsPanel({
       {suggestions.length === 0 ? (
         <div className="empty-detail suggestion-empty">
           <Sparkles size={28} />
-          <span>No high-value suggestions right now</span>
+          <span>{t("common.noHighValueSuggestions")}</span>
         </div>
       ) : null}
     </section>
@@ -3262,7 +3341,7 @@ function AgentPlaceholderPanel({
   );
 }
 
-function ChatPanel() {
+function ChatPanel({ t }: { t: Translator }) {
   const [messages, setMessages] = useState<ChatPanelMessage[]>(() => readStoredAgentChatHistory());
   const [input, setInput] = useState("");
   const [mode, setMode] = useState<ChatMode>("ask");
@@ -3301,7 +3380,7 @@ function ChatPanel() {
       const assistantMessage: ChatPanelMessage = {
         id: createLocalId(),
         role: "assistant",
-        content: response.reply || "Brain returned an empty response.",
+        content: response.reply || t("chat.emptyResponse"),
         createdAt: new Date().toISOString(),
         sourceCount: response.context.source_count
       };
@@ -3332,8 +3411,8 @@ function ChatPanel() {
           {messages.length === 0 ? (
             <div className="chat-empty">
               <Sparkles size={28} />
-              <strong>今天想从本地知识里找什么？</strong>
-              <span>直接提问，SPA 会带着最近一个月的本地知识一起思考。</span>
+              <strong>{t("chat.empty.title")}</strong>
+              <span>{t("chat.empty.subtitle")}</span>
               <div className="chat-suggestions">
                 {chatSuggestions.map((suggestion) => (
                   <button
@@ -3344,7 +3423,7 @@ function ChatPanel() {
                       setInput(suggestion.text);
                     }}
                   >
-                    <span>{suggestion.label}</span>
+                    <span>{t(chatModeLabelKeys[suggestion.mode])}</span>
                     {suggestion.text}
                   </button>
                 ))}
@@ -3354,14 +3433,14 @@ function ChatPanel() {
             messages.map((message) => (
               <article className={`chat-message ${message.role}`} key={message.id}>
                 <div className="chat-message-meta">
-                  <span>{message.role === "user" ? "You" : "SPA"}</span>
+                  <span>{message.role === "user" ? t("chat.you") : "SPA"}</span>
                   <time>{formatShortDate(message.createdAt)}</time>
                 </div>
                 <p>{message.content}</p>
                 {message.role === "assistant" && message.sourceCount !== undefined ? (
                   <div className="chat-message-sources">
                     <BookOpen size={14} />
-                    <span>引用了 {message.sourceCount} 条本地知识</span>
+                    <span>{t("chat.sources", { count: message.sourceCount })}</span>
                   </div>
                 ) : null}
               </article>
@@ -3370,7 +3449,7 @@ function ChatPanel() {
           {loading ? (
             <article className="chat-message assistant pending">
               <Loader2 size={16} className="spin" />
-              <span>正在结合本地知识思考</span>
+              <span>{t("chat.thinking")}</span>
             </article>
           ) : null}
           <div ref={transcriptEndRef} />
@@ -3387,10 +3466,10 @@ function ChatPanel() {
                 key={item}
                 type="button"
                 onClick={() => setMode(item)}
-                title={chatModeLabels[item]}
+                title={t(chatModeLabelKeys[item])}
               >
                 <Icon size={15} />
-                <span>{chatModeLabels[item]}</span>
+                <span>{t(chatModeLabelKeys[item])}</span>
               </button>
             );
           })}
@@ -3400,7 +3479,7 @@ function ChatPanel() {
           <textarea
             value={input}
             onChange={(event) => setInput(event.target.value)}
-            placeholder="问问 SPA..."
+            placeholder={t("chat.placeholder")}
             onKeyDown={(event) => {
               if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
                 event.preventDefault();
@@ -3410,7 +3489,7 @@ function ChatPanel() {
           />
           <button className="primary-button" disabled={loading || !input.trim()} type="submit">
             {loading ? <Loader2 size={16} className="spin" /> : <Send size={16} />}
-            <span>Send</span>
+            <span>{t("chat.send")}</span>
           </button>
         </form>
       </div>
@@ -3419,7 +3498,7 @@ function ChatPanel() {
   );
 }
 
-function BrainPanel() {
+function BrainPanel({ t }: { t: Translator }) {
   const [config, setConfig] = useState<BrainConfigResponse | undefined>();
   const [provider, setProvider] = useState<BrainProvider>("openai");
   const [apiKeyInput, setApiKeyInput] = useState("");
@@ -3565,7 +3644,7 @@ function BrainPanel() {
     return (
       <div className="empty-detail">
         <BrainCircuit size={28} />
-        <span>{message ?? "Loading brain"}</span>
+        <span>{message ?? t("brain.loading")}</span>
       </div>
     );
   }
@@ -3577,24 +3656,24 @@ function BrainPanel() {
       <section className="brain-section">
         <div className="brain-section-head">
           <div>
-            <span className="type-pill type-gap">Model</span>
-            <h2>Model Config</h2>
+            <span className="type-pill type-gap">{t("common.model")}</span>
+            <h2>{t("brain.modelConfig")}</h2>
           </div>
           <div className="detail-actions">
             <button className="mini-button" disabled={saving} type="button" onClick={() => void runTest()}>
               <BrainCircuit size={16} />
-              <span>Test</span>
+              <span>{t("common.test")}</span>
             </button>
             <button className="primary-button" disabled={saving} type="button" onClick={() => void saveConfig()}>
               {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-              <span>Save Config</span>
+              <span>{t("common.saveConfig")}</span>
             </button>
           </div>
         </div>
 
         <div className="field-grid model-config-grid">
           <label>
-            <span>Provider</span>
+            <span>{t("common.provider")}</span>
             <select
               value={provider}
               onChange={(event) => {
@@ -3611,15 +3690,15 @@ function BrainPanel() {
             </select>
           </label>
           <label>
-            <span>Base URL</span>
+            <span>{t("common.baseUrl")}</span>
             <input value={providerConfig.base_url} onChange={(event) => patchProviderConfig({ base_url: event.target.value })} />
           </label>
           <label>
-            <span>Model</span>
+            <span>{t("common.model")}</span>
             <input value={providerConfig.model} onChange={(event) => patchProviderConfig({ model: event.target.value })} />
           </label>
           <label>
-            <span>API Key</span>
+            <span>{t("common.apiKey")}</span>
             <input
               className={providerConfig.configured && !apiKeyEditing ? "api-key-masked" : undefined}
               type={apiKeyEditing ? "password" : "text"}
@@ -3631,15 +3710,15 @@ function BrainPanel() {
                 if (apiKeyEditing && !apiKeyInput.trim()) setApiKeyEditing(false);
               }}
               onChange={(event) => changeApiKeyInput(event.target.value)}
-              placeholder={providerConfig.configured ? "Saved API key" : "Paste API key"}
+              placeholder={providerConfig.configured ? t("brain.savedApiKey") : t("brain.pasteApiKey")}
             />
           </label>
           <div className="provider-save-state">
-            <span>{providerConfig.enabled ? "Active provider" : "Selected provider"}</span>
-            <span>{providerConfig.configured || apiKeyInput.trim() ? "API key configured" : "API key missing"}</span>
+            <span>{providerConfig.enabled ? t("brain.activeProvider") : t("brain.selectedProvider")}</span>
+            <span>{providerConfig.configured || apiKeyInput.trim() ? t("brain.apiKeyConfigured") : t("brain.apiKeyMissing")}</span>
           </div>
           <label>
-            <span>Temperature</span>
+            <span>{t("common.temperature")}</span>
             <input
               type="number"
               min="0"
@@ -3650,7 +3729,7 @@ function BrainPanel() {
             />
           </label>
           <label>
-            <span>Max Tokens</span>
+            <span>{t("common.maxTokens")}</span>
             <input
               type="number"
               min="256"
@@ -3665,8 +3744,8 @@ function BrainPanel() {
       <section className="brain-section prompt-skill-section">
         <div className="brain-section-head">
           <div>
-            <span className="type-pill type-decision">Skills</span>
-            <h2>Prompt Skills</h2>
+            <span className="type-pill type-decision">{t("brain.skills")}</span>
+            <h2>{t("brain.promptSkills")}</h2>
           </div>
         </div>
 
@@ -3683,7 +3762,7 @@ function BrainPanel() {
                   <span>{item.key.replace(/_/g, " ")}</span>
                   <button className="primary-button" disabled={saving || !prompts?.[item.key]} type="button" onClick={() => void savePrompt(item.key)}>
                     <Save size={16} />
-                    <span>Save Prompt</span>
+                    <span>{t("common.savePrompt")}</span>
                   </button>
                 </div>
                 <textarea
@@ -4138,12 +4217,14 @@ function ArtifactTracePanel({
   title,
   rows,
   chips,
-  sourceExcerpt
+  sourceExcerpt,
+  t = fallbackT
 }: {
   title: string;
   rows: Array<{ label: string; value?: string | number | null }>;
   chips?: Array<{ label: string; values: string[] }>;
   sourceExcerpt?: string;
+  t?: Translator;
 }) {
   return (
     <section className="trace-panel" aria-label={title}>
@@ -4164,13 +4245,13 @@ function ArtifactTracePanel({
       {chips?.length ? (
         <div className="trace-chip-groups">
           {chips.map((group) => (
-            <TagGroup label={group.label} values={group.values} emptyLabel="none" key={group.label} />
+            <TagGroup label={group.label} values={group.values} emptyLabel={t("common.none")} key={group.label} />
           ))}
         </div>
       ) : null}
       {sourceExcerpt ? (
         <div className="trace-source-excerpt">
-          <span>Source excerpt</span>
+          <span>{t("common.sourceExcerpt")}</span>
           <p>{sourceExcerpt}</p>
         </div>
       ) : null}
@@ -4299,7 +4380,7 @@ function ProjectWorkspace({
                 {latestKnowledge.map((entry) => (
                   <div className="workspace-card" key={entry.id}>
                     <div className="entry-row-top">
-                      <span className={`type-pill type-${entry.type}`}>{typeLabels[entry.type]}</span>
+                      <span className={`type-pill type-${entry.type}`}>{entryTypeLabel(entry.type)}</span>
                       <time>{formatShortDate(entry.updated_at)}</time>
                     </div>
                     <strong>{entry.summary}</strong>
@@ -4371,14 +4452,14 @@ function ProjectWorkspace({
               {projectKnowledge.map((entry) => (
                 <div className="workspace-card" key={entry.id}>
                   <div className="entry-row-top">
-                    <span className={`type-pill type-${entry.type}`}>{typeLabels[entry.type]}</span>
+                    <span className={`type-pill type-${entry.type}`}>{entryTypeLabel(entry.type)}</span>
                     <time>{formatShortDate(entry.updated_at)}</time>
                   </div>
                   <strong>{entry.summary}</strong>
                   <span>{entry.raw_content}</span>
                   <div className="entry-row-bottom">
                     <span>{formatDisplayTags(entry.topics.slice(0, 3)) || "No topics"}</span>
-                    <span className={`status-dot status-${entry.status}`}>{statusLabels[entry.status]}</span>
+                    <span className={`status-dot status-${entry.status}`}>{entryStatusLabel(entry.status)}</span>
                   </div>
                 </div>
               ))}
@@ -4499,6 +4580,7 @@ function ProjectReportsPanel({
   const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
   const [knowledgeTo, setKnowledgeTo] = useState(addInputDays(currentWeekStart(), 6));
   const [templates, setTemplates] = useState<WeeklyTemplate[]>([]);
+  const [topicKeys, setTopicKeys] = useState<ProjectTopicKey[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [selectedReportId, setSelectedReportId] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
@@ -4525,6 +4607,10 @@ function ProjectReportsPanel({
     () => entries.filter((entry) => isEntryInsideDateWindow(entry, knowledgeFrom, knowledgeTo)),
     [entries, knowledgeFrom, knowledgeTo]
   );
+  const pushReadiness = useMemo(
+    () => buildMemberPushReadiness(sourceEntries, weekReports, topicKeys),
+    [sourceEntries, weekReports, topicKeys]
+  );
   const canGenerate = !busy && Boolean(selectedTemplateId);
 
   useEffect(() => {
@@ -4546,6 +4632,16 @@ function ProjectReportsPanel({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadProjectTopicKeys(project.id).then((items) => {
+      if (!cancelled) setTopicKeys(items);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.id]);
 
   useEffect(() => {
     setSelectedReportId((current) => {
@@ -4780,6 +4876,37 @@ function ProjectReportsPanel({
           <Metric label="Ready" value={reports.filter((report) => report.status === "ready").length} />
         </div>
       </div>
+
+      <section className="push-readiness-panel" aria-label="Member Push Readiness">
+        <div className="section-head-row">
+          <div>
+            <span className="type-pill type-progress">Member Push Readiness</span>
+            <h3>{pushReadiness.title}</h3>
+          </div>
+          <span className={`readiness-badge ${pushReadiness.ready ? "ready" : "blocked"}`}>
+            {pushReadiness.ready ? "Ready for approval" : "Needs work"}
+          </span>
+        </div>
+        <div className="readiness-check-grid">
+          {pushReadiness.checks.map((check) => (
+            <article className={`readiness-check ${check.state}`} key={check.label}>
+              {check.state === "ready" ? <CheckCircle2 size={16} /> : <CircleAlert size={16} />}
+              <div>
+                <strong>{check.label}</strong>
+                <span>{check.detail}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+        <div className="readiness-next-action">
+          <strong>Next action</strong>
+          <span>{pushReadiness.nextAction}</span>
+          {pushReadiness.route ? <code>{pushReadiness.route.topicGroupKey}/{pushReadiness.route.memberKey}</code> : null}
+        </div>
+        <p>
+          Readiness only means the local Project is prepared. SPA still requires an explicit future push approval before anything leaves this Mac.
+        </p>
+      </section>
 
       {message ? <div className="info-banner">{message}</div> : null}
 
@@ -5050,9 +5177,11 @@ function ProjectTopicKeyPanel({ project }: { project: Project }) {
     match_type: "contains",
     enabled: true,
     merge_trigger: false,
-    merge_target_key: ""
+    merge_target_key: "",
+    push_route_key: ""
   });
   const [loading, setLoading] = useState(false);
+  const draftRoute = parsePushRouteKey(draft.push_route_key);
 
   useEffect(() => {
     let cancelled = false;
@@ -5063,7 +5192,8 @@ function ProjectTopicKeyPanel({ project }: { project: Project }) {
       match_type: "contains",
       enabled: true,
       merge_trigger: false,
-      merge_target_key: ""
+      merge_target_key: "",
+      push_route_key: ""
     });
     void loadProjectTopicKeys(project.id).then((items) => {
       if (!cancelled) setKeys(items);
@@ -5086,7 +5216,8 @@ function ProjectTopicKeyPanel({ project }: { project: Project }) {
         match_type: "contains",
         enabled: true,
         merge_trigger: false,
-        merge_target_key: ""
+        merge_target_key: "",
+        push_route_key: ""
       });
     } finally {
       setLoading(false);
@@ -5166,6 +5297,19 @@ function ProjectTopicKeyPanel({ project }: { project: Project }) {
             placeholder="growth"
           />
         </label>
+        <label className="project-key-route">
+          <span>Push route key</span>
+          <input
+            value={draft.push_route_key ?? ""}
+            onChange={(event) => setDraft({ ...draft, push_route_key: event.target.value })}
+            placeholder="growth.checkout/mina"
+          />
+          <small>
+            {draftRoute
+              ? `Routes to ${draftRoute.topicGroupKey} as ${draftRoute.memberKey}`
+              : "Routing identity from Portal, not an auth token"}
+          </small>
+        </label>
         <label className="checkbox-field project-key-checkbox">
           <input
             type="checkbox"
@@ -5186,6 +5330,23 @@ function ProjectTopicKeyPanel({ project }: { project: Project }) {
                   {item.label} · {item.kind} · {item.match_type}
                   {item.merge_trigger ? ` · merge to ${item.merge_target_key || "parent"}` : ""}
                 </span>
+                <label className="inline-route-editor">
+                  <span>Push route</span>
+                  <input
+                    defaultValue={item.push_route_key ?? ""}
+                    onBlur={(event) => {
+                      const nextRoute = event.currentTarget.value;
+                      if (nextRoute !== (item.push_route_key ?? "")) {
+                        void toggleKey(item, { push_route_key: nextRoute });
+                      }
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") event.currentTarget.blur();
+                    }}
+                    placeholder="growth.checkout/mina"
+                  />
+                </label>
+                <RouteStatus route={item.push_route_key} />
               </div>
               <div className="project-key-actions">
                 <label className="checkbox-field">
@@ -5212,6 +5373,27 @@ function ProjectTopicKeyPanel({ project }: { project: Project }) {
         )}
       </div>
     </section>
+  );
+}
+
+function RouteStatus({ route }: { route?: string }) {
+  const parsed = parsePushRouteKey(route);
+  return (
+    <div className={parsed ? "route-status ready" : "route-status missing"}>
+      {parsed ? (
+        <>
+          <KeyRound size={13} />
+          <span>{parsed.topicGroupKey}</span>
+          <span>{parsed.memberKey}</span>
+        </>
+      ) : (
+        <>
+          <CircleAlert size={13} />
+          <span>Route missing or invalid</span>
+          <span>Save a Portal route before push</span>
+        </>
+      )}
+    </div>
   );
 }
 
@@ -5337,6 +5519,36 @@ function chatModeIcon(mode: ChatMode) {
   return MessageSquare;
 }
 
+function languageLabelKey(language: LanguageCode): TranslationKey {
+  if (language === "zh") return "language.zh";
+  if (language === "id") return "language.id";
+  return "language.en";
+}
+
+function entryTypeLabel(type: EntryType, t: Translator = fallbackT): string {
+  return t(typeLabelKeys[type]);
+}
+
+function entryStatusLabel(status: EntryStatus, t: Translator = fallbackT): string {
+  return t(statusLabelKeys[status]);
+}
+
+function leadStatusLabel(status: Lead["status"], t: Translator = fallbackT): string {
+  return t(leadStatusLabelKeys[status]);
+}
+
+function threadStatusLabel(status: Thread["status"], t: Translator = fallbackT): string {
+  return t(threadStatusLabelKeys[status]);
+}
+
+function projectStatusLabel(status: Project["status"], t: Translator = fallbackT): string {
+  return t(projectStatusLabelKeys[status]);
+}
+
+function weeklyStatusLabel(status: WeeklyReportStatus, t: Translator = fallbackT): string {
+  return t(weeklyStatusLabelKeys[status]);
+}
+
 function createLocalId(): string {
   return crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
@@ -5348,12 +5560,12 @@ function listCount(view: ViewKey, projects: number, leads: number, threads: numb
   return entries;
 }
 
-function listLabel(view: ViewKey): string {
-  if (view === "projects") return "projects";
-  if (view === "inbox") return "leads";
-  if (view === "ideas" || view === "gaps") return "threads";
-  if (view === "evidence") return "notes";
-  return "entries";
+function listLabel(view: ViewKey, t: Translator = fallbackT): string {
+  if (view === "projects") return t("list.projects");
+  if (view === "inbox") return t("list.leads");
+  if (view === "ideas" || view === "gaps") return t("list.threads");
+  if (view === "evidence") return t("list.notes");
+  return t("list.entries");
 }
 
 function listFirstGridClass(view: ViewKey): string {
@@ -5368,16 +5580,16 @@ function isKnowledgeDetailView(view: ViewKey): view is KnowledgeDetailView {
   return view === "evidence" || view === "ideas" || view === "gaps";
 }
 
-function knowledgeDetailTitle(view: KnowledgeDetailView): string {
-  if (view === "evidence") return "Note detail";
-  if (view === "ideas") return "Idea detail";
-  return "Gap detail";
+function knowledgeDetailTitle(view: KnowledgeDetailView, t: Translator = fallbackT): string {
+  if (view === "evidence") return t("view.noteDetail.title");
+  if (view === "ideas") return t("view.ideaDetail.title");
+  return t("view.gapDetail.title");
 }
 
-function knowledgeDetailSubtitle(view: KnowledgeDetailView): string {
-  if (view === "evidence") return "Review and edit this note before it feeds later knowledge compilation.";
-  if (view === "ideas") return "Review this idea thread, source context, and next reasoning step.";
-  return "Review the missing context, question, and resolution path for this gap.";
+function knowledgeDetailSubtitle(view: KnowledgeDetailView, t: Translator = fallbackT): string {
+  if (view === "evidence") return t("view.noteDetail.subtitle");
+  if (view === "ideas") return t("view.ideaDetail.subtitle");
+  return t("view.gapDetail.subtitle");
 }
 
 function buildWhiteboardKnowledgeItems(
@@ -5391,7 +5603,7 @@ function buildWhiteboardKnowledgeItems(
     ...entries.slice(0, 120).map((entry) => ({
       key: `memory:${entry.id}`,
       cardType: "knowledge_ref" as const,
-      label: typeLabels[entry.type] ?? "Knowledge",
+      label: entryTypeLabel(entry.type),
       source: {
         kind: "memory" as const,
         id: entry.id,
@@ -5468,26 +5680,26 @@ function cardCenter(card: WhiteboardCard): { x: number; y: number } {
   };
 }
 
-function whiteboardCardTypeLabel(type: WhiteboardCard["type"]): string {
-  if (type === "knowledge_ref") return "Knowledge";
-  if (type === "lead_ref") return "Lead";
-  if (type === "thread_ref") return "Thread";
-  if (type === "report_ref") return "Report";
-  if (type === "question") return "Question";
-  return "Text";
+function whiteboardCardTypeLabel(type: WhiteboardCard["type"], t: Translator = fallbackT): string {
+  if (type === "knowledge_ref") return t("whiteboard.typeKnowledge");
+  if (type === "lead_ref") return t("whiteboard.typeLead");
+  if (type === "thread_ref") return t("whiteboard.typeThread");
+  if (type === "report_ref") return t("whiteboard.typeReport");
+  if (type === "question") return t("whiteboard.typeQuestion");
+  return t("whiteboard.typeText");
 }
 
-function whiteboardSaveStateLabel(state: "saved" | "dirty" | "saving" | "error"): string {
-  if (state === "saving") return "Saving";
-  if (state === "dirty") return "Unsaved";
-  if (state === "error") return "Save failed";
-  return "Saved";
+function whiteboardSaveStateLabel(state: "saved" | "dirty" | "saving" | "error", t: Translator = fallbackT): string {
+  if (state === "saving") return t("whiteboard.saving");
+  if (state === "dirty") return t("whiteboard.unsaved");
+  if (state === "error") return t("whiteboard.saveFailed");
+  return t("whiteboard.saved");
 }
 
-function suggestionApprovalLabel(approval: ProactiveSuggestion["approval"]): string {
-  if (approval === "external_approval") return "External approval";
-  if (approval === "approval_required") return "Approval required";
-  return "Local action";
+function suggestionApprovalLabel(approval: ProactiveSuggestion["approval"], t: Translator = fallbackT): string {
+  if (approval === "external_approval") return t("suggestion.approval.external");
+  if (approval === "approval_required") return t("suggestion.approval.required");
+  return t("suggestion.approval.local");
 }
 
 function upsertWhiteboard(boards: Whiteboard[], board: Whiteboard): Whiteboard[] {
@@ -6016,6 +6228,66 @@ function buildWeekDays(weekStart: string): Array<{ value: string; label: string;
 
 function formatWeekRange(weekStart: string): string {
   return `${weekStart} - ${addInputDays(weekStart, 6)}`;
+}
+
+function buildMemberPushReadiness(
+  sourceEntries: MemoryEntry[],
+  weekReports: WeeklyReport[],
+  topicKeys: ProjectTopicKey[]
+): {
+  title: string;
+  ready: boolean;
+  nextAction: string;
+  route?: { topicGroupKey: string; memberKey: string };
+  checks: Array<{ label: string; detail: string; state: "ready" | "blocked" }>;
+} {
+  const routeKey = topicKeys.find((key) => key.enabled && key.merge_trigger && parsePushRouteKey(key.push_route_key));
+  const route = parsePushRouteKey(routeKey?.push_route_key);
+  const readyReport = weekReports.find((report) => report.status === "ready");
+  const draftReport = weekReports.find((report) => report.status === "draft");
+  const materialReady = sourceEntries.length >= 3;
+  const reportReady = Boolean(readyReport);
+  const routeReady = Boolean(route);
+  const ready = materialReady && reportReady && routeReady;
+
+  let nextAction = "Ready for explicit push approval.";
+  if (!routeReady) nextAction = "Save the Portal push route key in Project / topic keys.";
+  else if (!materialReady) nextAction = "Capture or confirm more weekly source material before push.";
+  else if (!readyReport && !draftReport) nextAction = "Generate this project's weekly report draft.";
+  else if (!readyReport) nextAction = "Review the draft and mark the weekly report ready.";
+
+  return {
+    title: ready ? "Project is ready for weekly push" : "Prepare this project before weekly push",
+    ready,
+    nextAction,
+    route,
+    checks: [
+      {
+        label: "Material",
+        detail: `${sourceEntries.length} source items in this report window`,
+        state: materialReady ? "ready" : "blocked"
+      },
+      {
+        label: "Report",
+        detail: readyReport ? `${readyReport.title} is ready` : draftReport ? `${draftReport.title} is still draft` : "No report for this week",
+        state: reportReady ? "ready" : "blocked"
+      },
+      {
+        label: "Route",
+        detail: route ? `Routes to ${route.topicGroupKey} as ${route.memberKey}` : "No enabled merge-trigger key has a valid push route",
+        state: routeReady ? "ready" : "blocked"
+      }
+    ]
+  };
+}
+
+function parsePushRouteKey(route?: string): { topicGroupKey: string; memberKey: string } | undefined {
+  const trimmed = route?.trim();
+  if (!trimmed) return undefined;
+  const [topicGroupKey, memberKey, extra] = trimmed.split("/");
+  if (!topicGroupKey || !memberKey || extra) return undefined;
+  if (!topicGroupKey.includes(".") && topicGroupKey.length < 2) return undefined;
+  return { topicGroupKey, memberKey };
 }
 
 function isEntryInsideDateWindow(entry: MemoryEntry, from: string, to: string): boolean {

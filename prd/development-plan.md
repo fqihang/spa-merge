@@ -227,7 +227,10 @@ Scope:
 - Prepare the V0 product and architecture contract in parallel with Features 1-6.
 - Defer production cloud implementation, sync, and upload until Features 1-6 are usable.
 - Define the V0 objects: `Group`, `TopicGroup`, `GroupMember`, `MemberReportPush`, `TopicGroupWeeklySynthesis`, `GroupArtifact`, `MergeProposal`, `MergeFeedback`, `GroupContract`, and `ActionProposal`.
-- Treat V0 as PIC-first: optimize the first implementation around the PIC merge queue, merge decisions, structured feedback, and conversion into action or contract.
+- Treat V0 as PIC-first: optimize the first implementation around the PIC's weekly synthesis ritual, merge decisions, structured feedback, and conversion into action or contract.
+- Preserve weekly reporting as the primary PIC adoption wedge. The product should keep a weekly system, but make it evidence-backed and low-effort by using SPA-prepared daily fragments rather than a standalone manual report editor.
+- Make `Weekly Synthesis Cockpit` and `Member Push Readiness` the first two P0 delivery tracks. The cockpit proves PIC value; push readiness proves the member-side data supply and reduces end-of-week recall burden.
+- `Member Push Readiness` implementation should add `push_route_key` to Project/Topic keys, parse `<topic_group_key>/<member_key>` locally, and show material/report/route readiness inside Project Reports before any actual cloud push is implemented.
 - Use `Merge Workbench` as the first prototype surface: a single PIC review workspace with weekly report push lane, default-shared badcase/idea lane, proposal detail, provenance/redaction preview, decision chips, and embedded feedback composer.
 - Add a lightweight Topic Group surface before or beside the Workbench: left L1/L2/L3 tree navigation, right selected-group settings, add L1, insert child under L1/L2, save settings, delete leaf groups, duplicate-key validation, L3 child prevention, PIC owner, push status, and merge-up target. Defer bulk member assignment and permission management to later Admin/Settings work.
 - Restrict Topic Group hierarchy to maximum depth L3 in V0. Accepted L3 material can merge to L2, and L2 synthesis can merge to L1.

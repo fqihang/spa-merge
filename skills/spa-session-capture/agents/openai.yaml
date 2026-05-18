@@ -1,0 +1,6 @@
+interface:
+  display_name: "SPA Session Capture"
+  short_description: "Send session points to SPA Inbox"
+  default_prompt: "Use $spa-session-capture to send this session point to SPA."
+policy:
+  allow_implicit_invocation: true

@@ -5,13 +5,26 @@
   "description": "S Personal Assistance, a local-first Mac office memory assistant.",
   "main": "src/electron/main.cjs",
   "scripts": {
-    "dev": "concurrently -k -n vite,spa -c cyan,green \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && node scripts/run-spa-electron.cjs\"",
+    "dev": "concurrently -k -n vite,spa -c cyan,green \"vite --host 127.0.0.1 --port 5173 --strictPort\" \"wait-on http://127.0.0.1:5173 && node scripts/run-spa-electron.cjs\"",
+    "dev:doctor": "node scripts/spa-dev-control.cjs doctor",
+    "dev:clean": "node scripts/spa-dev-control.cjs clean",
+    "dev:fresh": "node scripts/spa-dev-control.cjs fresh",
     "core": "tsx src/core/server.ts",
     "mcp": "tsx src/mcp/server.ts",
+    "skills:send-to-spa": "node skills/spa-session-capture/scripts/send-session-to-spa.mjs",
     "capture": "tsx src/cli/capture.ts",
     "capture:image": "tsx src/cli/capture-image.ts",
     "weekly": "tsx src/cli/weekly.ts",
     "install:macos-image-service": "node scripts/install-macos-image-service.cjs",
+    "spec:list": "openspec list",
+    "spec:status": "openspec status",
+    "spec:validate": "openspec validate",
+    "spec:show": "openspec show",
+    "test": "vitest run",
+    "test:unit": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "test:merge-portal": "vitest run --config Merge-Portal/vitest.config.ts",
+    "test:merge-portal:coverage": "vitest run --coverage --config Merge-Portal/vitest.config.ts",
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build"
   },
@@ -32,6 +45,10 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@fission-ai/openspec": "^1.3.1",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/user-event": "^14.6.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.6",
@@ -39,11 +56,14 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.1",
+    "@vitest/coverage-v8": "^4.1.6",
     "concurrently": "^9.2.1",
     "electron": "^42.0.1",
+    "jsdom": "^29.1.1",
     "tsx": "^4.21.0",
     "typescript": "^6.0.3",
     "vite": "^8.0.12",
+    "vitest": "^4.1.6",
     "wait-on": "^9.0.10"
   }
 }

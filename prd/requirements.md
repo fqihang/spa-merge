@@ -77,6 +77,7 @@ Key needs:
 - Prompt-editable: Brain behavior must be configurable through user-editable prompts.
 - Multi-interface: desktop UI, HTTP API, CLI, and MCP server should operate on the same data.
 - Agent-centered integrations: external IMs, skills, and agent APIs should be configured under Agent surfaces, not hidden inside Brain model configuration.
+- Trilingual UI by design: SPA and Merge Portal should support Chinese, English, and Indonesian UI switching through centralized translation keys and language packs. Product chrome, navigation, menus, buttons, labels, and common statuses should render from language packs; user-authored content, project names, member names, source summaries, route keys, Topic Group keys, and API names should not be automatically translated.
 - Feature/data separation: user-facing functions such as Inbox, Artifacts, Projects, Agent, Archive, and Project Reports are product surfaces; they must not be modeled as fake projects or business ownership values. `Today` and `Week` are time lenses or date controls, not standalone primary modules.
 - Lead initiated: leads are the primary starting point for agentic processing. Inbox remains a user-friendly function for viewing and processing active leads, but the underlying data object is Lead.
 - Agentic pipeline: AI processing should be represented as visible pipeline/agent work that creates proposals and artifacts, not as hidden automatic mutation.
@@ -170,6 +171,43 @@ Lead
 ```
 
 ## Implemented Scope
+
+### Development Workflow
+
+- 2026-05-17 OpenSpec workflow decision: SPA development should use OpenSpec as the per-change implementation and review layer. Meaningful feature, UI/workflow, API/data-model, prompt behavior, integration, and behavior-affecting bug-fix changes should create or update an active `openspec/changes/<change-id>/` folder before implementation unless the user explicitly asks for a direct edit.
+- `prd/` remains the consolidated product source of truth. OpenSpec change folders are the reviewable contract for one implementation slice, including proposal, specs, design when useful, tasks, verification, and archive history.
+- Every completed non-trivial implementation should leave an easy review package: OpenSpec change path, code files changed, PRD files changed, verification commands run, and remaining risks/follow-ups.
+- Tiny mechanical edits, typo fixes, and user-explicit direct edits may skip OpenSpec, but product requirements, prompt requirements, workflow decisions, acceptance criteria, and scope changes still require PRD updates when practical.
+- 2026-05-17 dev startup stability update: local SPA development must provide repeatable commands to diagnose and recover from close/start drift. `npm run dev:doctor` should inspect SPA-related Vite, core, wrapper, Electron, and expected-port state without killing anything; `npm run dev:clean` should terminate only this workspace's stale SPA dev processes; `npm run dev:fresh` should clean then start the normal dev app.
+- The normal development server must not silently drift away from the renderer port that Electron loads. If the expected Vite port is occupied, `npm run dev` should fail clearly so the developer can run doctor/clean instead of loading a stale renderer.
+- 2026-05-17 SPA unit coverage loop: root SPA development should include deterministic unit tests and a coverage command as part of Goal/RALPH loop closure. The first coverage target is high-coverage pure project logic: CLI args, Brain adapter, classifier, date helpers, weekly template parsing, weekly draft generation, and renderer i18n behavior. Electron shell, full renderer page behavior, server/MCP process flows, and deeper SQLite integration should be covered by follow-up loops rather than faked in this first slice.
+- 2026-05-17 Merge Portal unit coverage loop: Merge Portal Goal/RALPH closure should include deterministic Vitest/jsdom unit and component coverage for the whole runtime prototype surface, including `App.tsx`, fixture data, i18n, and the render entry. The coverage target is near-100% for measured product behavior, while explicitly defensive branches that cannot be reached through the V0 UI may be documented or excluded rather than tested through artificial product states.
+
+Acceptance criteria:
+
+- A reviewer can run local OpenSpec commands from npm scripts to list, inspect, check status, and validate active changes.
+- Active OpenSpec changes keep `tasks.md` synchronized with implementation progress.
+- Final implementation summaries connect the OpenSpec change, code diff, PRD updates, and verification results.
+- A developer can run `npm run dev:doctor` to see expected port listeners and matched SPA dev processes without side effects.
+- A developer can run `npm run dev:clean` to clear stale SPA workspace processes without broad-killing unrelated Electron or Node apps.
+- `npm run dev` uses strict Vite port `5173`, preventing Electron from loading an old server while a new Vite instance silently starts elsewhere.
+- A developer can run `npm run test:unit` and `npm run test:coverage`; the first deterministic module set should maintain near-100% measured coverage while later loops expand the included surface.
+- A developer can run `npm run test:merge-portal` and `npm run test:merge-portal:coverage` from the repository root; Merge Portal coverage must stay above the configured near-100% thresholds and complement, not replace, `typecheck`, prototype smoke, build, and OpenSpec validation.
+
+### Internationalization
+
+- 2026-05-17 trilingual UI decision: SPA and Merge Portal should keep a first-class language selector with Chinese (`zh`), English (`en`), and Indonesian (`id`) options.
+- UI copy for high-frequency product chrome should be centralized in language-pack modules with stable dot-path translation keys instead of hard-coded component literals.
+- Language selection should persist locally per product in V0, without adding backend schema or cloud profile dependencies.
+- The first i18n scope prioritizes shell/navigation, page titles and subtitles, menu-like controls, settings/admin labels, common buttons, status labels, empty states, and Merge Portal workbench copy.
+- Domain and user content must stay source-authentic across language changes: user-authored notes, source summaries, project names, member names, Topic Group keys, route keys, API names, and fixture records are not automatically translated.
+
+Acceptance criteria:
+
+- SPA and Merge Portal each expose a language selector in product chrome.
+- Selecting Chinese, English, or Indonesian changes translated UI chrome immediately and survives reload/reopen through local storage.
+- New high-frequency UI labels use translation keys with all three language values.
+- Language switching does not rewrite stored content or identifiers.
 
 ### Desktop Shell
 
@@ -273,6 +311,8 @@ Acceptance criteria:
 - Chat from an IM can still become capture: the assistant may ask a clarifying question, summarize the user's intent, and then create a Lead when the user explicitly asks or uses a capture command.
 - IM connector configuration belongs under Agent > Integrations, not inside Brain model configuration.
 - Future office IMs should reuse the same connector model so Telegram, Feishu/Lark, WeCom, Slack, DingTalk, WhatsApp Business, and similar channels share setup, health, permissions, and routing concepts.
+- 2026-05-17 office IM API update: SPA should reserve a provider-neutral local intake endpoint for SeaTalk-like company office IMs. `POST /integrations/office-im/messages` accepts normalized provider, workspace, conversation, sender, message, attachment, route, project/topic hint, raw payload, and dedupe fields, then stores an `InboundMessage` and optionally routes it into a Lead.
+- Office IM intake should produce Lead sources in the form `im:<provider>`, for example `im:seatalk`, while preserving provider-specific payloads inside metadata so future connector-specific signature, OAuth, reply, and setup flows can be added without changing the core capture contract.
 
 Acceptance criteria:
 
@@ -282,6 +322,7 @@ Acceptance criteria:
 - Lead metadata stores enough source information to trace the Lead back to the IM message.
 - SPA can run the existing lead processing pipeline on IM-created leads without a separate workflow.
 - If the IM connector is disconnected or credentials are incomplete, SPA shows a clear setup or sync error and does not silently drop messages.
+- A trusted local office IM relay can post a normalized SeaTalk/Feishu/Slack-style message to `POST /integrations/office-im/messages`; capture-mode messages create exactly one Inbox Lead, while `auto_route: false` stores the inbound message for later routing.
 
 ### Telegram Bot Lead Capture
 
@@ -552,6 +593,8 @@ Acceptance criteria:
 - Chat inside IMs or skill channels should be allowed to do preliminary interpretation, clarification, and summarization before capture.
 - Capture remains explicit when ambiguity matters. For chat-default channels, `/lead <text>` or an equivalent structured Agent API call should create a Lead.
 - All Integration-created Leads must retain connector provenance in metadata and enter the same Inbox and processing pipeline as manual Leads.
+- 2026-05-17 skill package update: SPA should maintain a repository skill catalog for agent-session capture packages. The first package, `spa-session-capture`, lets Codex and Claude Code users explicitly say "把这个点传给 SPA" or an equivalent phrase, then saves the selected session point as a local Inbox Lead with agent/source metadata.
+- Session-capture skills must be portable across project and personal installs for Codex and Claude Code. They should use the same underlying Lead capture contract, avoid auto-capturing without explicit user intent, ask for clarification only when the referenced point is ambiguous, and redact secrets or unrelated personal content.
 - 2026-05-16 update: SPA should support a PM Discussion Partner skill or prompt mode to help the user discuss product strategy, scope, workflows, group portal design, requirements, risks, and decisions before converting the discussion into formal artifacts.
 - The PM Discussion Partner should be a discussion collaborator, not only an artifact generator. It should ask targeted questions, expose assumptions, compare options, identify trade-offs, capture open questions, and summarize decisions plus next actions.
 - The PM Discussion Partner should be able to hand off to existing artifact-oriented skills such as PRD, solution brief, opportunity tree, acceptance criteria, meeting recap, or stakeholder update when the discussion has stabilized.
@@ -564,6 +607,7 @@ Acceptance criteria:
 - Connector configuration includes credentials, pairing or authorization, allowed senders, default mode, command map, sync/polling status, last error, and enable/disable state.
 - Agent API can later add skill message routes without inventing a second capture model.
 - A message from Telegram or a future skill route can result in a chat response, a Lead, or both, depending on connector mode and command semantics.
+- Codex and Claude Code users can install the session-capture skill, ask the agent to send the current point to SPA, and see the resulting Lead enter the same local Inbox/pipeline as other Leads.
 - The user can invoke a PM discussion mode that maintains a lightweight running brief with current topic, assumptions, options, decisions, open questions, and recommended next artifact.
 
 ### Assistant Persona, Rules, And Proactive Suggestions
@@ -690,6 +734,14 @@ Acceptance criteria:
 - Preparation means defining the V0 object model, permission boundary, sync contract, PIC synthesis workflow, and test scenarios; it does not mean uploading personal artifacts or building cloud production sync yet.
 - Cloud V0 should consume only approved local merge outputs or simulated fixtures until local `MergeProposal`, `ProvenanceLink`, redaction, and user approval flows exist.
 - Cloud Group Portal V0 is PIC-first. The MVP should optimize for the PIC because the PIC owns the merge responsibility and turns member signals into group-visible artifacts, feedback, contracts, and action proposals.
+- 2026-05-17 weekly system positioning: weekly reporting remains necessary and should be treated as the primary PIC adoption wedge for Merge Portal. The product should not remove the weekly system; it should avoid making weekly reporting an isolated manual editor. Weekly reports are the default management ritual and synthesis entry point, while SPA's differentiated value is preparing report-ready material from daily fragments before the weekly deadline.
+- Product positioning should be expressed in three user-facing promises:
+  - For members: SPA makes weekly reports no longer depend on memory. During the week, SPA captures ideas, badcases, cases, discussions, webpages, and AI conversations; at week end, the member mainly confirms, edits, and fills gaps.
+  - For PICs: Portal makes weekly reports more than collected documents. It turns member pushes into template-section coverage, risk gaps, contribution visibility, group synthesis, and action proposals.
+  - For the group: weekly reporting becomes the main collaboration merge ritual. Badcases, ideas, gaps, and actions can be absorbed through the weekly report structure instead of staying scattered across IM and personal notes.
+- V0 has two co-primary priorities: `Weekly Synthesis Cockpit`, where the PIC opens Portal by default into the weekly synthesis surface, and `Member Push Readiness`, where a member's SPA clearly shows whether this week's material is sufficient and whether the Project/Topic is push-ready.
+- 2026-05-17 implementation detail: `Member Push Readiness` should appear in local Project Reports and summarize three checks: weekly source material in the selected knowledge window, report state for the selected week, and route readiness from an enabled merge-trigger Project/Topic key with a parseable `push_route_key`. A green readiness state must still mean "ready for explicit approval", not "already pushed".
+- Local Project/Topic keys should persist an optional `push_route_key` in the canonical `<topic_group_key>/<member_key>` format. SPA may parse and display the Topic Group and member key locally before cloud sync exists.
 - Merge is a PIC-governed promotion decision, not raw sync. V0 should merge only approved, summarized, provenance-backed personal outputs such as ideas/proposals, evidence or badcases, decisions, open questions/gaps, report highlights, action candidates, and contract candidates.
 - 2026-05-16 merge input decision: V0 has two primary merge lanes. Lane 1 is member weekly reports pushed into the group portal; the PIC can see who has pushed, who has not, and which reports need review. Lane 2 is default-shared group signals such as badcases, ideas, and similar PIC-managed items.
 - This two-lane model intentionally simplifies the V0 design: the portal should not start as a generic group knowledge base, generic collaboration workspace, or all-purpose artifact intake.
@@ -711,6 +763,11 @@ Acceptance criteria:
 - 2026-05-17 user-story-led redesign: the default workspace should be a `PIC Synthesis Desk`, not a set of equal pages. `Signals` should become a source lane/filter inside the desk, `Feedback` a tracking lens, `Actions` an output lens, and Admin/Settings a low-frequency utility.
 - The `PIC Synthesis Desk` should use a three-part layout: left source rail, center synthesis canvas, and right context rail. The center synthesis output and template-section coverage should be more visually important than the source queue.
 - Source rail groups should include weekly pushes, default-shared signals, missing/late contributors, and child Topic Group syntheses for roll-up mode.
+- 2026-05-17 five-round PRD reflection update: the next UI simplification should default the left rail to `Needs Action` rather than exposing all source categories equally. Weekly pushes, signals, missing/late contributors, and child syntheses can remain as filters or conditional modes.
+- The center canvas should make the synthesis draft/readiness the dominant first-view object. Selected source detail, provenance, redaction, and history should be supporting evidence, not the main visual object.
+- The right context rail should show one recommended next action before exposing all decision chips. Advanced decisions can live behind `More actions`.
+- SPA sync/API details such as `POST /merge-requests`, `GET /feedbacks`, route, cursor, and target local signal id should be collapsed under `Sync details` by default; PIC-facing copy should say who receives feedback and where it will attach.
+- `Outcomes` should not remain a prominent visible lens until accepted outputs, action proposals, or contracts are stateful. Feedback tracking should also behave like a log/drawer, not a peer primary page.
 - 2026-05-16 topic group decision: V0 needs Topic Group routing, but Topic Group management is not a high-frequency homepage function. Admins/PICs should access the full left classic collapsible L1/L2/L3 tree and right settings panel from Admin/Settings, while the main PIC workspace shows only a compact Topic Group selector, breadcrumb, or scope chip.
 - Topic Groups support a tree with maximum depth `L1`, `L2`, and `L3`; V0 does not support L4 or arbitrary-depth topic trees.
 - Topic Group keys should be human-readable and hierarchical, such as `growth`, `growth.checkout`, and `growth.checkout.refunds`.
@@ -756,6 +813,8 @@ Requirements:
 - Agent API message delivery should support structured sender identity, source connector or skill name, text/body, attachments metadata, desired routing mode, and optional target project/topic hints.
 - Skill-delivered messages should reuse the same InboundMessage -> chat/Lead/agent action routing model as IM integrations.
 - Agent API credentials, route configuration, scopes, and health should live under Agent > Integrations or Agent > Agent API, not under Brain.
+- 2026-05-17 update: the repository should include installable Codex and Claude Code skill packaging for explicit agent-session capture into SPA. V0 may post directly to `/leads` as a local Inbox Lead while preserving source metadata; future routing can move through Agent API/InBoundMessage without changing the user-facing skill prompt.
+- 2026-05-17 office IM update: Agent API should expose `POST /integrations/office-im/messages` as the V0 local relay endpoint for SeaTalk-like office IMs. Provider-specific auth/signature verification remains future connector work, but the inbound payload and idempotent routing contract should be stable now.
 
 MCP tools:
 
@@ -775,6 +834,8 @@ Acceptance criteria:
 - CLI, API, desktop UI, and MCP write to the same store.
 - A future skill can send a message into SPA and have it become a Lead through the same path as Telegram `/lead`.
 - A future skill can send a message into SPA Chat and receive a response when the route is configured for chat.
+- A Codex or Claude Code session-capture skill can be verified locally with a dry-run payload and a real `POST /leads` capture when SPA core is running.
+- A SeaTalk-like office IM relay can send a normalized message to the office IM endpoint and receive the created or reused `InboundMessage` plus created or reused Lead when auto-routing is enabled.
 
 ## New Requirement: PRD Memory
 

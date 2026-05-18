@@ -174,6 +174,7 @@ export interface ProjectTopicKey {
   enabled: boolean;
   merge_trigger: boolean;
   merge_target_key?: string;
+  push_route_key?: string;
 }
 
 export interface ProjectTopicKeyInput {
@@ -184,6 +185,7 @@ export interface ProjectTopicKeyInput {
   enabled?: boolean;
   merge_trigger?: boolean;
   merge_target_key?: string;
+  push_route_key?: string;
 }
 
 export type ProjectTopicKeyPatch = Partial<ProjectTopicKeyInput>;

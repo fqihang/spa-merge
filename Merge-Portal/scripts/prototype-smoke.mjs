@@ -6,6 +6,7 @@ import { join } from "node:path";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const app = readFileSync(join(root, "src/App.tsx"), "utf8");
 const data = readFileSync(join(root, "src/data.ts"), "utf8");
+const i18n = readFileSync(join(root, "src/i18n.ts"), "utf8");
 const docs = readFileSync(join(root, "docs/product-brief.md"), "utf8");
 const topicDocs = readFileSync(join(root, "docs/topic-groups.md"), "utf8");
 
@@ -47,20 +48,23 @@ const requiredDataTerms = [
   "DefaultSharedSignal"
 ];
 
-const requiredUiTerms = [
-  "PIC Synthesis Desk",
-  "Secondary lenses",
+const requiredUiTranslations = [
+  "PIC Weekly Synthesis Cockpit",
+  "Synthesis desk navigation",
   "Source Rail",
-  "Synthesis Canvas",
+  "Needs Action",
+  "Blockers that prevent this week's synthesis from being ready",
+  "Group weekly synthesis draft",
+  "SPA makes weekly reports no longer depend on memory",
+  "Portal makes weekly reports more than collected documents",
+  "Weekly reporting becomes the collaboration merge ritual",
+  "action proposals",
   "Topic Group scope",
   "Topic Group",
   "Open Admin settings",
   "Routing tree",
   "Search group key or owner",
   "Topic Group tree",
-  "topic-disclosure",
-  "expandedKeys",
-  "aria-expanded",
   "Collapse",
   "Expand",
   "Insert Child",
@@ -70,31 +74,63 @@ const requiredUiTerms = [
   "Topic ID key",
   "Member push keys",
   "Push route",
-  "member-key-table",
   "L3 cannot have child Topic Groups",
   "Weekly Template Coverage",
   "Template section coverage matrix",
   "Template section states",
   "Section-specific feedback",
+  "Selected source evidence",
   "Weekly pushes",
   "Badcases & Ideas",
-  "Missing / late",
   "Child syntheses",
   "Weekly push summary",
+  "Recommended next action",
   "Decision chips",
+  "More actions",
   "Feedback composer",
-  "Feedback Tracking",
+  "Feedback Log",
   "Feedback tracking lens",
-  "Outcomes lens",
   "Signal comments",
   "Signal comment feedback",
   "Pull feedback events",
   "Open source signal",
-  "POST /merge-requests",
-  "GET /feedbacks",
+  "Sync details",
   "Compile or archive",
   "Outcome preview",
   "Redaction preview"
+];
+
+const requiredAppTerms = [
+  "languageOptions",
+  "getInitialLanguage",
+  "persistLanguage",
+  "language-control",
+  "setLanguage",
+  "topic-disclosure",
+  "member-key-table",
+  "POST /merge-requests",
+  "GET /feedbacks",
+  "expandedKeys",
+  "aria-expanded",
+  "createTranslator"
+];
+
+const requiredI18nTerms = [
+  "languagePacks",
+  "LANGUAGE_STORAGE_KEY",
+  "merge-portal.language",
+  'code: "zh"',
+  'code: "en"',
+  'code: "id"',
+  '"surface.desk.title"',
+  '"source.group.needsAction.label"',
+  '"source.group.weekly.description"',
+  '"status.review.needsFeedback"',
+  '"decision.requestEvidence"',
+  '"section.state.conflict"',
+  '"feedback.default.requestEvidence"',
+  '"admin.members.pushRoute"',
+  '"sync.targetLocalSignal"'
 ];
 
 const requiredDecisionTerms = [
@@ -109,12 +145,20 @@ for (const term of requiredDataTerms) {
   assert.ok(data.includes(term), `Missing data invariant: ${term}`);
 }
 
-for (const term of requiredUiTerms) {
-  assert.ok(app.includes(term), `Missing UI invariant: ${term}`);
+for (const term of requiredUiTranslations) {
+  assert.ok(i18n.includes(term), `Missing UI translation invariant: ${term}`);
+}
+
+for (const term of requiredAppTerms) {
+  assert.ok(app.includes(term), `Missing app wiring invariant: ${term}`);
+}
+
+for (const term of requiredI18nTerms) {
+  assert.ok(i18n.includes(term), `Missing i18n invariant: ${term}`);
 }
 
 for (const term of requiredDecisionTerms) {
-  assert.ok(app.includes(term), `Missing decision outcome invariant: ${term}`);
+  assert.ok(i18n.includes(term), `Missing decision outcome invariant: ${term}`);
 }
 
 assert.ok(

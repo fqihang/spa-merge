@@ -7,6 +7,23 @@ Status: draft design direction
 
 Cloud Group Portal V0 should feel like a PIC weekly synthesis cockpit, not a generic portal, wiki, chat room, dashboard, isolated review inbox, or Topic Group administration tool.
 
+2026-05-17 weekly system positioning:
+
+Weekly reporting is not a historical leftover to remove. It is the primary adoption wedge for PIC users because it matches an existing management ritual: checking member progress, surfacing risks, and producing a group-level weekly synthesis. The design should keep weekly synthesis as the default entry, while making clear that SPA reduces the member-side burden by preparing report-ready material throughout the week.
+
+The positioning copy should stay crisp:
+
+- Member promise: SPA makes weekly reports no longer depend on memory.
+- PIC promise: Portal makes weekly reports more than collected documents.
+- Group promise: weekly reporting becomes the main collaboration merge ritual.
+
+The V0 experience should make two P0 jobs visible: the PIC lands in a `Weekly Synthesis Cockpit`, and each member's SPA shows `Member Push Readiness` before the weekly push.
+
+Implementation note:
+
+- The Merge Portal top-level working surface should use `PIC Weekly Synthesis Cockpit` copy, not just generic synthesis desk copy.
+- The cockpit should expose compact member/PIC/group promises plus a readiness card, while preserving the dense three-column review layout.
+
 2026-05-17 user-story-led redesign:
 
 The primary workspace should now be framed as a `PIC Synthesis Desk`. The design should stop treating Weekly Synthesis, Signals, Feedback, and Actions as four equally weighted destinations. Signals are source inputs, Feedback is a tracking lens, and Actions are output follow-through.
@@ -155,6 +172,7 @@ Required sections:
 Design note:
 
 - This is the default V0 work surface. The PIC's main job is not to process one item at a time; it is to see coverage, close gaps, synthesize accepted material, and decide what feedback or action is needed.
+- The workspace should feel like a weekly operating ritual the PIC already wants, not a generic document authoring page. The product promise is that member SPAs make weekly reporting cheaper and more evidence-backed, while the portal makes group-level synthesis faster.
 
 ### Source Lanes
 

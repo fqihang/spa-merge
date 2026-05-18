@@ -148,11 +148,12 @@ type ProjectAccessTokenRow = Omit<
   last_used_at: string | null;
   revoked_at: string | null;
 };
-type ProjectTopicKeyRow = Omit<ProjectTopicKey, "project_name" | "enabled" | "merge_trigger" | "merge_target_key"> & {
+type ProjectTopicKeyRow = Omit<ProjectTopicKey, "project_name" | "enabled" | "merge_trigger" | "merge_target_key" | "push_route_key"> & {
   project_name: string;
   enabled: 0 | 1;
   merge_trigger: 0 | 1;
   merge_target_key: string | null;
+  push_route_key: string | null;
 };
 type WhiteboardRow = Omit<Whiteboard, "canvas"> & {
   canvas_json: string;
@@ -1064,22 +1065,24 @@ export class MemoryStore {
       match_type: normalizeProjectTopicKeyMatchType(input.match_type),
       enabled: input.enabled ?? true,
       merge_trigger: input.merge_trigger ?? false,
-      merge_target_key: input.merge_target_key?.trim() || undefined
+      merge_target_key: input.merge_target_key?.trim() || undefined,
+      push_route_key: normalizePushRouteKey(input.push_route_key)
     };
 
     this.db
       .prepare(
         `INSERT INTO project_topic_keys (
-          id, project_id, created_at, updated_at, key, label, kind, match_type, enabled, merge_trigger, merge_target_key
+          id, project_id, created_at, updated_at, key, label, kind, match_type, enabled, merge_trigger, merge_target_key, push_route_key
         ) VALUES (
-          @id, @project_id, @created_at, @updated_at, @key, @label, @kind, @match_type, @enabled, @merge_trigger, @merge_target_key
+          @id, @project_id, @created_at, @updated_at, @key, @label, @kind, @match_type, @enabled, @merge_trigger, @merge_target_key, @push_route_key
         )`
       )
       .run({
         ...record,
         enabled: record.enabled ? 1 : 0,
         merge_trigger: record.merge_trigger ? 1 : 0,
-        merge_target_key: record.merge_target_key ?? null
+        merge_target_key: record.merge_target_key ?? null,
+        push_route_key: record.push_route_key ?? null
       });
 
     return this.listProjectTopicKeys(project.id).find((item) => item.id === record.id) as ProjectTopicKey;
@@ -1100,7 +1103,8 @@ export class MemoryStore {
       match_type: normalizeProjectTopicKeyMatchType(patch.match_type ?? existing.match_type),
       enabled: patch.enabled ?? existing.enabled,
       merge_trigger: patch.merge_trigger ?? existing.merge_trigger,
-      merge_target_key: patch.merge_target_key === undefined ? existing.merge_target_key : patch.merge_target_key.trim() || undefined
+      merge_target_key: patch.merge_target_key === undefined ? existing.merge_target_key : patch.merge_target_key.trim() || undefined,
+      push_route_key: patch.push_route_key === undefined ? existing.push_route_key : normalizePushRouteKey(patch.push_route_key)
     };
 
     this.db
@@ -1113,14 +1117,16 @@ export class MemoryStore {
               match_type = @match_type,
               enabled = @enabled,
               merge_trigger = @merge_trigger,
-              merge_target_key = @merge_target_key
+              merge_target_key = @merge_target_key,
+              push_route_key = @push_route_key
           WHERE id = @id AND project_id = @project_id`
       )
       .run({
         ...updated,
         enabled: updated.enabled ? 1 : 0,
         merge_trigger: updated.merge_trigger ? 1 : 0,
-        merge_target_key: updated.merge_target_key ?? null
+        merge_target_key: updated.merge_target_key ?? null,
+        push_route_key: updated.push_route_key ?? null
       });
 
     return this.listProjectTopicKeys(projectId).find((item) => item.id === keyId) as ProjectTopicKey;
@@ -2087,6 +2093,7 @@ export class MemoryStore {
         enabled INTEGER NOT NULL DEFAULT 1,
         merge_trigger INTEGER NOT NULL DEFAULT 0,
         merge_target_key TEXT,
+        push_route_key TEXT,
         UNIQUE(project_id, key)
       );
 
@@ -2350,6 +2357,7 @@ export class MemoryStore {
     this.ensureColumn("weekly_reports", "content_markdown", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "ai_review_markdown", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "human_notes", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("project_topic_keys", "push_route_key", "TEXT");
     this.ensureColumn("whiteboards", "folder_path", "TEXT NOT NULL DEFAULT 'Myworks'");
     this.backfillWeeklyReportColumns();
     this.backfillEntryOccurredAt();
@@ -3312,8 +3320,13 @@ function hydrateProjectTopicKey(row: ProjectTopicKeyRow): ProjectTopicKey {
     ...row,
     enabled: Boolean(row.enabled),
     merge_trigger: Boolean(row.merge_trigger),
-    merge_target_key: row.merge_target_key ?? undefined
+    merge_target_key: row.merge_target_key ?? undefined,
+    push_route_key: row.push_route_key ?? undefined
   };
+}
+
+function normalizePushRouteKey(route?: string): string | undefined {
+  return route?.trim() || undefined;
 }
 
 function matchesProjectTopicKey(content: string, key: ProjectTopicKey): boolean {
@@ -3338,7 +3351,8 @@ function mergeLeadMetaWithProjectTopicHints(meta: Record<string, unknown>, hints
       project_id: match.project_id,
       project_name: match.project_name,
       merge_trigger: match.merge_trigger,
-      merge_target_key: match.merge_target_key
+      merge_target_key: match.merge_target_key,
+      push_route_key: match.push_route_key
     })),
     merge_trigger: Boolean(meta.merge_trigger) || hints.merge_trigger_keys.length > 0,
     merge_trigger_keys: normalizeTagList([...readStringArrayMeta(meta, "merge_trigger_keys"), ...hints.merge_trigger_keys]),

@@ -97,6 +97,7 @@ POST /leads
 POST /leads/image
 PATCH /leads/:id
 POST /leads/:id/process
+POST /integrations/office-im/messages
 GET /threads
 POST /threads
 PATCH /threads/:id
@@ -114,3 +115,45 @@ DELETE /projects/:id
 GET /topics
 POST /reports/weekly
 ```
+
+### Office IM Intake
+
+Reserved endpoint for SeaTalk-like company IM relays, including future Feishu/Lark,
+Slack, WeCom, DingTalk, or internal webhook bridges:
+
+```http
+POST /integrations/office-im/messages
+```
+
+Minimal payload:
+
+```json
+{
+  "provider": "seatalk",
+  "conversation": {
+    "id": "group-123",
+    "type": "group",
+    "name": "Checkout weekly"
+  },
+  "sender": {
+    "id": "u-456",
+    "name": "Qihang"
+  },
+  "message": {
+    "id": "m-789",
+    "timestamp": "2026-05-17T08:00:00.000Z",
+    "text": "/lead Checkout refund badcase from today's sync"
+  },
+  "route_mode": "capture",
+  "project": "Checkout",
+  "topics": ["refund"]
+}
+```
+
+By default the endpoint stores an `InboundMessage` and immediately routes
+`capture` messages into an Inbox Lead with source `im:<provider>`. Set
+`auto_route` to `false` to store the inbound message for later routing.
+Repeated deliveries dedupe by `dedupe_key` when provided, otherwise by provider,
+conversation id, and message id. Provider-specific auth, signature validation,
+and public webhook hosting are future connector work under Agent API /
+Integrations.

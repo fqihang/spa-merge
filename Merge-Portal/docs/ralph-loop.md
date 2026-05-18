@@ -28,6 +28,62 @@ npm run test
 npm run build
 ```
 
+Repository-level Merge Portal coverage commands:
+
+```bash
+npm run test:merge-portal
+npm run test:merge-portal:coverage
+```
+
+## Loop 8: Runtime Unit Coverage
+
+Goal:
+
+- Make Merge Portal's Goal/RALPH closure measurable with deterministic unit and component coverage across the whole runtime prototype.
+
+Changes:
+
+- Added root-level `test:merge-portal` and `test:merge-portal:coverage` commands.
+- Added Vitest/jsdom coverage configuration for `App.tsx`, `data.ts`, `i18n.ts`, and `main.tsx`.
+- Added i18n tests for language options, aligned language packs, fallback behavior, interpolation, browser language detection, persistence, and no-window guards.
+- Added fixture integrity tests for L1/L2/L3 Topic Groups, review item routing, signal comments, and feedback-event attachment.
+- Added App component tests for the default PIC desk, topic-scope changes, source lanes, feedback log, sync details, signal comments, recommended decisions, custom feedback, Admin tree disclosure, root/child creation, deletion guards, member key validation, and save normalization.
+- Added a main render-entry test.
+- Documented a few defensive UI-impossible branches with explicit V8 ignore comments instead of forcing artificial product states.
+
+Verification:
+
+- `npm run test:merge-portal`: pass.
+- `npm run test:merge-portal:coverage`: pass; statements 98.29%, branches 91.49%, functions 100%, lines 100%.
+
+Next loop candidate:
+
+- Add browser-level visual regression checks for the PIC desk and Admin tree once layout stabilizes.
+
+## Loop 7: Needs Action Synthesis Desk
+
+Goal:
+
+- Execute the five-round PRD reflection by making the first screen answer one PIC question: what blocks this week's Topic Group synthesis, and what is my next action?
+
+Changes:
+
+- Defaulted the Source Rail to `Needs Action`.
+- Removed the top-level `Outcomes` lens from V0 navigation.
+- Promoted `Synthesis Draft` and readiness ahead of source evidence.
+- Collapsed selected source evidence, sync details, and advanced decision chips.
+- Added one recommended next action in the right context rail.
+- Kept `Feedback Log` as a tracking lens rather than a feedback authoring surface.
+- Updated the smoke test to protect the simplified information architecture.
+
+Verification:
+
+- `npm run typecheck`: pass.
+- `npm run test`: pass.
+- `npm run build`: pass.
+- `npm run spec:validate -- simplify-merge-portal-synthesis-desk`: pass.
+- Browser verification at `http://127.0.0.1:5174/`: default title is `PIC Synthesis Desk`; page shows `Needs Action`, `Synthesis Draft`, `Recommended next action`, `More actions`, `Sync details`, and `Selected source evidence`; top-level `Outcomes` button count is 0.
+
 ## Loop 6: User-Story-Led PIC Synthesis Desk
 
 Goal:
