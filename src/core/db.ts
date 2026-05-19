@@ -92,25 +92,12 @@ import { classifyEntry, normalizeTopic } from "./classifier";
 import { addDays, fromDateInputValue, startOfLocalDay, startOfLocalWeek, toDateInputValue, toIsoBoundary } from "./date";
 import { buildWeeklyDraft } from "./reports";
 import { createDefaultWeeklyTemplateFormat, normalizeWeeklyTemplateFormat, parseWeeklyTemplateImport } from "./weekly";
+import * as helpers from "./db/helpers";
+import * as leads from "./db/leads";
 
 const LEGACY_INBOX_PROJECT_NAME = "Inbox";
 
 type EntryRow = Omit<MemoryEntry, "topics">;
-type LeadRow = Omit<Lead, "meta" | "knowledge_tags" | "classification_tags"> & { meta_json: string };
-type InboundMessageRow = Omit<
-  InboundMessage,
-  "source_id" | "sender" | "attachments" | "raw_payload" | "dedupe_key" | "route_outcome" | "result_kind" | "result_id" | "error"
-> & {
-  source_id: string | null;
-  sender: string | null;
-  attachments_json: string;
-  raw_payload_json: string;
-  dedupe_key: string | null;
-  route_outcome: InboundRouteOutcome | null;
-  result_kind: string | null;
-  result_id: string | null;
-  error: string | null;
-};
 type ThreadRow = Omit<Thread, "lead_id" | "meta" | "knowledge_tags" | "classification_tags"> & {
   lead_id: string | null;
   meta_json: string;
@@ -147,13 +134,6 @@ type ProjectAccessTokenRow = Omit<
   expires_at: string | null;
   last_used_at: string | null;
   revoked_at: string | null;
-};
-type ProjectTopicKeyRow = Omit<ProjectTopicKey, "project_name" | "enabled" | "merge_trigger" | "merge_target_key" | "push_route_key"> & {
-  project_name: string;
-  enabled: 0 | 1;
-  merge_trigger: 0 | 1;
-  merge_target_key: string | null;
-  push_route_key: string | null;
 };
 type WhiteboardRow = Omit<Whiteboard, "canvas"> & {
   canvas_json: string;
@@ -195,15 +175,6 @@ interface EntryPatch {
   topics?: string[];
 }
 
-interface LeadPatch {
-  raw_content?: string;
-  summary?: string;
-  status?: LeadStatus;
-  source?: string;
-  knowledge_tags?: string[];
-  classification_tags?: string[];
-  meta?: Record<string, unknown>;
-}
 
 interface ThreadPatch {
   title?: string;
@@ -217,13 +188,6 @@ interface ThreadPatch {
   meta?: Record<string, unknown>;
 }
 
-interface ProjectTopicKeyHints {
-  matches: ProjectTopicKey[];
-  knowledge_tags: string[];
-  classification_tags: string[];
-  merge_trigger_keys: string[];
-  merge_target_keys: string[];
-}
 
 export class MemoryStore {
   private readonly db: Database.Database;
@@ -311,220 +275,27 @@ export class MemoryStore {
   }
 
   createLead(input: LeadInput): Lead {
-    if (!input.content?.trim()) {
-      throw new Error("lead content is required");
-    }
-
-    const classification = classifyEntry({
-      content: input.content,
-      source: input.source,
-      project: input.project,
-      topics: input.topics
-    });
-    const now = new Date().toISOString();
-    const id = randomUUID();
-    const keyHints = this.inferProjectTopicKeyHints(input.content);
-    const knowledgeTags = normalizeTagList([
-      ...(input.knowledge_tags ?? []),
-      ...buildKnowledgeTags(classification.type, classification.topics),
-      ...keyHints.knowledge_tags
-    ]);
-    const classificationTags = normalizeClassificationTags([
-      ...(input.classification_tags ?? []),
-      ...buildClassificationTags(input.project ?? classification.project, input.topics ?? classification.topics),
-      ...keyHints.classification_tags
-    ]);
-    const lead: Lead = {
-      id,
-      created_at: now,
-      updated_at: now,
-      source: input.source?.trim() || "manual",
-      raw_content: input.content.trim(),
-      summary: input.summary?.trim() || classification.summary,
-      status: input.status ?? "inbox",
-      meta: mergeLeadMetaWithProjectTopicHints(input.meta ?? {}, keyHints),
-      knowledge_tags: knowledgeTags,
-      classification_tags: classificationTags
-    };
-
-    const transaction = this.db.transaction(() => {
-      this.db
-        .prepare(
-          `INSERT INTO leads (id, created_at, updated_at, source, raw_content, summary, status, meta_json)
-            VALUES (@id, @created_at, @updated_at, @source, @raw_content, @summary, @status, @meta_json)`
-        )
-        .run({ ...lead, meta_json: JSON.stringify(lead.meta) });
-      this.replaceLeadKnowledgeTags(lead.id, lead.knowledge_tags);
-      this.replaceLeadClassificationTags(lead.id, lead.classification_tags);
-    });
-
-    transaction();
-    return lead;
+    return leads.createLead(this.db, input);
   }
 
   createInboundMessage(input: InboundMessageInput): InboundMessage {
-    const sourceType = input.source_type?.trim();
-    if (!sourceType) {
-      throw new Error("source_type is required");
-    }
-
-    const dedupeKey = input.dedupe_key?.trim();
-    if (dedupeKey) {
-      const existing = this.getInboundMessageByDedupeKey(dedupeKey);
-      if (existing) return existing;
-    }
-
-    const now = new Date().toISOString();
-    const inbound: InboundMessage = {
-      id: randomUUID(),
-      created_at: now,
-      updated_at: now,
-      received_at: input.received_at?.trim() || now,
-      source_type: sourceType,
-      source_id: input.source_id?.trim() || undefined,
-      sender: input.sender?.trim() || undefined,
-      route_mode: normalizeInboundRouteMode(input.route_mode),
-      body: input.body?.trim() || "",
-      attachments: normalizeInboundAttachments(input.attachments),
-      raw_payload: input.raw_payload ?? {},
-      dedupe_key: dedupeKey || undefined,
-      status: normalizeInboundMessageStatus(input.status),
-      route_outcome: undefined,
-      result_kind: undefined,
-      result_id: undefined,
-      error: undefined
-    };
-
-    this.db
-      .prepare(
-        `INSERT INTO inbound_messages (
-          id, created_at, updated_at, received_at, source_type, source_id, sender, route_mode,
-          body, attachments_json, raw_payload_json, dedupe_key, status, route_outcome, result_kind, result_id, error
-        ) VALUES (
-          @id, @created_at, @updated_at, @received_at, @source_type, @source_id, @sender, @route_mode,
-          @body, @attachments_json, @raw_payload_json, @dedupe_key, @status, NULL, NULL, NULL, NULL
-        )`
-      )
-      .run({
-        ...inbound,
-        source_id: inbound.source_id ?? null,
-        sender: inbound.sender ?? null,
-        attachments_json: JSON.stringify(inbound.attachments),
-        raw_payload_json: JSON.stringify(inbound.raw_payload),
-        dedupe_key: inbound.dedupe_key ?? null
-      });
-
-    return inbound;
+    return leads.createInboundMessage(this.db, input);
   }
 
   listInboundMessages(filters: InboundMessageFilters = {}): InboundMessage[] {
-    const clauses: string[] = [];
-    const params: Record<string, unknown> = {
-      limit: Math.min(Math.max(filters.limit ?? 50, 1), 500)
-    };
-
-    if (filters.source_type) {
-      clauses.push("source_type = @source_type");
-      params.source_type = filters.source_type;
-    }
-    if (filters.status) {
-      clauses.push("status = @status");
-      params.status = filters.status;
-    }
-    if (filters.route_mode) {
-      clauses.push("route_mode = @route_mode");
-      params.route_mode = filters.route_mode;
-    }
-    if (filters.q) {
-      clauses.push("(body LIKE @q OR sender LIKE @q OR source_id LIKE @q)");
-      params.q = `%${filters.q}%`;
-    }
-
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-    const rows = this.db
-      .prepare(`SELECT * FROM inbound_messages ${where} ORDER BY received_at DESC, created_at DESC LIMIT @limit`)
-      .all(params) as InboundMessageRow[];
-    return rows.map(hydrateInboundMessage);
+    return leads.listInboundMessages(this.db, filters);
   }
 
   getInboundMessage(id: string): InboundMessage | undefined {
-    const row = this.db.prepare("SELECT * FROM inbound_messages WHERE id = ?").get(id) as InboundMessageRow | undefined;
-    return row ? hydrateInboundMessage(row) : undefined;
+    return leads.getInboundMessage(this.db, id);
   }
 
   getInboundMessageByDedupeKey(dedupeKey: string): InboundMessage | undefined {
-    const normalized = dedupeKey.trim();
-    if (!normalized) return undefined;
-    const row = this.db.prepare("SELECT * FROM inbound_messages WHERE dedupe_key = ?").get(normalized) as InboundMessageRow | undefined;
-    return row ? hydrateInboundMessage(row) : undefined;
+    return leads.getInboundMessageByDedupeKey(this.db, dedupeKey);
   }
 
   routeInboundMessage(id: string, input: InboundRouteInput = {}): InboundRouteResult {
-    const inbound = this.getInboundMessage(id);
-    if (!inbound) {
-      throw new Error(`inbound message not found: ${id}`);
-    }
-
-    const routeMode = normalizeInboundRouteMode(input.route_mode ?? inbound.route_mode);
-    if (routeMode === "capture") {
-      if (inbound.result_kind === "lead" && inbound.result_id) {
-        const existingLead = this.getLead(inbound.result_id);
-        if (existingLead) return { inbound, lead: existingLead };
-      }
-
-      const lead = this.createLead({
-        content: inbound.body || summarizeInboundForLead(inbound),
-        source: inboundLeadSource(inbound),
-        project: input.project,
-        topics: input.topics,
-        meta: {
-          ...inbound.raw_payload,
-          inbound_message_id: inbound.id,
-          inbound_source_type: inbound.source_type,
-          inbound_source_id: inbound.source_id,
-          inbound_sender: inbound.sender,
-          inbound_route_mode: routeMode,
-          inbound_received_at: inbound.received_at,
-          inbound_attachments: inbound.attachments,
-          inbound_raw_payload: inbound.raw_payload
-        }
-      });
-      return {
-        inbound: this.updateInboundRouteState(inbound.id, {
-          status: "routed",
-          route_outcome: "lead_created",
-          result_kind: "lead",
-          result_id: lead.id
-        }),
-        lead
-      };
-    }
-
-    if (routeMode === "command_only") {
-      return {
-        inbound: this.updateInboundRouteState(inbound.id, {
-          status: "routed",
-          route_outcome: "command_handled"
-        })
-      };
-    }
-
-    if (routeMode === "agent_action") {
-      return {
-        inbound: this.updateInboundRouteState(inbound.id, {
-          status: "routed",
-          route_outcome: "agent_action_requested"
-        })
-      };
-    }
-
-    return {
-      inbound: this.updateInboundRouteState(inbound.id, {
-        status: "ignored",
-        route_outcome: "ignored",
-        error: "chat routing is not implemented in the local inbound router yet"
-      })
-    };
+    return leads.routeInboundMessage(this.db, id, input);
   }
 
   updateInboundRouteState(
@@ -537,108 +308,15 @@ export class MemoryStore {
       error?: string;
     }
   ): InboundMessage {
-    const existing = this.getInboundMessage(id);
-    if (!existing) {
-      throw new Error(`inbound message not found: ${id}`);
-    }
-
-    this.db
-      .prepare(
-        `UPDATE inbound_messages
-          SET updated_at = @updated_at,
-              status = @status,
-              route_outcome = @route_outcome,
-              result_kind = @result_kind,
-              result_id = @result_id,
-              error = @error
-          WHERE id = @id`
-      )
-      .run({
-        id,
-        updated_at: new Date().toISOString(),
-        status: patch.status,
-        route_outcome: patch.route_outcome ?? null,
-        result_kind: patch.result_kind?.trim() || null,
-        result_id: patch.result_id?.trim() || null,
-        error: patch.error?.trim() || null
-      });
-
-    return this.getInboundMessage(id) as InboundMessage;
+    return leads.updateInboundRouteState(this.db, id, patch);
   }
 
   listLeads(filters: LeadFilters = {}): Lead[] {
-    const clauses: string[] = [];
-    const params: Record<string, unknown> = {
-      limit: Math.min(Math.max(filters.limit ?? 100, 1), 500)
-    };
-
-    if (filters.status) {
-      clauses.push("status = @status");
-      params.status = filters.status;
-    }
-    if (filters.source) {
-      clauses.push("source = @source");
-      params.source = filters.source;
-    }
-    const project = normalizeProjectAssignment(filters.project);
-    if (project) {
-      clauses.push(`EXISTS (
-        SELECT 1
-        FROM lead_project_tags lpt
-        JOIN projects p ON p.id = lpt.project_id
-        WHERE lpt.lead_id = leads.id
-          AND p.name = @project
-          AND lower(trim(p.name)) != 'inbox'
-      )`);
-      params.project = project;
-    }
-    if (filters.q) {
-      clauses.push("(raw_content LIKE @q OR summary LIKE @q)");
-      params.q = `%${filters.q}%`;
-    }
-
-    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
-    const rows = this.db.prepare(`SELECT * FROM leads ${where} ORDER BY created_at DESC LIMIT @limit`).all(params) as LeadRow[];
-    return rows.map((row) => this.hydrateLead(row));
+    return leads.listLeads(this.db, filters);
   }
 
   updateLead(id: string, patch: LeadPatch): Lead {
-    const existing = this.getLead(id);
-    if (!existing) {
-      throw new Error(`lead not found: ${id}`);
-    }
-
-    const updated: Lead = {
-      ...existing,
-      updated_at: new Date().toISOString(),
-      source: patch.source?.trim() || existing.source,
-      raw_content: patch.raw_content?.trim() || existing.raw_content,
-      summary: patch.summary?.trim() || existing.summary,
-      status: patch.status ?? existing.status,
-      meta: patch.meta ?? existing.meta,
-      knowledge_tags: patch.knowledge_tags ? normalizeTagList(patch.knowledge_tags) : existing.knowledge_tags,
-      classification_tags: patch.classification_tags ? normalizeClassificationTags(patch.classification_tags) : existing.classification_tags
-    };
-
-    const transaction = this.db.transaction(() => {
-      this.db
-        .prepare(
-          `UPDATE leads
-            SET updated_at = @updated_at,
-                source = @source,
-                raw_content = @raw_content,
-                summary = @summary,
-                status = @status,
-                meta_json = @meta_json
-            WHERE id = @id`
-        )
-        .run({ ...updated, meta_json: JSON.stringify(updated.meta) });
-      this.replaceLeadKnowledgeTags(updated.id, updated.knowledge_tags);
-      this.replaceLeadClassificationTags(updated.id, updated.classification_tags);
-    });
-
-    transaction();
-    return updated;
+    return leads.updateLead(this.db, id, patch);
   }
 
   processLead(id: string): { lead: Lead; threads: Thread[]; entries: MemoryEntry[] } {
@@ -681,8 +359,7 @@ export class MemoryStore {
   }
 
   getLead(id: string): Lead | undefined {
-    const row = this.db.prepare("SELECT * FROM leads WHERE id = ?").get(id) as LeadRow | undefined;
-    return row ? this.hydrateLead(row) : undefined;
+    return leads.getLead(this.db, id);
   }
 
   createThread(input: ThreadInput): Thread {
@@ -1032,19 +709,7 @@ export class MemoryStore {
   }
 
   listProjectTopicKeys(projectId?: string): ProjectTopicKey[] {
-    const params: Record<string, unknown> = {};
-    const where = projectId ? "WHERE ptk.project_id = @project_id" : "";
-    if (projectId) params.project_id = projectId;
-    const rows = this.db
-      .prepare(
-        `SELECT ptk.*, p.name AS project_name
-          FROM project_topic_keys ptk
-          JOIN projects p ON p.id = ptk.project_id
-          ${where}
-          ORDER BY p.name ASC, ptk.kind ASC, ptk.key ASC`
-      )
-      .all(params) as ProjectTopicKeyRow[];
-    return rows.map(hydrateProjectTopicKey);
+    return helpers.listProjectTopicKeys(this.db, projectId);
   }
 
   createProjectTopicKey(projectId: string, input: ProjectTopicKeyInput): ProjectTopicKey {
@@ -2466,23 +2131,6 @@ export class MemoryStore {
     }
   }
 
-  private replaceLeadKnowledgeTags(leadId: string, tags: string[]): void {
-    this.db.prepare("DELETE FROM lead_knowledge_tags WHERE lead_id = ?").run(leadId);
-    const insert = this.db.prepare("INSERT OR IGNORE INTO lead_knowledge_tags (lead_id, tag) VALUES (?, ?)");
-    for (const tag of tags) {
-      this.ensureKnowledgeTag(tag, "free");
-      insert.run(leadId, tag);
-    }
-  }
-
-  private replaceLeadClassificationTags(leadId: string, tags: string[]): void {
-    this.db.prepare("DELETE FROM lead_project_tags WHERE lead_id = ?").run(leadId);
-    const insert = this.db.prepare("INSERT OR IGNORE INTO lead_project_tags (lead_id, project_id) VALUES (?, ?)");
-    for (const tag of normalizeClassificationTags(tags)) {
-      const projectId = this.ensureProject(tag, inferProjectKindFromTag(tag));
-      if (projectId) insert.run(leadId, projectId);
-    }
-  }
 
   private replaceThreadKnowledgeTags(threadId: string, tags: string[]): void {
     this.db.prepare("DELETE FROM thread_knowledge_tags WHERE thread_id = ?").run(threadId);
@@ -2516,28 +2164,6 @@ export class MemoryStore {
     }
   }
 
-  private hydrateLead(row: LeadRow): Lead {
-    const knowledgeTags = this.db
-      .prepare("SELECT tag FROM lead_knowledge_tags WHERE lead_id = ? ORDER BY tag ASC")
-      .all(row.id) as Array<{ tag: string }>;
-    const classificationTags = this.db
-      .prepare(
-        `SELECT p.name
-          FROM lead_project_tags lpt
-          JOIN projects p ON p.id = lpt.project_id
-          WHERE lpt.lead_id = ? AND lower(trim(p.name)) != 'inbox'
-          ORDER BY p.name ASC`
-      )
-      .all(row.id) as Array<{ name: string }>;
-
-    const { meta_json, ...rest } = row;
-    return {
-      ...rest,
-      meta: parseJsonObject(meta_json),
-      knowledge_tags: knowledgeTags.map((tag) => tag.tag),
-      classification_tags: classificationTags.map((tag) => tag.name)
-    };
-  }
 
   private hydrateThread(row: ThreadRow): Thread {
     const knowledgeTags = this.db
@@ -2594,20 +2220,8 @@ export class MemoryStore {
     return Number(row.count);
   }
 
-  private inferProjectTopicKeyHints(content: string): ProjectTopicKeyHints {
-    const matches = this.listProjectTopicKeys()
-      .filter((key) => key.enabled)
-      .filter((key) => matchesProjectTopicKey(content, key));
-    const knowledgeTags = normalizeTagList(matches.filter((key) => key.kind === "topic").map((key) => key.label || key.key));
-    const classificationTags = normalizeClassificationTags(matches.map((key) => key.project_name));
-    const mergeTriggerMatches = matches.filter((key) => key.merge_trigger);
-    return {
-      matches,
-      knowledge_tags: knowledgeTags,
-      classification_tags: classificationTags,
-      merge_trigger_keys: mergeTriggerMatches.map((key) => key.key),
-      merge_target_keys: normalizeTagList(mergeTriggerMatches.map((key) => key.merge_target_key ?? "").filter(Boolean))
-    };
+  private inferProjectTopicKeyHints(content: string): helpers.ProjectTopicKeyHints {
+    return helpers.inferProjectTopicKeyHints(this.db, content);
   }
 
   private materializeDefaultEvidenceForLead(lead: Lead): MemoryEntry[] {
@@ -2663,37 +2277,11 @@ export class MemoryStore {
   }
 
   private ensureProject(name: string, kind: ProjectKind = "project"): string | undefined {
-    const normalized = normalizeProjectName(name);
-    if (!normalized) return undefined;
-    if (isLegacyInboxProjectName(normalized)) return undefined;
-
-    const existing = this.db.prepare("SELECT id FROM projects WHERE name = ?").get(normalized) as { id: string } | undefined;
-    if (existing) {
-      return existing.id;
-    }
-
-    const now = new Date().toISOString();
-    const id = randomUUID();
-    this.db
-      .prepare(
-        `INSERT OR IGNORE INTO projects (id, created_at, updated_at, name, description, kind, status)
-          VALUES (?, ?, ?, ?, '', ?, 'active')`
-      )
-      .run(id, now, now, normalized, kind);
-    return id;
+    return helpers.ensureProject(this.db, name, kind);
   }
 
   private ensureKnowledgeTag(name: string, source: "configured" | "free" = "free", description = ""): void {
-    const normalized = normalizeTag(name);
-    if (!normalized) return;
-
-    const now = new Date().toISOString();
-    this.db
-      .prepare(
-        `INSERT OR IGNORE INTO knowledge_tags (name, created_at, updated_at, description, source)
-          VALUES (?, ?, ?, ?, ?)`
-      )
-      .run(normalized, now, now, description, source);
+    helpers.ensureKnowledgeTag(this.db, name, source, description);
   }
 
   private seedProjectsFromEntries(): void {
@@ -2924,60 +2512,6 @@ function parseStringArray(value: string): string[] {
   return parseJsonArray(value)
     .map((item) => (typeof item === "string" ? item.trim() : ""))
     .filter(Boolean);
-}
-
-function hydrateInboundMessage(row: InboundMessageRow): InboundMessage {
-  const { source_id, sender, attachments_json, raw_payload_json, dedupe_key, route_outcome, result_kind, result_id, error, ...rest } = row;
-  return {
-    ...rest,
-    source_id: source_id ?? undefined,
-    sender: sender ?? undefined,
-    attachments: normalizeInboundAttachments(parseJsonArray(attachments_json)),
-    raw_payload: parseJsonObject(raw_payload_json),
-    dedupe_key: dedupe_key ?? undefined,
-    route_outcome: route_outcome ?? undefined,
-    result_kind: result_kind ?? undefined,
-    result_id: result_id ?? undefined,
-    error: error ?? undefined
-  };
-}
-
-function normalizeInboundRouteMode(value?: string): InboundRouteMode {
-  return inboundRouteModes.includes(value as InboundRouteMode) ? (value as InboundRouteMode) : "capture";
-}
-
-function normalizeInboundMessageStatus(value?: string): InboundMessageStatus {
-  return inboundMessageStatuses.includes(value as InboundMessageStatus) ? (value as InboundMessageStatus) : "received";
-}
-
-function normalizeInboundAttachments(value: unknown): InboundAttachment[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) => {
-    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
-    const source = item as Record<string, unknown>;
-    return [
-      {
-        kind: readOptionalString(source.kind),
-        filename: readOptionalString(source.filename),
-        mime_type: readOptionalString(source.mime_type),
-        url: readOptionalString(source.url),
-        local_path: readOptionalString(source.local_path),
-        meta: source.meta && typeof source.meta === "object" && !Array.isArray(source.meta) ? (source.meta as Record<string, unknown>) : undefined
-      }
-    ];
-  });
-}
-
-function inboundLeadSource(inbound: InboundMessage): string {
-  if (inbound.source_type === "telegram") return "im:telegram";
-  if (inbound.source_type.startsWith("im:")) return inbound.source_type;
-  if (inbound.source_type.startsWith("inbound:")) return inbound.source_type;
-  return `inbound:${inbound.source_type}`;
-}
-
-function summarizeInboundForLead(inbound: InboundMessage): string {
-  const attachmentKinds = inbound.attachments.map((attachment) => attachment.kind).filter(Boolean).join(", ");
-  return attachmentKinds ? `Captured ${attachmentKinds} from ${inbound.source_type}` : `Captured message from ${inbound.source_type}`;
 }
 
 function hydrateWhiteboard(row: WhiteboardRow): Whiteboard {
@@ -3315,49 +2849,8 @@ function normalizeProjectTopicKeyMatchType(matchType?: string): ProjectTopicKeyM
     : "contains";
 }
 
-function hydrateProjectTopicKey(row: ProjectTopicKeyRow): ProjectTopicKey {
-  return {
-    ...row,
-    enabled: Boolean(row.enabled),
-    merge_trigger: Boolean(row.merge_trigger),
-    merge_target_key: row.merge_target_key ?? undefined,
-    push_route_key: row.push_route_key ?? undefined
-  };
-}
-
 function normalizePushRouteKey(route?: string): string | undefined {
   return route?.trim() || undefined;
-}
-
-function matchesProjectTopicKey(content: string, key: ProjectTopicKey): boolean {
-  const normalizedContent = content.trim().toLocaleLowerCase();
-  const candidates = normalizeTagList([key.key, key.label]).map((item) => item.toLocaleLowerCase());
-  if (!normalizedContent || candidates.length === 0) return false;
-  if (key.match_type === "exact") {
-    return candidates.some((candidate) => normalizedContent === candidate);
-  }
-  return candidates.some((candidate) => candidate.length > 0 && normalizedContent.includes(candidate));
-}
-
-function mergeLeadMetaWithProjectTopicHints(meta: Record<string, unknown>, hints: ProjectTopicKeyHints): Record<string, unknown> {
-  if (hints.matches.length === 0) return meta;
-  return {
-    ...meta,
-    project_topic_key_matches: hints.matches.map((match) => ({
-      id: match.id,
-      key: match.key,
-      label: match.label,
-      kind: match.kind,
-      project_id: match.project_id,
-      project_name: match.project_name,
-      merge_trigger: match.merge_trigger,
-      merge_target_key: match.merge_target_key,
-      push_route_key: match.push_route_key
-    })),
-    merge_trigger: Boolean(meta.merge_trigger) || hints.merge_trigger_keys.length > 0,
-    merge_trigger_keys: normalizeTagList([...readStringArrayMeta(meta, "merge_trigger_keys"), ...hints.merge_trigger_keys]),
-    merge_target_keys: normalizeTagList([...readStringArrayMeta(meta, "merge_target_keys"), ...hints.merge_target_keys])
-  };
 }
 
 function hashToken(token: string): string {
@@ -3517,15 +3010,6 @@ function buildEvidenceTopics(lead: Lead): string[] {
 function readStringMeta(meta: Record<string, unknown>, key: string): string | undefined {
   const value = meta[key];
   return typeof value === "string" && value.trim() ? value : undefined;
-}
-
-function readStringArrayMeta(meta: Record<string, unknown>, key: string): string[] {
-  const value = meta[key];
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : [];
-}
-
-function readOptionalString(value: unknown): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 export function resolveDbPath(): string {

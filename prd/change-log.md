@@ -1,5 +1,17 @@
 # PRD Change Log
 
+## 2026-05-19
+
+- Renamed SPA from `S Personal Assistance` to `Super Personal Assistance` in product positioning, emphasizing the stronger always-on local AI assistant identity.
+- Added the topic-based product direction: Topics can be durable directions or uncertain problem spaces, and the overall work model should assume researcher-like workflows where ideas, badcases, gaps, and solution thinking are first-class knowledge signals.
+- Generalized the reporting model beyond weekly language. Weekly remains the first V0 implementation wedge, but product requirements and prompts should now treat `report` as a cadence-flexible concept that can be ad hoc, every 3 days, weekly, biweekly, or monthly.
+- Clarified the distributed SPA plus centralized Merge Portal product story: personal SPA handles low-friction capture, AI compile, and human review locally, while Merge Portal handles topic aggregation, PIC merge, upward routing, and team-visible feedback centrally.
+- Clarified L1/L2 topic modeling: parent and child topics share the same core merge abstraction, with upper topics mainly differing by accepting pushes from child topics in addition to direct member pushes.
+- Extended feedback semantics so direct comments, upward-merge actions, and higher-level comments can all become pullable SPA feedback events with author identity, route context, and source linkage.
+- Added a new HTML manifesto draft at `prd/product-manifesto-topic-merge-2026-05-19.html`, preserving the earlier manifesto while applying the latest topic-based positioning and UX/content revisions.
+- Added a calmer v2 manifesto at `prd/product-manifesto-topic-merge-v2-2026-05-19.html`, rereading the original `product-manifesto.html` and applying the latest feedback with a mostly single-column layout, lighter visual treatment, refined SPA/tool comparison, generalized reporting language, and clearer Topic/feedback principles.
+- Refined the v2 manifesto hero, product soul contrast, SPA comparison organization-benefit note, Topic communication automation section, and restored the original manifesto's feedback scenario style/content.
+
 ## 2026-05-17
 
 - Added the Merge Portal Goal/RALPH unit coverage loop under OpenSpec change `add-unit-coverage-ralph-loop`: root commands `test:merge-portal` and `test:merge-portal:coverage` now run Vitest/jsdom tests over the full Merge Portal runtime prototype, covering i18n, fixture integrity, the PIC desk, feedback log, Admin tree, decisions, sync details, and main render entry with near-100% measured coverage.

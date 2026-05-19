@@ -860,3 +860,174 @@ export interface ChatResponse {
     sources: ChatKnowledgeSource[];
   };
 }
+
+// ─── MergeProposal ────────────────────────────────────────────────────────────
+// Bridge object between local SPA and the Merge Portal group layer.
+// Created locally after human review; pushed to portal only after explicit approval.
+
+export const mergeProposalStatuses = [
+  "draft",
+  "pending_approval",
+  "approved",
+  "rejected",
+  "pushed",
+  "awaiting_feedback"
+] as const;
+
+export const mergeProposalRedactionStates = [
+  "unreviewed",
+  "clean",
+  "has_private_fields"
+] as const;
+
+export const mergeProposalSourceKinds = [
+  "lead",
+  "thread",
+  "memory",
+  "weekly_report"
+] as const;
+
+export type MergeProposalStatus = (typeof mergeProposalStatuses)[number];
+export type MergeProposalRedactionState = (typeof mergeProposalRedactionStates)[number];
+export type MergeProposalSourceKind = (typeof mergeProposalSourceKinds)[number];
+
+export interface MergeProposal {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  // Source artifact
+  source_kind: MergeProposalSourceKind;
+  source_id: string;
+  source_title: string;
+  source_excerpt: string;
+  // Project / topic routing
+  project_id?: string;
+  project_name?: string;
+  // topic_key matches a ProjectTopicKey.key; push_route_key is the portal-side destination
+  topic_key?: string;
+  push_route_key?: string;
+  // Sharable content
+  title: string;
+  summary: string;
+  evidence: string[];
+  // Redaction
+  redaction_state: MergeProposalRedactionState;
+  hidden_fields: string[];
+  visible_preview: string;
+  // Lifecycle
+  status: MergeProposalStatus;
+  approved_at?: string;
+  rejected_at?: string;
+  rejection_reason?: string;
+  // Portal sync
+  portal_merge_request_id?: string;
+  pushed_at?: string;
+  // Feedback pull cursor — enables incremental feedback sync from portal
+  feedback_cursor?: string;
+  last_feedback_at?: string;
+}
+
+export interface MergeProposalInput {
+  source_kind: MergeProposalSourceKind;
+  source_id: string;
+  title?: string;
+  summary?: string;
+  evidence?: string[];
+  project_id?: string;
+  project_name?: string;
+  topic_key?: string;
+  push_route_key?: string;
+  status?: MergeProposalStatus;
+}
+
+export type MergeProposalPatch = Partial<
+  Pick<
+    MergeProposal,
+    | "title"
+    | "summary"
+    | "evidence"
+    | "status"
+    | "redaction_state"
+    | "hidden_fields"
+    | "visible_preview"
+    | "topic_key"
+    | "push_route_key"
+    | "portal_merge_request_id"
+    | "pushed_at"
+    | "feedback_cursor"
+    | "last_feedback_at"
+    | "approved_at"
+    | "rejected_at"
+    | "rejection_reason"
+  >
+>;
+
+export interface MergeProposalFilters {
+  source_kind?: MergeProposalSourceKind;
+  source_id?: string;
+  project_id?: string;
+  topic_key?: string;
+  push_route_key?: string;
+  status?: MergeProposalStatus;
+  limit?: number;
+}
+
+// ─── ProvenanceLink ───────────────────────────────────────────────────────────
+// Generic substrate connecting any two artifacts with a typed relationship.
+// Used by reports, suggestions, merge proposals, and future trace panels.
+
+export const provenanceLinkRelations = [
+  "created_from",
+  "summarized_from",
+  "supports",
+  "contradicts",
+  "selected_for_report",
+  "reviewed_by_human",
+  "proposed_for_merge",
+  "generated_by_pipeline"
+] as const;
+
+export const provenanceNodeKinds = [
+  "lead",
+  "thread",
+  "memory",
+  "weekly_report",
+  "merge_proposal",
+  "pipeline_run"
+] as const;
+
+export type ProvenanceLinkRelation = (typeof provenanceLinkRelations)[number];
+export type ProvenanceNodeKind = (typeof provenanceNodeKinds)[number];
+
+export interface ProvenanceLink {
+  id: string;
+  created_at: string;
+  // Source node
+  from_kind: ProvenanceNodeKind;
+  from_id: string;
+  // Target node
+  to_kind: ProvenanceNodeKind;
+  to_id: string;
+  // Relationship type
+  relation: ProvenanceLinkRelation;
+  // Optional metadata (e.g. section key for report selections)
+  meta?: Record<string, unknown>;
+}
+
+export interface ProvenanceLinkInput {
+  from_kind: ProvenanceNodeKind;
+  from_id: string;
+  to_kind: ProvenanceNodeKind;
+  to_id: string;
+  relation: ProvenanceLinkRelation;
+  meta?: Record<string, unknown>;
+}
+
+export interface ProvenanceLinkFilters {
+  from_kind?: ProvenanceNodeKind;
+  from_id?: string;
+  to_kind?: ProvenanceNodeKind;
+  to_id?: string;
+  relation?: ProvenanceLinkRelation;
+  limit?: number;
+}

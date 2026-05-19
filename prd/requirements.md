@@ -1,10 +1,34 @@
 # SPA Product Requirements
 
-Last updated: 2026-05-17
+Last updated: 2026-05-19
 
 ## Product Summary
 
-SPA, short for S Personal Assistance, is a local-first, agentic work-intelligence product. It starts from raw leads, runs AI/agent processing pipelines, and turns work signals into reviewed knowledge, decisions, reports, PRD updates, Notes, and follow-up artifacts.
+SPA, short for Super Personal Assistance, is a local-first, agentic work-intelligence product. It starts from raw leads, runs AI/agent processing pipelines, and turns work signals into reviewed knowledge, decisions, reports, PRD updates, Notes, and follow-up artifacts.
+
+## 2026-05-19 Topic-Based Product Direction
+
+Current planning should treat SPA and Merge Portal as one distributed knowledge-production system:
+
+```txt
+Human member <-> personal SPA
+  capture fragments / compile knowledge / prepare reports
+      -> reviewed signals and report drafts
+          -> Merge Portal topic aggregation
+              -> PIC review / feedback / upward merge
+                  -> pulled feedback and next-step compilation back in SPA
+```
+
+Direction updates from the latest product framing:
+
+- SPA means `Super Personal Assistance`, emphasizing a stronger always-on personal AI/agent assistant rather than a generic local memory utility.
+- The primary work model is now topic-based. A Topic can be a durable direction such as metric optimization or a concrete uncertain problem; it is similar to a Project but more research-like and fluid.
+- The product should assume more employees work like researchers: ideas, badcase analysis, solution thinking, and unresolved knowledge gaps are first-class work signals rather than side notes.
+- Reporting should be generalized beyond "weekly report". The product must support report cadences such as ad hoc, every 3 days, weekly, biweekly, or monthly. V0 may still ship the first artifact as weekly synthesis, but product language and workflows should be designed around `report`.
+- SPA is the distributed personal side: capture fragments with very low friction, compile them with AI, prepare the last mile for human review, and keep local ownership.
+- Merge Portal is the centralized topic side: aggregate signals and reports across members, topics, and subtopics; assist PIC merge work with AI; reduce communication cost; and preserve who commented, who merged upward, and how knowledge moved.
+- The system should explicitly support `topic` and `subtopic` roll-up. L1 and L2 topics use the same core model; the only meaningful difference is that an upper topic may receive pushes both from members and from child topics.
+- Feedback is part of SPA's canonical thread model. Portal comments, upward-merge actions, and later upper-level comments should all be pullable back into local SPA inbox/thread context with author identity and provenance.
 
 The product should feel like an always-present desktop companion rather than a standalone web page. It has a macOS Dock app, menu bar entry, quick capture entry point, local HTTP API, CLI, MCP server, and external integrations so the user, IM channels, skills, and coding agents can write into or talk through the same memory base.
 
@@ -50,7 +74,7 @@ What is explicitly not the next direction:
 
 ## Target User
 
-Primary user: a Mac-based knowledge worker who frequently works across projects, meetings, product research, notes, follow-ups, and weekly reporting.
+Primary user: a Mac-based knowledge worker who frequently works across topics, projects, meetings, product research, notes, follow-ups, and recurring reporting.
 
 Key needs:
 
@@ -58,7 +82,8 @@ Key needs:
 - Classify raw input into project/topic memory without heavy manual filing.
 - Separate raw leads from validated knowledge.
 - Preserve uncertainty as questions or gaps instead of pretending everything is known.
-- Reuse accumulated memory for weekly reports and future project reasoning.
+- Reuse accumulated memory for reports and future project/topic reasoning.
+- Work naturally even for users who would not maintain a heavy Obsidian or Notion knowledge base by hand.
 - Let agents such as Codex interact with the same local memory through MCP and HTTP APIs.
 
 ## Product Principles
@@ -73,6 +98,7 @@ Key needs:
 - Tool-aware local delegation: SPA can recommend or invoke local tools, APIs, CLI, MCP servers, and desktop integrations when useful, but should keep user authorization and local data boundaries clear.
 - Proactive but accountable: SPA may initiate suggestions based on local knowledge, Project Reports, and future cloud collaboration signals, but every suggestion must show evidence, rationale, confidence, and the proposed next action.
 - Topic-keyed merge routing: local Project/Topic keys should help SPA recognize where a fragment belongs and whether it should become a merge-candidate seed, while keeping upward cloud/group merge gated by review and approval.
+- Topic-first work support: SPA and Merge Portal should optimize for long-lived directions, uncertain problem spaces, and researcher-like workflows where ideas, badcases, and solution hypotheses evolve continuously instead of appearing only at report time.
 - Extensible: threads use typed records plus JSON metadata so future plugins can add more thread types.
 - Prompt-editable: Brain behavior must be configurable through user-editable prompts.
 - Multi-interface: desktop UI, HTTP API, CLI, and MCP server should operate on the same data.
@@ -87,6 +113,7 @@ Key needs:
 - Personal-to-group bridge: SPA should start as a personal assistant, but support an explicit path for approved personal ideas, work成果, cases, badcases, reports, and action signals to merge into small-group discussion.
 - Fragment-first capture: SPA should serve messy work fragments before they become polished notes, including IM discussions, coding-agent interactions, meetings, webpages, files, mobile messages, and later-read requests.
 - Group action synthesis: a future cloud group portal should help a group PIC synthesize member ideas, weekly reports, merge proposals, and open gaps into coordinated action proposals.
+- Distributed-personal plus centralized-merge architecture: personal SPA instances should do capture, compile, and review locally, while Merge Portal should do topic aggregation, PIC merge, routing, and upward synthesis centrally.
 
 ## Product Model
 
@@ -98,6 +125,7 @@ Product surfaces:
 - `Artifacts` or knowledge views: confirmed memory, Notes, threads, decisions, PRD updates, and reports.
 - `Whiteboard`: standalone visual knowledge workspace for arranging SPA knowledge cards, relationships, groups, and agent-generated thinking on an infinite canvas.
 - `Projects`: real business projects, topics, or areas, presented as workspaces for leads, knowledge, threads, reports, agent runs, and access. Projects aggregate artifacts and produce weekly/project reports.
+- `Topic`: a durable direction, problem space, or operating area. A Topic may look like a Project in local SPA, but it explicitly supports uncertainty, ongoing idea production, badcase analysis, and roll-up reporting/merge behavior.
 - `Agent`: sibling workbench entry in the lower assistant/agent section for future delegated tasks, plans, tool actions, approvals, and agent progress. Chat, Settings, Suggestions, and Agent remain sibling entries; Brain, Rules, Integrations, and Agent API live under Settings rather than under Agent.
 - `Integrations`: Agent sub-surface for external IMs, office tools, skill message routes, webhooks, tokens, pairing, and connector health.
 - `Archive`: recovery and audit view for archived objects.
@@ -125,15 +153,23 @@ Domain data:
 - `Thread`: ongoing idea, gap, research, or decision line.
 - `Group`: future cloud collaboration space composed of members and approved shared artifacts.
 - `TopicGroup`: cloud group routing and synthesis unit with a stable unique key, L1/L2/L3 hierarchy, PIC owner, member list, and merge-up target. Members use the key to find where weekly reports, badcases, and ideas should be pushed.
+- `TopicReportPush`: a generalized pushed report artifact for a Topic cadence, such as ad hoc, every 3 days, weekly, biweekly, or monthly. `MemberReportPush` in V0 can remain the first concrete implementation shape.
 - `MemberReportPush`: a member-submitted weekly report or report summary pushed into the group portal for PIC review, with member, project/week, pushed/missing/late status, source summary, and merge/review state.
 - `TopicGroupWeeklySynthesis`: template-aligned weekly synthesis for one Topic Group and week. It merges accepted member pushes or child Topic Group syntheses by template section, sub-topic/direction, source provenance, confidence, and open gaps.
 - `SignalComment`: a comment attached directly to a pushed idea, badcase, weekly report, or weekly template section in Merge Portal. Comments are the natural source of feedback in V0.
 - `FeedbackEvent`: pullable delivery event that lets a member's local SPA receive relevant signal comments or PIC decisions, preserve author identity, and attach the feedback under the original local signal/thread.
+- `MergeUpFeedback`: a feedback event indicating that a signal or report was merged upward by a named user/topic path, even when no free-form comment was written. This should be representable using the canonical feedback event contract rather than a disconnected notification type.
 - `MergeProposal`: user-approved candidate that promotes a local personal artifact into a group portal.
 - `MergeFeedback`: structured PIC response to a merge proposal or group artifact, such as accept rationale, rejection reason, clarification request, evidence request, redaction suggestion, action suggestion, or contract assignment. In V0, MergeFeedback should be implemented as a typed feedback event or decision that still points back to the source signal/comment context.
 - `GroupContract`: source-backed group commitment assigned to a member, mirrored into that member's personal assistant reminders.
 - `ActionProposal`: PIC-facing proposed group action generated from merged ideas, reports, badcases, gaps, and contracts.
 - `CompiledSignalOutcome`: local SPA output created after feedback is pulled, either a new/revised idea or thread with provenance and AI supplement, or a close/archive decision.
+
+2026-05-19 clarification:
+
+- The long-term product language should prefer `report` over `weekly report` unless the cadence is truly weekly.
+- Existing V0 requirements, APIs, and UI labels that still use `weekly` may remain as the first implementation wedge, but they should be treated as an implementation slice of the broader report model.
+- L1 and L2 Topic Groups should share the same merge and routing abstractions. A parent topic differs mainly by accepting pushes from child topics in addition to direct member pushes.
 
 Information architecture taxonomy, 2026-05-15 update:
 
@@ -174,10 +210,7 @@ Lead
 
 ### Development Workflow
 
-- 2026-05-17 OpenSpec workflow decision: SPA development should use OpenSpec as the per-change implementation and review layer. Meaningful feature, UI/workflow, API/data-model, prompt behavior, integration, and behavior-affecting bug-fix changes should create or update an active `openspec/changes/<change-id>/` folder before implementation unless the user explicitly asks for a direct edit.
-- `prd/` remains the consolidated product source of truth. OpenSpec change folders are the reviewable contract for one implementation slice, including proposal, specs, design when useful, tasks, verification, and archive history.
-- Every completed non-trivial implementation should leave an easy review package: OpenSpec change path, code files changed, PRD files changed, verification commands run, and remaining risks/follow-ups.
-- Tiny mechanical edits, typo fixes, and user-explicit direct edits may skip OpenSpec, but product requirements, prompt requirements, workflow decisions, acceptance criteria, and scope changes still require PRD updates when practical.
+- 2026-05-19 removed OpenSpec workflow: direct implementation without a pre-change proposal layer. PRD files (`prd/`) remain the consolidated product source of truth; update them when product behavior, prompts, workflow decisions, or scope changes.
 - 2026-05-17 dev startup stability update: local SPA development must provide repeatable commands to diagnose and recover from close/start drift. `npm run dev:doctor` should inspect SPA-related Vite, core, wrapper, Electron, and expected-port state without killing anything; `npm run dev:clean` should terminate only this workspace's stale SPA dev processes; `npm run dev:fresh` should clean then start the normal dev app.
 - The normal development server must not silently drift away from the renderer port that Electron loads. If the expected Vite port is occupied, `npm run dev` should fail clearly so the developer can run doctor/clean instead of loading a stale renderer.
 - 2026-05-17 SPA unit coverage loop: root SPA development should include deterministic unit tests and a coverage command as part of Goal/RALPH loop closure. The first coverage target is high-coverage pure project logic: CLI args, Brain adapter, classifier, date helpers, weekly template parsing, weekly draft generation, and renderer i18n behavior. Electron shell, full renderer page behavior, server/MCP process flows, and deeper SQLite integration should be covered by follow-up loops rather than faked in this first slice.
@@ -185,14 +218,11 @@ Lead
 
 Acceptance criteria:
 
-- A reviewer can run local OpenSpec commands from npm scripts to list, inspect, check status, and validate active changes.
-- Active OpenSpec changes keep `tasks.md` synchronized with implementation progress.
-- Final implementation summaries connect the OpenSpec change, code diff, PRD updates, and verification results.
 - A developer can run `npm run dev:doctor` to see expected port listeners and matched SPA dev processes without side effects.
 - A developer can run `npm run dev:clean` to clear stale SPA workspace processes without broad-killing unrelated Electron or Node apps.
 - `npm run dev` uses strict Vite port `5173`, preventing Electron from loading an old server while a new Vite instance silently starts elsewhere.
 - A developer can run `npm run test:unit` and `npm run test:coverage`; the first deterministic module set should maintain near-100% measured coverage while later loops expand the included surface.
-- A developer can run `npm run test:merge-portal` and `npm run test:merge-portal:coverage` from the repository root; Merge Portal coverage must stay above the configured near-100% thresholds and complement, not replace, `typecheck`, prototype smoke, build, and OpenSpec validation.
+- A developer can run `npm run test:merge-portal` and `npm run test:merge-portal:coverage` from the repository root; Merge Portal coverage must stay above the configured near-100% thresholds and complement, not replace, `typecheck`, prototype smoke, and build.
 
 ### Internationalization
 
@@ -735,6 +765,7 @@ Acceptance criteria:
 - Cloud V0 should consume only approved local merge outputs or simulated fixtures until local `MergeProposal`, `ProvenanceLink`, redaction, and user approval flows exist.
 - Cloud Group Portal V0 is PIC-first. The MVP should optimize for the PIC because the PIC owns the merge responsibility and turns member signals into group-visible artifacts, feedback, contracts, and action proposals.
 - 2026-05-17 weekly system positioning: weekly reporting remains necessary and should be treated as the primary PIC adoption wedge for Merge Portal. The product should not remove the weekly system; it should avoid making weekly reporting an isolated manual editor. Weekly reports are the default management ritual and synthesis entry point, while SPA's differentiated value is preparing report-ready material from daily fragments before the weekly deadline.
+- 2026-05-19 reporting generalization: weekly reporting remains the first V0 wedge, but the product model and copy should generalize toward `reporting` as a cadence-flexible activity. A Topic may merge every 3 days, weekly, biweekly, monthly, or ad hoc; SPA and Merge Portal should not hard-code user understanding to Friday-only weekly behavior.
 - Product positioning should be expressed in three user-facing promises:
   - For members: SPA makes weekly reports no longer depend on memory. During the week, SPA captures ideas, badcases, cases, discussions, webpages, and AI conversations; at week end, the member mainly confirms, edits, and fills gaps.
   - For PICs: Portal makes weekly reports more than collected documents. It turns member pushes into template-section coverage, risk gaps, contribution visibility, group synthesis, and action proposals.
@@ -744,6 +775,7 @@ Acceptance criteria:
 - Local Project/Topic keys should persist an optional `push_route_key` in the canonical `<topic_group_key>/<member_key>` format. SPA may parse and display the Topic Group and member key locally before cloud sync exists.
 - Merge is a PIC-governed promotion decision, not raw sync. V0 should merge only approved, summarized, provenance-backed personal outputs such as ideas/proposals, evidence or badcases, decisions, open questions/gaps, report highlights, action candidates, and contract candidates.
 - 2026-05-16 merge input decision: V0 has two primary merge lanes. Lane 1 is member weekly reports pushed into the group portal; the PIC can see who has pushed, who has not, and which reports need review. Lane 2 is default-shared group signals such as badcases, ideas, and similar PIC-managed items.
+- 2026-05-19 merge model clarification: topic report pushes and signal pushes should remain the two canonical merge lanes, but the report lane should be described as `member report` in product language whenever possible so the same model works across non-weekly cadences.
 - This two-lane model intentionally simplifies the V0 design: the portal should not start as a generic group knowledge base, generic collaboration workspace, or all-purpose artifact intake.
 - Weekly report pushes should track member, week, project/scope, push status, source summary, evidence quality, PIC review state, and whether the report produced feedback, group digest content, action proposals, or contracts.
 - 2026-05-16 weekly template merge update: the weekly report lane should be template-aware. It must not treat each weekly push only as a whole document; it should expose template-section coverage and merge by section, sub-topic, and direction.
@@ -752,6 +784,7 @@ Acceptance criteria:
 - L3, L2, and L1 weekly syntheses should preserve the same section contract so weekly material can roll upward without manual rewriting.
 - Badcases, ideas, and similar group-bound signals are share-default once submitted to the group lane, but they still require provenance, source summary, redaction state, and PIC management before becoming accepted group artifacts or actions.
 - 2026-05-16 signal-feedback decision: feedback should arise naturally from comments on a signal data structure, not from a standalone feedback-first workflow. A pushed idea, badcase, weekly report, or weekly template section should accept comments from PICs or peer members, and comments intended for the source member become pullable feedback events.
+- 2026-05-19 feedback propagation clarification: a Portal feedback event can be produced by direct comments, by an explicit upward-merge action, or by later upper-topic comments on merged material. The resulting feedback should preserve author, layer, route context, and source linkage so both intermediate PICs and original contributors can receive the relevant pullback into SPA.
 - SPA should implement two collaboration APIs with Merge Portal: push selected signals to the portal's merge request API, and pull relevant feedback from the portal's feedback API.
 - SPA push scope includes ideas, badcases, and weekly reports or weekly report sections. Each push must include route identity, source type, target local signal id, title/summary/body, provenance, redaction state, and idempotency key.
 - SPA feedback pull should use route identity and cursor semantics. Returned feedback must include feedback id, target local signal id, portal source id, author name/key/role, comment body, requested next step when present, visibility, timestamp, and next cursor.

@@ -1,6 +1,6 @@
 # SPA Brain Prompt Requirements
 
-Last updated: 2026-05-16
+Last updated: 2026-05-19
 
 ## Purpose
 
@@ -12,7 +12,7 @@ SPA Brain converts raw work memory into useful structure. Its prompts define pro
 - Keep output concise and traceable.
 - Prefer actionable structure over generic summaries.
 - Represent uncertainty as gaps, questions, or human follow-up.
-- Keep work language practical and suitable for project memory and weekly reporting.
+- Keep work language practical and suitable for topic memory, report drafting, and merge feedback contexts.
 - Follow the configured SPA persona and rules before task-specific prompt preferences.
 - When making proactive suggestions, separate source evidence, inference, confidence, and recommended action.
 - Do not imply that SPA has contacted people, invoked tools, or read cloud collaboration sources unless that actually happened through an authorized connector or local tool.
@@ -63,7 +63,7 @@ Goal:
 
 Behavior requirements:
 
-- Use the most recent 30 days of local leads, threads, confirmed memory, and weekly reports as primary context.
+- Use the most recent 30 days of local leads, threads, confirmed memory, and reports as primary context.
 - Support knowledge search, knowledge summary, knowledge prompting, knowledge discovery, and follow-up thinking.
 - Prioritize local evidence over generic model knowledge.
 - When evidence is missing, say what is missing and suggest what knowledge should be captured or clarified.
@@ -203,11 +203,11 @@ Behavior requirements:
 - Ask a small number of specific questions.
 - Questions must be answerable and should move a decision or knowledge artifact forward.
 
-### Weekly Draft
+### Report Draft
 
 Goal:
 
-- Turn the week's memory into a work-facing weekly draft.
+- Turn accumulated memory into a work-facing report draft for the chosen cadence.
 
 Behavior requirements:
 
@@ -216,7 +216,8 @@ Behavior requirements:
 - Include progress, risks, decisions, evidence, and next-week plans.
 - Keep facts conservative.
 - Do not present unconfirmed ideas as completed outcomes.
-- Align drafts to the user's real group weekly-update template when available: progress/metrics, sub-topic achievements and next-week targets, reusable conclusions, key insights/thinking, findings/problem-solving cases, PIC thinking reports, and industry references.
+- Align drafts to the user's real reporting template when available: progress/metrics, sub-topic achievements and next-step targets, reusable conclusions, key insights/thinking, findings/problem-solving cases, PIC thinking reports, and industry references.
+- Support variable report cadence such as ad hoc, every 3 days, weekly, biweekly, or monthly. Do not hard-code Friday/weekly assumptions unless the user explicitly requests a weekly draft.
 - Surface missing template sections as concrete capture/review prompts, not generic warnings.
 - Encourage report completion by stating what is already ready, what still needs evidence, and the smallest next action needed from the user.
 
@@ -248,6 +249,7 @@ Behavior requirements:
 - Do not automatically push the compiled output to Merge Portal. Output should be a reviewable local draft or recommendation requiring explicit user approval before any external sync.
 - Do not create an infinite response loop. If the feedback is mostly conversational or already handled, prefer close/archive or a small local follow-up over generating another portal push.
 - Preserve privacy boundaries: do not add raw private local Leads, notes, chat transcripts, or unrelated Project context into the compiled output unless the user explicitly approves sharing it.
+- Treat merge-up events as valid feedback context even when no free-form comment exists. If a signal was merged upward by a named user or topic route, preserve that provenance so the human understands that the signal gained attention and moved scope.
 
 ## Prompt Editing Requirements
 

@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Super Personal Assistance × Merge Portal</title>
+<style>
+  :root {
+    --ink: #101828;
+    --subtle: #475467;
+    --muted: #667085;
+    --line: #e4e7ec;
+    --surface: #ffffff;
+    --surface-alt: #f8fafc;
+    --blue: #175cd3;
+    --blue-soft: #eff8ff;
+    --cyan: #0f766e;
+    --cyan-soft: #ecfeff;
+    --purple: #6e59cf;
+    --purple-soft: #f5f3ff;
+    --rose: #e04f16;
+    --rose-soft: #fff7ed;
+    --green: #027a48;
+    --green-soft: #ecfdf3;
+    --shadow: 0 18px 40px rgba(16, 24, 40, 0.08);
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    --mono: "SF Mono", "Fira Code", "Cascadia Code", monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: var(--sans);
+    color: var(--ink);
+    background:
+      radial-gradient(circle at top left, rgba(23,92,211,0.08), transparent 28%),
+      radial-gradient(circle at top right, rgba(110,89,207,0.08), transparent 24%),
+      #ffffff;
+    line-height: 1.7;
+  }
+  .page { width: min(1120px, calc(100vw - 40px)); margin: 0 auto; padding: 36px 0 88px; }
+  h1, h2, h3 { letter-spacing: 0; }
+  h1 { font-size: clamp(2.8rem, 5vw, 4.8rem); line-height: 1.02; font-weight: 800; }
+  h2 { font-size: 1.8rem; line-height: 1.15; font-weight: 760; margin-bottom: 16px; }
+  h3 { font-size: 1rem; line-height: 1.3; font-weight: 720; margin-bottom: 10px; }
+  p { color: var(--subtle); }
+  strong { color: var(--ink); }
+  code {
+    font-family: var(--mono);
+    font-size: 12px;
+    background: #f2f4f7;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 2px 6px;
+  }
+  section { margin-top: 28px; }
+  .hero {
+    padding: 34px;
+    border: 1px solid rgba(255,255,255,0.7);
+    border-radius: 28px;
+    background:
+      linear-gradient(135deg, rgba(255,255,255,0.96), rgba(248,250,252,0.92)),
+      linear-gradient(135deg, rgba(23,92,211,0.05), rgba(110,89,207,0.05));
+    box-shadow: var(--shadow);
+  }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 12px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.75);
+    border: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    margin-bottom: 20px;
+  }
+  .hero-grid { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 24px; align-items: end; }
+  .hero p.lead { font-size: 1.08rem; max-width: 740px; margin-top: 22px; }
+  .hero-notes { display: grid; gap: 12px; }
+  .hero-note { padding: 16px 18px; border: 1px solid var(--line); border-radius: 16px; background: rgba(255,255,255,0.76); }
+  .hero-note .kicker { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 6px; }
+  .hero-note .body { color: var(--ink); font-size: 0.95rem; font-weight: 600; }
+  .soul { margin-top: 26px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .soul-card { background: #111827; color: #ffffff; border-radius: 22px; padding: 28px; }
+  .soul-card .label, .section-label { color: #98a2b3; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; margin-bottom: 14px; }
+  .soul-card .quote { font-size: 1.85rem; line-height: 1.25; font-weight: 760; }
+  .soul-card p { color: #cbd5e1; margin-top: 14px; }
+  .soul-side { display: grid; gap: 18px; }
+  .metric-card { border-radius: 22px; padding: 24px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 10px 24px rgba(16, 24, 40, 0.04); }
+  .metric-card .title { font-size: 1rem; font-weight: 760; margin-bottom: 8px; }
+  .metric-card p { font-size: 0.95rem; }
+  .system-map { margin-top: 22px; border: 1px solid var(--line); border-radius: 24px; padding: 26px; background: linear-gradient(180deg, #ffffff, #f8fafc); }
+  .system-grid { display: grid; grid-template-columns: 1fr 72px 1fr; gap: 14px; align-items: stretch; }
+  .system-card { border: 1px solid var(--line); border-radius: 18px; padding: 20px; background: white; }
+  .system-card.spa { background: linear-gradient(180deg, var(--purple-soft), #ffffff); }
+  .system-card.portal { background: linear-gradient(180deg, var(--blue-soft), #ffffff); }
+  .system-card .tag { display: inline-flex; padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 12px; }
+  .spa .tag { background: rgba(110,89,207,0.14); color: var(--purple); }
+  .portal .tag { background: rgba(23,92,211,0.12); color: var(--blue); }
+  .system-card ul { list-style: none; display: grid; gap: 10px; margin-top: 14px; }
+  .system-card li { color: var(--subtle); padding-left: 16px; position: relative; }
+  .system-card li::before { content: ""; width: 6px; height: 6px; border-radius: 999px; background: currentColor; position: absolute; left: 0; top: 11px; opacity: 0.65; }
+  .system-arrow { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 14px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+  .system-arrow .glyph { font-size: 22px; color: var(--ink); }
+  .org-band { margin-top: 18px; border-radius: 20px; padding: 20px; background: #f8fafc; border: 1px solid var(--line); }
+  .org-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+  .org-node { border-radius: 16px; padding: 16px; border: 1px solid var(--line); background: #ffffff; min-height: 126px; }
+  .org-node .head { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }
+  .org-node .title { font-size: 0.98rem; font-weight: 760; margin-bottom: 8px; }
+  .org-node p { font-size: 0.9rem; }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 22px; }
+  .panel { border-radius: 22px; border: 1px solid var(--line); background: var(--surface); padding: 24px; }
+  .feature-flow { display: grid; gap: 16px; margin-top: 18px; }
+  .feature-step { border-radius: 18px; border: 1px solid var(--line); background: #ffffff; overflow: hidden; }
+  .feature-step .head { display: flex; align-items: center; gap: 12px; padding: 16px 18px; border-bottom: 1px solid var(--line); background: var(--surface-alt); }
+  .feature-step .num { width: 28px; height: 28px; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 800; color: #ffffff; flex-shrink: 0; }
+  .feature-step.capture .num { background: var(--purple); }
+  .feature-step.compile .num { background: var(--blue); }
+  .feature-step.review .num { background: var(--green); }
+  .feature-step .title { font-size: 1.02rem; font-weight: 760; }
+  .feature-step .body { padding: 18px; }
+  .breakdowns { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-top: 14px; }
+  .breakdown { border-radius: 14px; border: 1px solid var(--line); padding: 14px; background: white; }
+  .breakdown .kicker { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }
+  .breakdown .t { font-size: 0.92rem; font-weight: 740; margin-bottom: 6px; }
+  .breakdown p { font-size: 0.88rem; color: var(--subtle); }
+  .compare-table { width: 100%; border-collapse: separate; border-spacing: 0; margin-top: 16px; border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
+  .compare-table th, .compare-table td { padding: 14px 16px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); font-size: 0.92rem; }
+  .compare-table tr:last-child td { border-bottom: none; }
+  .compare-table th { background: #f8fafc; color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+  .spa-col { background: linear-gradient(180deg, rgba(23,92,211,0.08), rgba(23,92,211,0.03)); font-weight: 760; color: var(--ink); }
+  .adv { background: var(--blue-soft); color: #1849a9; }
+  .tradeoff { background: var(--rose-soft); color: #9a3412; }
+  .merge-pitch { margin-top: 24px; padding: 28px; border-radius: 24px; background: linear-gradient(180deg, rgba(23,92,211,0.06), rgba(15,118,110,0.05)), #ffffff; border: 1px solid var(--line); }
+  .merge-pitch .big { font-size: 1.45rem; line-height: 1.35; font-weight: 770; margin-bottom: 12px; }
+  .three-up { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+  .tile { border-radius: 18px; border: 1px solid var(--line); background: #ffffff; padding: 18px; }
+  .tile .title { font-size: 0.98rem; font-weight: 760; margin-bottom: 8px; }
+  .topic-route { margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .codebox { border-radius: 18px; border: 1px solid var(--line); background: #111827; color: #e5e7eb; padding: 18px; font-family: var(--mono); font-size: 12.5px; line-height: 1.8; white-space: pre-wrap; }
+  .scenario-list { display: grid; gap: 14px; margin-top: 18px; }
+  .scenario { border-radius: 18px; border: 1px solid var(--line); overflow: hidden; background: #ffffff; }
+  .scenario .head { padding: 14px 18px; background: #f8fafc; border-bottom: 1px solid var(--line); font-weight: 760; }
+  .scenario .body { padding: 16px 18px 18px; }
+  .scenario ol { padding-left: 18px; color: var(--subtle); display: grid; gap: 8px; }
+  .principles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 18px; }
+  .principle { border: 1px solid var(--line); border-radius: 18px; background: #ffffff; padding: 18px; }
+  .principle .index { color: var(--muted); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 8px; }
+  .principle .title { font-size: 0.96rem; font-weight: 760; margin-bottom: 8px; }
+  .footer { margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85rem; }
+  @media (max-width: 980px) {
+    .hero-grid, .split, .topic-route, .system-grid, .soul, .three-up, .principles { grid-template-columns: 1fr; }
+    .breakdowns, .org-grid { grid-template-columns: 1fr 1fr; }
+    .system-arrow { flex-direction: row; }
+  }
+  @media (max-width: 720px) {
+    .page { width: min(100vw - 24px, 1120px); padding-top: 18px; }
+    .hero { padding: 24px; }
+    .soul-card .quote { font-size: 1.45rem; }
+    .breakdowns, .org-grid { grid-template-columns: 1fr; }
+    .compare-table th, .compare-table td { padding: 12px; }
+  }
+</style>
+</head>
+<body>
+  <div class="page">
+    <section class="hero">
+      <div class="eyebrow">2026 Product Manifesto · SPA = Super Personal Assistance</div>
+      <div class="hero-grid">
+        <div>
+          <h1>让碎片想法变成<br>可流动、可 merge、可升级的知识</h1>
+          <p class="lead">
+            <strong>Super Personal Assistance</strong> 是每个人身边的本地 AI 助手，
+            <strong>Merge Portal</strong> 是 Topic 世界里的中心化 merge 工作台。
+            它们共同服务一种新的工作现实：人越来越像 researcher 一样工作，idea、badcase、分析、解决路径、汇报草稿，
+            都不该等到最后一天才被整理。
+          </p>
+        </div>
+        <div class="hero-notes">
+          <div class="hero-note"><div class="kicker">Work Model</div><div class="body">从 project 视角转向 topic-based 视角，支持持续方向，也支持高不确定问题。</div></div>
+          <div class="hero-note"><div class="kicker">Knowledge Flow</div><div class="body">分布式个人 SPA 负责生产与编译，中心化 Merge Portal 负责聚合、反馈与向上 merge。</div></div>
+          <div class="hero-note"><div class="kicker">AI Value</div><div class="body">AI 不是替人决定，而是降低整理、反馈、汇报、merge 的时间成本，提升决策质量。</div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="soul">
+      <div class="soul-card">
+        <div class="label">产品灵魂</div>
+        <div class="quote">想法不该等到周五才被整理，<br>知识不该困在某个人的笔记本里。</div>
+        <p>最核心的结构，是<strong>分布式的 SPA</strong> 与 <strong>中心化的 Merge Portal</strong>。一头解决知识生产，一头解决知识消费与 merge；两头都用 AI 和 agent 的方式，把思想从“我注意到了”推到“团队真的用起来了”。</p>
+      </div>
+      <div class="soul-side">
+        <div class="metric-card"><div class="title">SPA 的角色</div><p>助手随时随地捕捉碎片 idea 与知识，完成 AI 编译，并自动化准备汇报和后续动作。</p></div>
+        <div class="metric-card"><div class="title">Merge Portal 的角色</div><p>让 topic、subtopic、member、PIC 之间的 idea 和知识轻松 merge，减少沟通与汇报成本，让反馈真正流动起来。</p></div>
+      </div>
+    </section>
+
+    <section class="system-map">
+      <div class="section-label">整体全局形象</div>
+      <h2>一个统一系统，两种工作位置</h2>
+      <p>这不是两套互相竞争的产品，而是同一条知识流动链路上的两个位置：<strong>人和自己的 SPA 是 1 对 1 的长期配对</strong>；<strong>多个 member、PIC、subtopic、topic 在 Merge Portal 完成聚合与向上 merge</strong>。</p>
+      <div class="system-grid">
+        <div class="system-card spa">
+          <div class="tag">Distributed Personal Side</div>
+          <h3>SPA · Super Personal Assistance</h3>
+          <p>本地常驻、低摩擦 inbox、agent 化陪伴、持续编译。</p>
+          <ul>
+            <li>接住碎片 knowledge、idea、badcase、gap、会话线索</li>
+            <li>打通办公 IM、code agent、API、skill、浏览器、移动 IM</li>
+            <li>把原始 thread 编译成 idea、知识、报告草稿、待跟进项</li>
+            <li>让人只处理最后一公里，而不是从空白页开始</li>
+          </ul>
+        </div>
+        <div class="system-arrow"><div><span class="glyph">→</span> Push</div><div><span class="glyph">←</span> Pull</div></div>
+        <div class="system-card portal">
+          <div class="tag">Centralized Merge Side</div>
+          <h3>Merge Portal · Topic Merge Workbench</h3>
+          <p>围绕 topic 聚合、反馈、merge、向上汇报。</p>
+          <ul>
+            <li>member 推送汇报与信号，PIC 和其他人评论与 merge</li>
+            <li>topic / subtopic 统一建模，支持 L1 / L2 向上流动</li>
+            <li>AI 协助形成高质量 report、feedback、知识流动</li>
+            <li>反馈再拉回 SPA，继续进入本地 thread 编译闭环</li>
+          </ul>
+        </div>
+      </div>
+      <div class="org-band">
+        <div class="org-grid">
+          <div class="org-node"><div class="head">Element</div><div class="title">Human Organization</div><p>member、PIC、subtopic PIC、topic PIC 构成真实的知识生产网络。</p></div>
+          <div class="org-node"><div class="head">Element</div><div class="title">SPA Pairing</div><p>每个人都有自己的 SPA，本地守护、记录、提醒、编译、准备输出。</p></div>
+          <div class="org-node"><div class="head">Scene</div><div class="title">Capture Fragments</div><p>在 IM、浏览器、会议、代码、移动消息里产生的碎片知识被即时 inbox。</p></div>
+          <div class="org-node"><div class="head">Action</div><div class="title">Push Report / Signal</div><p>汇报与信号都可以被推送，进入对应 topic route，触发 PIC merge 工作。</p></div>
+          <div class="org-node"><div class="head">AI Layer</div><div class="title">Compile / Feedback / Flow</div><p>SPA 负责知识编译与汇报准备，Portal 负责自动化 merge、feedback、知识向上流动。</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="split">
+      <div class="panel">
+        <div class="section-label">SPA</div>
+        <h2>AI 助力碎片化思想的捕捉、编译与升级</h2>
+        <p>不是“把内容存起来”这么简单，而是让助手低摩擦地接住碎片，再用 AI 把它推到更高一级：<strong>从一闪而过的想法，变成 ready-to-review 的知识工件</strong>。</p>
+        <div class="feature-flow">
+          <div class="feature-step capture">
+            <div class="head"><div class="num">1</div><div class="title">Capture · 极低摩擦 inbox</div></div>
+            <div class="body">
+              <p>助手要让人愿意先把东西丢进来。它需要深度打通办公 IM、Seatalk、code agent、移动 IM、浏览器、API、skill，让“我先 inbox 一下”成为自然动作。</p>
+              <div class="breakdowns">
+                <div class="breakdown"><div class="kicker">Office Flow</div><div class="t">办公沟通直接进入 SPA</div><p>来自办公 IM、会议、代码讨论的线索可以直接沉淀为 thread，而不是淹没在消息流里。</p></div>
+                <div class="breakdown"><div class="kicker">Agent Flow</div><div class="t">和 code agent 共用记忆底座</div><p>从 Codex、其它 agent、脚本工具里产生的想法和结论，能无缝回到同一个工作记忆里。</p></div>
+                <div class="breakdown"><div class="kicker">Mobile Flow</div><div class="t">随时补一条，不怕忘</div><p>移动 IM 与轻量输入渠道让日常员工也能自然使用，不需要先学会经营庞大知识库。</p></div>
+              </div>
+            </div>
+          </div>
+          <div class="feature-step compile">
+            <div class="head"><div class="num">2</div><div class="title">AI Compile · 可见的智能编译</div></div>
+            <div class="body">
+              <p>助手随时随地捕捉碎片 idea / 知识，<strong>AI 编译，自动化汇报</strong>。它不只是分类，而是把常见加工 pipeline 自动化：idea、badcase、knowledge gap、report draft、next step。</p>
+              <div class="breakdowns">
+                <div class="breakdown"><div class="kicker">Idea Pipeline</div><div class="t">把模糊启发变成可推进的 idea</div><p>自动补全上下文、目标、问题定义、可能方向，给人一个值得继续编辑的起点。</p></div>
+                <div class="breakdown"><div class="kicker">Badcase Pipeline</div><div class="t">把问题与解法线索变清楚</div><p>把 badcase、原因猜测、分析过程、解决方向组织起来，减少下次重复思考成本。</p></div>
+                <div class="breakdown"><div class="kicker">Report Pipeline</div><div class="t">把平时积累变成自动化汇报素材</div><p>按照 topic 的汇报节奏准备 draft，不把整理压力堆到最后一天。</p></div>
+              </div>
+            </div>
+          </div>
+          <div class="feature-step review">
+            <div class="head"><div class="num">3</div><div class="title">Human Review · 蒸馏高信息含量知识</div></div>
+            <div class="body">
+              <p>这是灵魂关键点。AI 可以准备最后一公里，但真正高信息含量的结构化知识，仍然需要人的判断、取舍和蒸馏。<strong>蒸馏</strong>不是负担，而是帮助用户把自己的思想压缩成可流动的核心。</p>
+              <div class="breakdowns">
+                <div class="breakdown"><div class="kicker">Clarify</div><div class="t">把真正关键的话说出来</div><p>用户在 review 时补上自己的判断，这一步决定知识是否真的有密度。</p></div>
+                <div class="breakdown"><div class="kicker">Decide</div><div class="t">决定要不要推、推到哪</div><p>Push 永远是显式动作，AI 帮忙准备，不替人越权外发。</p></div>
+                <div class="breakdown"><div class="kicker">Own</div><div class="t">保留本地 ownership</div><p>用户不必在 SPA 内做重度人工编辑，但所有重要知识都先由自己掌握和确认。</p></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section-label">定位对比</div>
+        <h2>SPA 与其他工具的关系</h2>
+        <p><strong>SPA 不是在和这些工具竞争，而是在填补它们之间的断裂。</strong> Obsidian 需要你主动组织，Notion 需要你搭结构。SPA 解决的是从“我注意到了”到“这变成了一个有出处的工件”之间的那一段。</p>
+        <table class="compare-table">
+          <thead><tr><th>维度</th><th class="spa-col">SPA</th><th>Obsidian</th><th>Notion</th></tr></thead>
+          <tbody>
+            <tr><td>核心定位</td><td class="spa-col">AI 助手式工作知识生产系统</td><td>本地知识管理与链接思考</td><td>结构化协作与文档系统</td></tr>
+            <tr><td>起点</td><td class="spa-col adv">从碎片 thread、idea、badcase、会话线索开始</td><td>从笔记与手动组织开始</td><td>从页面、数据库、模板开始</td></tr>
+            <tr><td>AI / Agent 融合</td><td class="spa-col adv">默认深度融合，负责编译、汇报准备、follow-up</td><td>可接插件，但不是产品主干</td><td>AI 是增强层，不是本地主工作代理</td></tr>
+            <tr><td>与员工工作流打通</td><td class="spa-col adv">天然面向办公 IM、code agent、浏览器、移动 IM、API、skill</td><td>更多依赖用户主动整理与导入</td><td>更多依赖页面内操作和团队流程</td></tr>
+            <tr><td>门槛</td><td class="spa-col adv">适合不想经营庞大个人知识库的人，也能稳定使用</td><td>对主动整理者非常强，但需要习惯与维护</td><td>对结构化协作强，但搭建成本更高</td></tr>
+            <tr><td>人工编辑能力</td><td class="spa-col tradeoff">不是重度人工编辑器，本身不鼓励长时间停留手工整理</td><td>强，适合深度手工写作与链接</td><td>强，适合页面与数据库内手工维护</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="merge-pitch">
+      <div class="section-label">Merge Portal</div>
+      <h2>让 Idea 和知识轻松 Merge</h2>
+      <div class="big">周报收集解决了“有没有”的问题，但没有解决“好不好、怎么合”的问题。</div>
+      <p>PIC 读 N 篇汇报，自己提炼综合，成员不知道自己的内容有没有被用、被怎么看。信号在 member → PIC → 上级 的传递中不断衰减。<strong>Merge Portal 的解法：</strong>以 Topic 为基本承载，让汇报和信号在 member、PIC、subtopic 之间自由流动、自由组合。</p>
+      <div class="three-up">
+        <div class="tile"><div class="title">1. 自动化 merge 知识</div><p>AI 协助编译 report、idea、badcase、signals，减少汇报与沟通成本，让 PIC 处理的是更高质量的输入。</p></div>
+        <div class="tile"><div class="title">2. Topic / Subtopic 原生支持</div><p>L1、L2 的建模本质一致，只是 push 来源不同。大型 topic 可以自然扩展，不需要换一套概念体系。</p></div>
+        <div class="tile"><div class="title">3. Feedback 训练 attention</div><p>comment、merge-up、上层评论都会形成可 pull 的 feedback，让知识流动与责任感知都更清楚。</p></div>
+      </div>
+      <div class="topic-route">
+        <div class="panel">
+          <div class="section-label">Topic 与路由</div>
+          <h3>统一模型，简化心智</h3>
+          <p>L2 PIC 和 L1 PIC 都是在处理某个 topic 里的两类输入：<strong>member 汇报</strong> 与 <strong>signals</strong>。区别只是 L1 的 member 里，可能包含子 topic 作为一种抽象 member。</p>
+          <div class="codebox">Topic
+  member pushes report / signal
+  child topic pushes merged report / knowledge signals
+  PIC reviews, comments, merges upward
+
+route key = &lt;topic_group_key&gt;/&lt;member_key&gt;
+
+same abstraction:
+  L2 PIC view -> Reports / Signals
+  L1 PIC view -> Reports / Signals</div>
+        </div>
+        <div class="panel">
+          <div class="section-label">两条 canonical lanes</div>
+          <h3>保留简单主干</h3>
+          <p>产品主干仍然只需要两条 lane，避免 topic portal 变成混乱工作台。</p>
+          <div class="three-up" style="grid-template-columns: 1fr; margin-top: 14px;">
+            <div class="tile"><div class="title">Report Lane</div><p>member 的汇报进入 topic。这里的“汇报”是泛化概念，可以是三天一 merge、一周、双周、月度，或者 ad hoc。</p></div>
+            <div class="tile"><div class="title">Signal Lane</div><p>idea、badcase、解决方案、知识线索等高价值信号直接进入 merge workbench，不必等到汇报再出现。</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-label">Feedback Scenarios</div>
+      <h2>Feedback 的真实流动</h2>
+      <p>Feedback 不只是评论文本，它是后续 LLM 编译的重要上下文，也是 SPA 里 thread 的一部分。它可以来自 comment，也可以来自“被谁向上 merge 了”这种结构化事件。</p>
+      <div class="scenario-list">
+        <div class="scenario"><div class="head">场景 1 · 直接 comment 回流给原始 member</div><div class="body"><ol><li>member 从自己的 SPA 向某个 topic push 一个 idea。</li><li>PIC 或其他用户在 Merge Portal 上 comment。</li><li>member 的 SPA 定期 pull，收到“谁反馈了什么”，并放回自己的 inbox / thread 上下文。</li></ol></div></div>
+        <div class="scenario"><div class="head">场景 2 · 没有评论，但被向上 merge 也算 feedback</div><div class="body"><ol><li>member 向 L2 topic push 一个 idea。</li><li>L2 PIC 没写 comment，但勾选 push 到 L1 topic。</li><li>member 的 SPA pull 到一条结构化 feedback：这条信号被谁向上 merge 了，去了哪里。</li></ol></div></div>
+        <div class="scenario"><div class="head">场景 3 · L2 merge 到 L1 后又产生新的 comment</div><div class="body"><ol><li>member 的信号先进入 L2，再被 L2 PIC merge 到 L1。</li><li>L1 PIC 或其他用户在上层 topic 中对这个 merged proposal comment。</li><li>L2 PIC 和原始 member 都应该感知到这条 feedback，看到谁评论了什么，以及它发生在第几层 merge 上。</li></ol></div></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="section-label">原则</div>
+      <h2>这套产品的倾向原则</h2>
+      <div class="principles">
+        <div class="principle"><div class="index">01</div><div class="title">Idea + Artifacts 双通道 merge</div><p>既要接住高频思想信号，也要支持汇报、总结、结论等较稳定工件向上流动。</p></div>
+        <div class="principle"><div class="index">02</div><div class="title">个人 SPA 做好碎片知识管理与加工</div><p>把 thread、idea、badcase、gap、follow-up 先在本地被 agent 管好、编好、准备好。</p></div>
+        <div class="principle"><div class="index">03</div><div class="title">Merge 协助 topic 管理与汇报降本</div><p>让 PIC 合并汇报和信号更轻松，而不是被动读很多原始材料再人工重写。</p></div>
+        <div class="principle"><div class="index">04</div><div class="title">一个 route key 代表知识流动</div><p>member、topic、subtopic 都可以通过统一 route 机制自由扩展，而不必换新的路由概念。</p></div>
+        <div class="principle"><div class="index">05</div><div class="title">AI 与 Skill 应该灌入所有关键节点</div><p>从 capture、compile、report、feedback、merge 到 follow-up，都应该有智能参与，而不是只在某一个页面点缀。</p></div>
+        <div class="principle"><div class="index">06</div><div class="title">人始终决策，工具降低决策时间成本</div><p>AI 的任务不是替代判断，而是把注意力和上下文整理到足够好，让人的决定更快、更稳、更有依据。</p></div>
+      </div>
+    </section>
+
+    <div class="footer">New manifesto draft created from the original product-manifesto plus 2026-05-19 topic-based direction updates.</div>
+  </div>
+</body>
+</html>

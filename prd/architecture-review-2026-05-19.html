@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SPA Architecture Review — 2026-05-19</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --surface: #1a1d27;
+    --surface2: #22263a;
+    --border: #2e3248;
+    --text: #e2e8f0;
+    --muted: #8892a4;
+    --accent: #6366f1;
+    --accent2: #22d3ee;
+    --green: #34d399;
+    --yellow: #fbbf24;
+    --red: #f87171;
+    --orange: #fb923c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    padding: 40px 24px 80px;
+    max-width: 960px;
+    margin: 0 auto;
+  }
+  h1 { font-size: 26px; font-weight: 700; color: #fff; margin-bottom: 6px; }
+  h2 { font-size: 17px; font-weight: 600; color: var(--accent2); margin: 36px 0 14px; padding-bottom: 6px; border-bottom: 1px solid var(--border); }
+  h3 { font-size: 14px; font-weight: 600; color: #c7d0e0; margin: 20px 0 8px; }
+  p { color: var(--muted); margin-bottom: 10px; }
+  strong { color: var(--text); }
+  code {
+    background: var(--surface2);
+    color: var(--accent2);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-size: 12px;
+  }
+  pre {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    overflow-x: auto;
+    margin: 12px 0;
+    font-family: "JetBrains Mono", "Fira Code", monospace;
+    font-size: 12px;
+    color: #a5f3fc;
+    line-height: 1.8;
+  }
+  .meta { color: var(--muted); font-size: 12px; margin-bottom: 32px; }
+  .meta span { margin-right: 20px; }
+  .badge {
+    display: inline-block;
+    padding: 2px 10px;
+    border-radius: 12px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+  }
+  .badge-green { background: #064e3b; color: var(--green); }
+  .badge-yellow { background: #451a03; color: var(--yellow); }
+  .badge-red { background: #450a0a; color: var(--red); }
+  .badge-blue { background: #1e1b4b; color: #a5b4fc; }
+  .badge-orange { background: #431407; color: var(--orange); }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+    margin-bottom: 14px;
+  }
+  .card-title { font-size: 14px; font-weight: 600; color: #fff; margin-bottom: 6px; display: flex; align-items: center; gap: 10px; }
+  .card p { margin: 0; font-size: 13px; }
+  .spine {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin: 12px 0;
+    font-family: monospace;
+    font-size: 13px;
+    color: var(--green);
+    line-height: 2;
+  }
+  .spine .arrow { color: var(--muted); }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 12px 0;
+    font-size: 13px;
+  }
+  th {
+    background: var(--surface2);
+    color: var(--muted);
+    font-weight: 600;
+    text-align: left;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  td {
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+    color: var(--text);
+    vertical-align: top;
+  }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(99,102,241,0.04); }
+  .priority-p0 { color: var(--red); font-weight: 700; font-size: 12px; }
+  .priority-p1 { color: var(--orange); font-weight: 700; font-size: 12px; }
+  .priority-p2 { color: var(--yellow); font-weight: 700; font-size: 12px; }
+  .risk { border-left: 3px solid var(--red); padding-left: 14px; margin-bottom: 10px; }
+  .risk-title { font-weight: 600; color: var(--red); font-size: 13px; margin-bottom: 4px; }
+  .good { border-left: 3px solid var(--green); padding-left: 14px; margin-bottom: 10px; }
+  .good-title { font-weight: 600; color: var(--green); font-size: 13px; margin-bottom: 4px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 12px 0; }
+  @media (max-width: 680px) { .grid2 { grid-template-columns: 1fr; } }
+  .contract-block {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 12px 0;
+  }
+  .contract-title { font-size: 13px; font-weight: 700; color: var(--accent2); margin-bottom: 8px; }
+  .tag { display: inline-block; background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 7px; font-size: 11px; color: var(--muted); margin: 2px; }
+  hr { border: none; border-top: 1px solid var(--border); margin: 32px 0; }
+  a { color: var(--accent2); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+</style>
+</head>
+<body>
+
+<h1>SPA Architecture Review</h1>
+<div class="meta">
+  <span>📅 2026-05-19</span>
+  <span>📁 /s-personal-assistance</span>
+  <span>👤 Qihang Feng</span>
+  <span class="badge badge-blue">Context Doc</span>
+</div>
+
+<!-- ===================== PRODUCT SPINE ===================== -->
+<h2>1. Product Spine（产品核心）</h2>
+
+<div class="spine">
+  Fragment capture
+  <br><span class="arrow">  ↓</span>  Lead (Inbox)
+  <br><span class="arrow">  ↓</span>  Pipeline Run → Agent Steps
+  <br><span class="arrow">  ↓</span>  Human Review → Artifact (Note / Idea / Gap / Report)
+  <br><span class="arrow">  ↓</span>  [future] MergeProposal → Group Portal (PIC Synthesis Desk)
+</div>
+
+<p>SPA 的核心差异：不是知识管理工具（Obsidian），而是 <strong>work compiler</strong>——把每日碎片信号编译成可追溯的工作制品。Topic-based 工作模式下，idea、badcase、weekly report 比 polished note 更重要。</p>
+
+<!-- ===================== WHAT'S BUILT WELL ===================== -->
+<h2>2. 已建好的部分（肯定）</h2>
+
+<div class="grid2">
+  <div class="good">
+    <div class="good-title">产品定位清晰</div>
+    <p>prd-reflection-2026-05-17.md 正确诊断了三产品并行的风险，并给出了「先做 weekly report readiness」的收敛建议。</p>
+  </div>
+  <div class="good">
+    <div class="good-title">数据模型扎实</div>
+    <p>shared/types.ts 的 Lead / Thread / Entry 分层、inbound routing dedupe、ProactiveSuggestion 的 confidence/approval 字段设计都是正确的。</p>
+  </div>
+  <div class="good">
+    <div class="good-title">多端接入真实落地</div>
+    <p>HTTP API + CLI + MCP + Chrome 插件 + macOS Services + Telegram——「capture anywhere」已经成立。</p>
+  </div>
+  <div class="good">
+    <div class="good-title">OpenSpec 工作流</div>
+    <p>所有非 trivial 改动需要 OpenSpec change，保证 PRD → 实现的可追溯性。这是团队协作时的护城河。</p>
+  </div>
+</div>
+
+<!-- ===================== PRODUCT CRITIQUE ===================== -->
+<h2>3. 产品思考：批评与建议</h2>
+
+<div class="card">
+  <div class="card-title"><span class="badge badge-yellow">产品</span> weekly report 北极星需要更具体</div>
+  <p>「15 分钟内从碎片生成可信周报」方向正确，但还需要一个 <strong>Thursday 下午用户打开 SPA 看到什么</strong> 的具体场景。<br>
+  → 建议：Project Overview 做成 <strong>report readiness dashboard</strong>，按报告 section 展示本周已有素材 + 缺口。这是留住用户的核心屏幕。</p>
+</div>
+
+<div class="card">
+  <div class="card-title"><span class="badge badge-yellow">产品</span> Topic vs Project 心智模型需要明确</div>
+  <p>数据模型里 <code>ProjectKind = "project" | "topic" | "area"</code> 共用一张表，技术上没问题，但用户的碎片「checkout refund rate」应该路由到哪？<br>
+  → 建议：以 Topic 作为主要路由 key，Topic 可以归属 Project。周报以 Topic 为粒度，对齐 Merge Portal 的 TopicGroup 模型。</p>
+</div>
+
+<div class="card">
+  <div class="card-title"><span class="badge badge-red">风险</span> SPA local ↔ Merge Portal 的数据契约是最危险的接缝</div>
+  <p>两边已经各自演进，但 MergeProposal bridge 对象还没建。Merge Portal 的 fixture data 和 SPA 实际产出会逐渐偏离。<br>
+  → <strong>现在就定义 MergeProposal interface，哪怕实现还没开始。</strong>（见 Section 5）</p>
+</div>
+
+<div class="card">
+  <div class="card-title"><span class="badge badge-blue">建议</span> Proactive Suggestion 第一版应该极简</div>
+  <p>设计很好（confidence / evidence / approval），但第一版内容应该 trivially simple：「你这个项目本周有 3 个未处理 lead」或「周报 Progress 章节还没有素材」。不要过早做 merge candidate 等复杂 suggestion。</p>
+</div>
+
+<!-- ===================== CODE CRITIQUE ===================== -->
+<h2>4. 代码架构：批评与建议</h2>
+
+<div class="card">
+  <div class="card-title"><span class="badge badge-red">P0 风险</span> App.tsx — 6,367 行单文件</div>
+  <p>单文件包含所有 component、state、routing、utility functions。任何改动都有打破不相关功能的风险，也无法对单个页面写测试。</p>
+  <pre>src/renderer/
+  App.tsx                    # 6,367 行（目标：&lt;800 行 shell）
+  app-types.ts               # ViewKey / AgentWorkspaceTab 等
+  app-constants.ts           # 所有 label map / navSections
+  utils/
+    display.ts               # formatter / label 工具函数
+    lead-utils.ts            # lead 专属工具函数
+    whiteboard-utils.ts      # whiteboard 几何/数据工具函数
+    suggestions.ts           # buildProactiveSuggestions
+  components/
+    WhiteboardPanel.tsx      # ~800 行，最大独立 component
+    LeadPanel.tsx            # ~520 行
+    AgentWorkspace.tsx       # ~925 行
+    ProjectWorkspace.tsx     # ~789 行
+    ProjectPanel.tsx         # ~543 行</pre>
+</div>
+
+<div class="card">
+  <div class="card-title"><span class="badge badge-orange">P1 风险</span> db.ts — 3,537 行 god-object</div>
+  <p><code>MemoryStore</code> 包含所有领域：leads、entries、projects、threads、reports、whiteboard、telegram、brain、tokens。单次改动的波及范围很大，也无法分领域测试。</p>
+  <pre>src/core/db/
+  connection.ts              # getDb() 单例
+  leads.ts                   # Lead CRUD + 查询
+  entries.ts                 # MemoryEntry CRUD
+  projects.ts                # Project + ProjectTopicKey
+  threads.ts                 # Thread CRUD
+  reports.ts                 # WeeklyReport + Template
+  brain.ts                   # BrainConfig + Prompts
+  telegram.ts                # TelegramConfig + PairedChats
+  tokens.ts                  # ProjectAccessToken
+  whiteboard.ts              # Whiteboard CRUD
+  inbound.ts                 # InboundMessage + routing
+  index.ts                   # 重导出 MemoryStore（向后兼容）</pre>
+</div>
+
+<div class="card">
+  <div class="card-title"><span class="badge badge-orange">P1</span> server.ts 混合了 validation + business logic + HTTP</div>
+  <p>Express routes 里有 schema validation（Zod，好）但也有 business logic（inbound routing、weekly draft 生成）。MCP 和 CLI 无法复用这些 business logic。</p>
+  <p>→ 在 server.ts 和 db.ts 之间加薄 service 层：<code>services/reports.ts</code>、<code>services/leads.ts</code> 等。MCP tool 和 HTTP route 都调用 service。</p>
+</div>
+
+<div class="card">
+  <div class="card-title"><span class="badge badge-blue">建议</span> renderer 没有 router，无法深链接</div>
+  <p>现在用 <code>useState</code> 做 navigation，无法从 Merge Portal link 回 SPA 的某个具体 artifact。<br>
+  → 加 hash router 或 Electron IPC navigation state。不紧急，但需要设计预留。</p>
+</div>
+
+<!-- ===================== CONTRACT ===================== -->
+<h2>5. SPA ↔ Merge Portal 数据契约</h2>
+
+<p>这是两个产品之间的 bridge 对象，现在定义即使实现推迟，也能防止两边数据模型偏离。</p>
+
+<div class="grid2">
+  <div class="contract-block">
+    <div class="contract-title">MergeProposal（本地对象）</div>
+    <p style="font-size:12px; color: var(--muted); margin-bottom: 8px;">存在 SPA local SQLite，由用户审批后才 push 到 portal</p>
+    <div class="tag">id</div>
+    <div class="tag">source_kind: lead | thread | memory | weekly_report</div>
+    <div class="tag">source_id</div>
+    <div class="tag">title / summary / evidence[]</div>
+    <div class="tag">topic_key</div>
+    <div class="tag">push_route_key</div>
+    <div class="tag">redaction_state</div>
+    <div class="tag">hidden_fields[]</div>
+    <div class="tag">visible_preview</div>
+    <div class="tag">status: draft | pending_approval | approved | pushed | ...</div>
+    <div class="tag">portal_merge_request_id</div>
+    <div class="tag">feedback_cursor</div>
+  </div>
+  <div class="contract-block">
+    <div class="contract-title">Merge Portal 接收的 ReviewItem</div>
+    <p style="font-size:12px; color: var(--muted); margin-bottom: 8px;">已存在于 Merge-Portal/src/types.ts，这里是对应关系</p>
+    <div class="tag">id ← portal_merge_request_id</div>
+    <div class="tag">topicGroupKey ← push_route_key</div>
+    <div class="tag">title / summary ← MergeProposal.title/summary</div>
+    <div class="tag">evidenceQuality ← evidence[] 长度/来源</div>
+    <div class="tag">redactionState ← redaction_state</div>
+    <div class="tag">targetLocalSignalId ← source_id</div>
+    <div class="tag">pushRouteKey ← push_route_key</div>
+  </div>
+</div>
+
+<div class="contract-block">
+  <div class="contract-title">Feedback 回流路径</div>
+  <pre>Portal FeedbackEvent
+  ↓ (pulled by SPA via cursor-based sync)
+  local FeedbackEvent（存 SQLite）
+  ↓
+  reattach to MergeProposal.source_id → Lead / Thread / MemoryEntry
+  ↓
+  显示在 Project workspace 的对应 artifact 上</pre>
+</div>
+
+<!-- ===================== PRIORITY TABLE ===================== -->
+<h2>6. 优先级任务表</h2>
+
+<table>
+  <thead>
+    <tr>
+      <th>Priority</th>
+      <th>任务</th>
+      <th>为什么</th>
+      <th>目标文件</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><span class="priority-p0">P0</span></td>
+      <td>App.tsx 拆分（utility functions 先行）</td>
+      <td>解锁所有后续功能的安全开发</td>
+      <td><code>app-types.ts</code>, <code>utils/*</code></td>
+    </tr>
+    <tr>
+      <td><span class="priority-p0">P0</span></td>
+      <td>Project Report Source Review 界面</td>
+      <td>产品验证目标，用户留存关键</td>
+      <td><code>ProjectReportsPanel.tsx</code></td>
+    </tr>
+    <tr>
+      <td><span class="priority-p0">P0</span></td>
+      <td>定义 MergeProposal contract</td>
+      <td>防止 SPA ↔ Portal 数据模型偏离</td>
+      <td><code>shared/types.ts</code></td>
+    </tr>
+    <tr>
+      <td><span class="priority-p1">P1</span></td>
+      <td>db.ts 拆分为领域模块</td>
+      <td>降低改动波及范围，支持分领域测试</td>
+      <td><code>core/db/*</code></td>
+    </tr>
+    <tr>
+      <td><span class="priority-p1">P1</span></td>
+      <td>ProvenanceLink 表</td>
+      <td>Suggestions / MergeProposal 都依赖它</td>
+      <td><code>shared/types.ts</code> + db</td>
+    </tr>
+    <tr>
+      <td><span class="priority-p1">P1</span></td>
+      <td>抽 service 层（server.ts 瘦身）</td>
+      <td>MCP / CLI 复用 business logic</td>
+      <td><code>core/services/*</code></td>
+    </tr>
+    <tr>
+      <td><span class="priority-p2">P2</span></td>
+      <td>Agent Rules / persona MVP</td>
+      <td>主动建议的前置信任基础</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td><span class="priority-p2">P2</span></td>
+      <td>本地 MergeProposal MVP</td>
+      <td>gated by: source review + provenance</td>
+      <td></td>
+    </tr>
+    <tr>
+      <td><span class="priority-p2">P2</span></td>
+      <td>Hash router / Electron navigation state</td>
+      <td>支持 Portal → SPA 深链接</td>
+      <td></td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ===================== FILE SIZE ===================== -->
+<h2>7. 关键文件现状</h2>
+
+<table>
+  <thead>
+    <tr><th>文件</th><th>行数</th><th>状态</th><th>行动</th></tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td><code>src/renderer/App.tsx</code></td>
+      <td>6,367</td>
+      <td><span class="badge badge-red">需拆分</span></td>
+      <td>提取 types / constants / utils / components</td>
+    </tr>
+    <tr>
+      <td><code>src/core/db.ts</code></td>
+      <td>3,537</td>
+      <td><span class="badge badge-orange">需拆分</span></td>
+      <td>拆为 core/db/ 领域模块</td>
+    </tr>
+    <tr>
+      <td><code>src/core/server.ts</code></td>
+      <td>1,949</td>
+      <td><span class="badge badge-yellow">可接受</span></td>
+      <td>P1 抽 service 层后瘦身</td>
+    </tr>
+    <tr>
+      <td><code>Merge-Portal/src/App.tsx</code></td>
+      <td>1,697</td>
+      <td><span class="badge badge-green">合理</span></td>
+      <td>fixture-driven，等待 local merge 成熟</td>
+    </tr>
+    <tr>
+      <td><code>src/shared/types.ts</code></td>
+      <td>863</td>
+      <td><span class="badge badge-green">合理</span></td>
+      <td>加 MergeProposal / ProvenanceLink contract</td>
+    </tr>
+  </tbody>
+</table>
+
+<!-- ===================== BOTTOM LINE ===================== -->
+<h2>8. Bottom Line</h2>
+
+<div class="card">
+  <p>产品思路正确，代码有单体债需要还。下一个 cycle 建议：</p>
+  <div class="spine">
+    1. App.tsx utility 拆分（1-2天）
+    <br><span class="arrow">→</span> 安全开发基础建好
+    <br>2. Project Report Source Review（3-5天）
+    <br><span class="arrow">→</span> 产品验证目标达成
+    <br>3. MergeProposal contract + db.ts 拆分（同步推进）
+    <br><span class="arrow">→</span> 为 group portal 接入做好数据准备
+  </div>
+  <p style="margin-top: 10px;">如果 Project Report Source Review 这个 loop 用起来顺畅，后面的 agent rules、merge proposal、group portal 都会水到渠成。</p>
+</div>
+
+<hr>
+<p style="font-size: 12px; color: var(--muted);">Generated: 2026-05-19 · SPA Architecture Review · Context persistence doc for future Claude Code sessions</p>
+
+</body>
+</html>

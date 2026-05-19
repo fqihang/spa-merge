@@ -1,25 +1,18 @@
 import {
-  Archive,
-  CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ClipboardList,
-  FileText,
   GitMerge,
   Lightbulb,
-  MessageSquareText,
   Plus,
   Save,
-  Send,
+  Search,
   Settings,
   ShieldCheck,
-  Search,
   Trash2,
-  UserRound,
-  XCircle
+  Zap
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { feedbackEvents, reviewItems, signalComments, topicGroups as seedTopicGroups } from "./data";
+import { compiledReports, feedbacks, pushes, topicGroups as seedTopicGroups } from "./data";
 import {
   createTranslator,
   getInitialLanguage,
@@ -30,363 +23,142 @@ import {
   type TFunction
 } from "./i18n";
 import type {
-  Decision,
-  FeedbackEvent,
-  FeedbackEventStatus,
-  ReviewItem,
-  ReviewStatus,
-  SignalComment,
-  TemplateSectionState,
-  TopicMember,
+  Feedback,
+  Push,
+  SignalKind,
+  TopicCadence,
   TopicGroup,
   TopicLevel,
-  WeeklyTemplateSection
+  TopicMember
 } from "./types";
 
-const statusLabelKeys: Record<ReviewStatus, I18nKey> = {
-  not_pushed: "status.review.notPushed",
-  pushed: "status.review.pushed",
-  late: "status.review.late",
-  needs_feedback: "status.review.needsFeedback",
-  accepted: "status.review.accepted",
-  new: "status.review.new",
-  rejected: "status.review.rejected"
+type Surface = "desk" | "activity" | "admin";
+type InboxTab = "reports" | "signals";
+type ActivityTab = "received" | "sent";
+
+const cadenceLabelKeys: Record<TopicCadence, I18nKey> = {
+  daily: "cadence.daily",
+  "3day": "cadence.3day",
+  weekly: "cadence.weekly",
+  biweekly: "cadence.biweekly",
+  monthly: "cadence.monthly",
+  ondemand: "cadence.ondemand"
 };
 
-const decisionLabelKeys: Record<Decision, I18nKey> = {
-  accept: "decision.accept",
-  request_evidence: "decision.requestEvidence",
-  request_clarification: "decision.requestClarification",
-  suggest_rewrite: "decision.suggestRewrite",
-  suggest_redaction: "decision.suggestRedaction",
-  convert_to_action: "decision.convertToAction",
-  assign_contract: "decision.assignContract",
-  reject: "decision.reject",
-  archive: "decision.archive"
+const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
+  idea: "push.kind.idea",
+  badcase: "push.kind.badcase",
+  solution: "push.kind.solution",
+  note: "push.kind.note",
+  gap: "push.kind.gap"
 };
-
-const decisionOutputKeys: Record<Decision, I18nKey> = {
-  accept: "decision.output.accept",
-  request_evidence: "decision.output.requestEvidence",
-  request_clarification: "decision.output.requestClarification",
-  suggest_rewrite: "decision.output.suggestRewrite",
-  suggest_redaction: "decision.output.suggestRedaction",
-  convert_to_action: "decision.output.convertToAction",
-  assign_contract: "decision.output.assignContract",
-  reject: "decision.output.reject",
-  archive: "decision.output.archive"
-};
-
-const sectionStateLabelKeys: Record<TemplateSectionState, I18nKey> = {
-  ready: "section.state.ready",
-  weak: "section.state.weak",
-  missing: "section.state.missing",
-  conflict: "section.state.conflict",
-  accepted: "section.state.accepted"
-};
-
-const feedbackDefaultKeys: Partial<Record<Decision, I18nKey>> = {
-  request_evidence: "feedback.default.requestEvidence",
-  request_clarification: "feedback.default.requestClarification",
-  suggest_rewrite: "feedback.default.suggestRewrite",
-  suggest_redaction: "feedback.default.suggestRedaction",
-  reject: "feedback.default.reject"
-};
-
-const statusOrder: ReviewStatus[] = [
-  "needs_feedback",
-  "late",
-  "not_pushed",
-  "new",
-  "pushed",
-  "accepted",
-  "rejected"
-];
-
-type Surface = "desk" | "feedback" | "admin";
-type SourceGroup = "needs_action" | "weekly" | "signals" | "child";
-type FeedbackTextMode = "default" | "source" | "custom";
 
 const surfaceTitleKeys: Record<Surface, I18nKey> = {
   desk: "surface.desk.title",
-  feedback: "surface.feedback.title",
+  activity: "surface.activity.title",
   admin: "surface.admin.title"
 };
-
-const sourceGroupLabelKeys: Record<SourceGroup, I18nKey> = {
-  needs_action: "source.group.needsAction.label",
-  weekly: "source.group.weekly.label",
-  signals: "source.group.signals.label",
-  child: "source.group.child.label"
-};
-
-const sourceGroupDescriptionKeys: Record<SourceGroup, I18nKey> = {
-  needs_action: "source.group.needsAction.description",
-  weekly: "source.group.weekly.description",
-  signals: "source.group.signals.description",
-  child: "source.group.child.description"
-};
-
-const feedbackStatusLabelKeys: Record<FeedbackEventStatus, I18nKey> = {
-  pending_pull: "feedback.status.pendingPull",
-  pulled: "feedback.status.pulled",
-  compiled: "feedback.status.compiled",
-  archived: "feedback.status.archived"
-};
-
-const itemTypeLabelKeys: Record<ReviewItem["type"], I18nKey> = {
-  weekly_report: "item.type.weeklyReport",
-  badcase: "item.type.badcase",
-  idea: "item.type.idea",
-  gap: "item.type.gap",
-  action_candidate: "item.type.actionCandidate",
-  contract_candidate: "item.type.contractCandidate"
-};
-
-const feedbackVisibilityLabelKeys: Record<SignalComment["visibility"], I18nKey> = {
-  private_to_contributor: "comments.visibility.privateToContributor",
-  group_visible: "comments.visibility.groupVisible",
-  pic_note: "comments.visibility.picNote"
-};
-
-function scoreStatus(status: ReviewStatus) {
-  return statusOrder.indexOf(status);
-}
-
-function itemHasAttentionNeed(item: ReviewItem) {
-  return (
-    ["not_pushed", "late", "needs_feedback"].includes(item.status) ||
-    item.evidenceQuality === "Weak" ||
-    item.evidenceQuality === "Missing" ||
-    item.weeklySections?.some((section) =>
-      ["weak", "missing", "conflict"].includes(section.state)
-    ) === true
-  );
-}
-
-function sourceGroupMatchesItem(
-  item: ReviewItem,
-  sourceGroup: SourceGroup,
-  scopedTopicKeys: Set<string>
-) {
-  if (!scopedTopicKeys.has(item.topicGroupKey)) return false;
-  if (sourceGroup === "weekly") return item.lane === "weekly";
-  if (sourceGroup === "signals") return item.lane === "signals";
-  if (sourceGroup === "needs_action") return itemHasAttentionNeed(item);
-  return false;
-}
-
-function recommendedDecisionForContext(item?: ReviewItem, section?: WeeklyTemplateSection): Decision {
-  if (!item) return "request_clarification";
-  if (item.status === "not_pushed" || item.status === "late") return "request_clarification";
-  if (section && ["weak", "missing", "conflict"].includes(section.state)) return "request_evidence";
-  if (item.evidenceQuality === "Weak" || item.evidenceQuality === "Missing") return "request_evidence";
-  if (item.status === "rejected") return "archive";
-  return "accept";
-}
-
-function getItemIcon(item: ReviewItem) {
-  if (item.type === "weekly_report") return FileText;
-  if (item.type === "badcase") return ShieldCheck;
-  if (item.type === "idea") return Lightbulb;
-  /* v8 ignore next -- current V0 fixtures only render weekly reports, badcases, and ideas. */
-  return ClipboardList;
-}
-
-function decisionNeedsFeedback(decision: Decision) {
-  return [
-    "request_evidence",
-    "request_clarification",
-    "suggest_rewrite",
-    "suggest_redaction",
-    "reject"
-  ].includes(decision);
-}
-
-function getFeedbackDefault(decision: Decision, t: TFunction) {
-  const key = feedbackDefaultKeys[decision];
-  return key ? t(key) : "";
-}
 
 export function App() {
   const [language, setLanguage] = useState<LanguageCode>(() => getInitialLanguage());
   const t = useMemo(() => createTranslator(language), [language]);
   const [surface, setSurface] = useState<Surface>("desk");
-  const [sourceGroup, setSourceGroup] = useState<SourceGroup>("needs_action");
   const [selectedTopicKey, setSelectedTopicKey] = useState("growth.checkout");
-  const [selectedId, setSelectedId] = useState("wr-001");
-  const [decision, setDecision] = useState<Decision>("request_evidence");
-  const [feedbackText, setFeedbackText] = useState(() => getFeedbackDefault("request_evidence", t));
-  const [feedbackTextMode, setFeedbackTextMode] = useState<FeedbackTextMode>("default");
-  const [selectedSectionKey, setSelectedSectionKey] = useState<string>("findings_problem_solving");
+  const [inboxTab, setInboxTab] = useState<InboxTab>("reports");
+  const [selectedPushId, setSelectedPushId] = useState<string | null>("push-001");
+  const [draftBody, setDraftBody] = useState<string>("");
+  const [newComment, setNewComment] = useState("");
+  const [commentVisibility, setCommentVisibility] = useState<"private" | "topic_visible">("private");
+  const [activityTab, setActivityTab] = useState<ActivityTab>("received");
+
+  useEffect(() => { persistLanguage(language); }, [language]);
 
   const selectedTopicGroup =
-    seedTopicGroups.find((group) => group.key === selectedTopicKey) ?? seedTopicGroups[0];
-  const selectedTopicPath = selectedTopicGroup
+    seedTopicGroups.find((g) => g.key === selectedTopicKey) ?? seedTopicGroups[0];
+  const topicBreadcrumb = selectedTopicGroup
     ? topicGroupBreadcrumb(selectedTopicGroup, seedTopicGroups).join(" / ")
     : selectedTopicKey;
-  const scopedTopicKeys = useMemo(
+  const parentGroup = selectedTopicGroup?.parentKey
+    ? seedTopicGroups.find((g) => g.key === selectedTopicGroup.parentKey)
+    : undefined;
+  const scopedKeys = useMemo(
     () => topicDescendantKeys(seedTopicGroups, selectedTopicKey),
     [selectedTopicKey]
   );
 
-  const deskItems = useMemo(
-    () =>
-      reviewItems
-        .filter((item) => sourceGroupMatchesItem(item, sourceGroup, scopedTopicKeys))
-        .sort((a, b) => scoreStatus(a.status) - scoreStatus(b.status)),
-    [sourceGroup, scopedTopicKeys]
+  const inboxPushes = useMemo(
+    () => pushes.filter((p) => p.topicKey === selectedTopicKey),
+    [selectedTopicKey]
+  );
+  const reportPushes = useMemo(
+    () => inboxPushes.filter((p) => p.lane === "report"),
+    [inboxPushes]
+  );
+  const signalPushes = useMemo(
+    () => inboxPushes.filter((p) => p.lane === "signal"),
+    [inboxPushes]
+  );
+  const tabPushes = inboxTab === "reports" ? reportPushes : signalPushes;
+  const selectedPush = tabPushes.find((p) => p.id === selectedPushId) ?? null;
+  const pushFeedbacks = useMemo(
+    () => (selectedPush ? feedbacks.filter((fb) => fb.targetPushId === selectedPush.id) : []),
+    [selectedPush]
   );
 
-  const selectedItem = deskItems.find((item) => item.id === selectedId) ?? deskItems[0];
-  const selectedSection =
-    selectedItem?.weeklySections?.find((section) => section.key === selectedSectionKey) ??
-    selectedItem?.weeklySections?.find((section) =>
-      ["weak", "missing", "conflict"].includes(section.state)
-    ) ??
-    selectedItem?.weeklySections?.[0];
-  const selectedComments = useMemo(
-    () =>
-      selectedItem
-        ? signalComments.filter((comment) => comment.targetReviewItemId === selectedItem.id)
-        : [],
-    [selectedItem?.id]
-  );
-  const selectedFeedbackEvents = useMemo(
-    () =>
-      selectedItem
-        ? feedbackEvents.filter((event) => event.targetReviewItemId === selectedItem.id)
-        : [],
-    [selectedItem?.id]
+  const scopedFeedbacks = useMemo(
+    () => feedbacks.filter((fb) => scopedKeys.has(fb.targetTopicKey)),
+    [scopedKeys]
   );
 
-  useEffect(() => {
-    persistLanguage(language);
-  }, [language]);
+  const inboxSummary = useMemo(() => {
+    const pending = feedbacks.filter(
+      (fb) => scopedKeys.has(fb.targetTopicKey) && fb.pullStatus === "pending"
+    ).length;
+    return {
+      reports: pushes.filter((p) => scopedKeys.has(p.topicKey) && p.lane === "report").length,
+      signals: pushes.filter((p) => scopedKeys.has(p.topicKey) && p.lane === "signal").length,
+      pendingFeedback: pending
+    };
+  }, [scopedKeys]);
 
-  useEffect(() => {
-    if (feedbackTextMode === "default") {
-      setFeedbackText(getFeedbackDefault(decision, t));
-    }
-  }, [decision, feedbackTextMode, t]);
-
-  useEffect(() => {
-    const nextSection =
-      selectedItem?.weeklySections?.find((section) =>
-        ["weak", "missing", "conflict"].includes(section.state)
-      ) ?? selectedItem?.weeklySections?.[0];
-    if (nextSection) {
-      setSelectedSectionKey(nextSection.key);
-      if (["weak", "missing", "conflict"].includes(nextSection.state)) {
-        setDecision("request_evidence");
-        setFeedbackText(nextSection.feedbackPrompt);
-        setFeedbackTextMode("source");
-      }
-    }
-  }, [selectedItem?.id]);
-
-  useEffect(() => {
-    if (
-      selectedItem?.type === "weekly_report" &&
-      selectedSection &&
-      ["weak", "missing", "conflict"].includes(selectedSection.state)
-    ) {
-      setDecision("request_evidence");
-      setFeedbackText(selectedSection.feedbackPrompt);
-      setFeedbackTextMode("source");
-    }
-  }, [selectedItem?.id, selectedSection?.key]);
-
-  const weeklySummary = useMemo(
-    () =>
-      seedTopicGroups
-        .filter((group) => scopedTopicKeys.has(group.key))
-        .reduce(
-          (summary, group) => ({
-            pushed: summary.pushed + group.weeklyStatus.pushed,
-            missing: summary.missing + group.weeklyStatus.missing,
-            late: summary.late + group.weeklyStatus.late,
-            needsFeedback: summary.needsFeedback + group.weeklyStatus.needsFeedback
-          }),
-          { pushed: 0, missing: 0, late: 0, needsFeedback: 0 }
-        ),
-    [scopedTopicKeys]
-  );
-  const scopedFeedbackEvents = useMemo(
-    () => feedbackEvents.filter((event) => scopedTopicKeys.has(event.topicGroupKey)),
-    [scopedTopicKeys]
-  );
-  const sourceCounts = useMemo(
-    () => ({
-      needs_action: reviewItems.filter((item) =>
-        sourceGroupMatchesItem(item, "needs_action", scopedTopicKeys)
-      ).length,
-      weekly: reviewItems.filter((item) => sourceGroupMatchesItem(item, "weekly", scopedTopicKeys)).length,
-      signals: reviewItems.filter((item) => sourceGroupMatchesItem(item, "signals", scopedTopicKeys)).length,
-      child: seedTopicGroups.filter((group) => group.parentKey === selectedTopicKey).length
-    }),
-    [scopedTopicKeys, selectedTopicKey]
-  );
-  const childTopicGroups = useMemo(
-    () => sortTopicGroups(seedTopicGroups.filter((group) => group.parentKey === selectedTopicKey)),
+  const compiledReport = useMemo(
+    () => compiledReports.find((r) => r.topicKey === selectedTopicKey) ?? null,
     [selectedTopicKey]
   );
 
-  function chooseSourceGroup(nextSourceGroup: SourceGroup) {
-    const firstItem = reviewItems.find(
-      (item) => sourceGroupMatchesItem(item, nextSourceGroup, scopedTopicKeys)
-    );
-    setSourceGroup(nextSourceGroup);
-    if (firstItem) {
-      setSelectedId(firstItem.id);
-      return;
-    }
-    if (nextSourceGroup !== "child") setSelectedId("");
-  }
-
-  function chooseSurface(nextSurface: Surface) {
-    setSurface(nextSurface);
-  }
+  useEffect(() => {
+    setDraftBody(compiledReport?.draftBody ?? "");
+  }, [selectedTopicKey, compiledReport?.id]);
 
   function chooseTopicGroup(nextKey: string) {
-    const nextScopedKeys = topicDescendantKeys(seedTopicGroups, nextKey);
-    const firstItem = reviewItems.find(
-      (item) => sourceGroupMatchesItem(item, sourceGroup, nextScopedKeys)
-    );
     setSelectedTopicKey(nextKey);
-    if (firstItem) setSelectedId(firstItem.id);
-    else setSelectedId("");
+    setSelectedPushId(null);
+    setInboxTab("reports");
   }
 
-  function chooseDecision(nextDecision: Decision) {
-    setDecision(nextDecision);
-    setFeedbackText(getFeedbackDefault(nextDecision, t));
-    setFeedbackTextMode("default");
+  function chooseInboxTab(tab: InboxTab) {
+    setInboxTab(tab);
+    setSelectedPushId(null);
   }
 
-  function chooseTemplateSection(section: WeeklyTemplateSection) {
-    setSelectedSectionKey(section.key);
-    if (["weak", "missing", "conflict"].includes(section.state)) {
-      setDecision("request_evidence");
-      setFeedbackText(section.feedbackPrompt);
-      setFeedbackTextMode("source");
-    } else {
-      setDecision("accept");
-      setFeedbackText("");
-      setFeedbackTextMode("default");
-    }
+  function handleMergeUp(push: Push) {
+    alert(`[Demo] Merged "${push.title}" up to ${push.topicKey ? parentGroup?.key ?? "parent" : "parent"}`);
   }
 
-  function openFeedbackTarget(event: FeedbackEvent) {
-    const item = reviewItems.find((candidate) => candidate.id === event.targetReviewItemId);
-    if (!item) return;
-    setSurface("desk");
-    setSourceGroup(item.lane === "weekly" ? "weekly" : "signals");
-    setSelectedId(item.id);
-    if (event.targetSectionKey) setSelectedSectionKey(event.targetSectionKey);
+  function handleGenerateDraft() {
+    const draft =
+      compiledReport?.draftBody ??
+      `## ${selectedTopicGroup?.name} Report\n\n[AI-generated draft based on ${reportPushes.length} report(s) and ${signalPushes.length} signal(s)]\n\nKey points from this period:\n${inboxPushes
+        .slice(0, 3)
+        .map((p) => `- ${p.title}: ${p.body.slice(0, 80)}...`)
+        .join("\n")}`;
+    setDraftBody(draft);
   }
 
-  const recommendedDecision = recommendedDecisionForContext(selectedItem, selectedSection);
+  function handleSendComment() {
+    if (!newComment.trim() || !selectedPush) return;
+    setNewComment("");
+  }
 
   return (
     <main className="app-shell">
@@ -400,13 +172,11 @@ export function App() {
             <span>{t("language.selector.label")}</span>
             <select
               aria-label={t("language.selector.aria")}
-              onChange={(event) => setLanguage(event.target.value as LanguageCode)}
+              onChange={(e) => setLanguage(e.target.value as LanguageCode)}
               value={language}
             >
-              {languageOptions.map((option) => (
-                <option key={option.code} value={option.code}>
-                  {option.label}
-                </option>
+              {languageOptions.map((opt) => (
+                <option key={opt.code} value={opt.code}>{opt.label}</option>
               ))}
             </select>
           </label>
@@ -414,32 +184,30 @@ export function App() {
             <span>{t("scope.topic.label")}</span>
             <select
               aria-label={t("scope.topic.aria")}
-              onChange={(event) => chooseTopicGroup(event.target.value)}
+              onChange={(e) => chooseTopicGroup(e.target.value)}
               value={selectedTopicKey}
             >
-              {seedTopicGroups.map((group) => (
-                <option key={group.id} value={group.key}>
-                  {group.key}
-                </option>
+              {seedTopicGroups.map((g) => (
+                <option key={g.id} value={g.key}>{g.key}</option>
               ))}
             </select>
           </label>
-          <span>{selectedTopicPath}</span>
-          <span>{t("scope.project.allActive")}</span>
-          <span>{t("scope.week", { week: "2026-W20" })}</span>
+          <span>{topicBreadcrumb}</span>
+          {selectedTopicGroup && (
+            <span>{t("scope.cadence", { cadence: t(cadenceLabelKeys[selectedTopicGroup.cadence]) })}</span>
+          )}
         </div>
         {surface !== "admin" && (
-          <div className="push-summary" aria-label={t("scope.summary.aria")}>
-            <StatusPill label={t("scope.summary.pushed")} value={weeklySummary.pushed} tone="green" />
-            <StatusPill label={t("scope.summary.missing")} value={weeklySummary.missing} tone="red" />
-            <StatusPill label={t("scope.summary.late")} value={weeklySummary.late} tone="amber" />
-            <StatusPill label={t("scope.summary.feedback")} value={weeklySummary.needsFeedback} tone="blue" />
+          <div className="push-summary" aria-label="Inbox summary">
+            <StatusPill label={t("scope.summary.reports")} value={inboxSummary.reports} tone="blue" />
+            <StatusPill label={t("scope.summary.signals")} value={inboxSummary.signals} tone="amber" />
+            <StatusPill label={t("scope.summary.feedback")} value={inboxSummary.pendingFeedback} tone="red" />
           </div>
         )}
         <button
           aria-label={t("settings.open")}
           className={`settings-entry ${surface === "admin" ? "active" : ""}`}
-          onClick={() => chooseSurface("admin")}
+          onClick={() => setSurface("admin")}
           title={t("settings.title")}
           type="button"
         >
@@ -450,622 +218,451 @@ export function App() {
       <nav className="secondary-lens-bar" aria-label={t("nav.aria")}>
         <button
           className={surface === "desk" ? "active primary" : "primary"}
-          onClick={() => chooseSurface("desk")}
+          onClick={() => setSurface("desk")}
           type="button"
         >
-          <FileText size={16} />
+          <GitMerge size={16} />
           {t("nav.desk")}
         </button>
-        <span>{t("nav.logs")}</span>
         <button
-          className={surface === "feedback" ? "active" : ""}
-          onClick={() => chooseSurface("feedback")}
+          className={surface === "activity" ? "active" : ""}
+          onClick={() => setSurface("activity")}
           type="button"
         >
-          <MessageSquareText size={16} />
-          {t("nav.feedback")}
+          <Zap size={16} />
+          {t("nav.activity")}
         </button>
       </nav>
 
       {surface === "admin" ? (
         <TopicGroupAdmin initialSelectedKey={selectedTopicKey} t={t} />
-      ) : surface === "feedback" ? (
-        <FeedbackTrackingSurface
-          events={scopedFeedbackEvents}
-          onOpenTarget={openFeedbackTarget}
+      ) : surface === "activity" ? (
+        <ActivitySurface
+          activityTab={activityTab}
+          feedbacks={scopedFeedbacks}
+          onTabChange={setActivityTab}
+          pushes={pushes}
           t={t}
-          topicKey={selectedTopicKey}
         />
       ) : (
         <section className="workbench desk" aria-label={t("surface.desk.title")}>
-        <aside className="queue-panel">
-          <div className="source-panel-head">
-            <p className="eyebrow">{t("source.eyebrow")}</p>
-            <h2>{t(sourceGroupLabelKeys[sourceGroup])}</h2>
-            <p>{t(sourceGroupDescriptionKeys[sourceGroup])}</p>
-          </div>
+          <aside className="inbox-panel" aria-label={t("inbox.tab.reports")}>
+            <div className="inbox-head">
+              <p className="eyebrow">{selectedTopicGroup?.name ?? selectedTopicKey}</p>
+              <div className="inbox-head-meta">
+                {selectedTopicGroup && (
+                  <span>{t("scope.cadence", { cadence: t(cadenceLabelKeys[selectedTopicGroup.cadence]) })}</span>
+                )}
+                {parentGroup && (
+                  <span style={{ fontSize: 11 }}>
+                    ↑ {parentGroup.name}
+                  </span>
+                )}
+              </div>
+            </div>
 
-          <div className="source-group-switcher" aria-label={t("source.groups.aria")}>
-            {(Object.keys(sourceGroupLabelKeys) as SourceGroup[]).map((key) => (
+            <div className="inbox-tabs" role="tablist">
               <button
-                className={sourceGroup === key ? "active" : ""}
-                key={key}
-                onClick={() => chooseSourceGroup(key)}
+                aria-selected={inboxTab === "reports"}
+                className={inboxTab === "reports" ? "active" : ""}
+                onClick={() => chooseInboxTab("reports")}
+                role="tab"
                 type="button"
               >
-                <span>{t(sourceGroupLabelKeys[key])}</span>
-                <strong>{sourceCounts[key]}</strong>
+                {t("inbox.tab.reports")}
+                <span className="tab-count">{reportPushes.length}</span>
               </button>
-            ))}
-          </div>
+              <button
+                aria-selected={inboxTab === "signals"}
+                className={inboxTab === "signals" ? "active" : ""}
+                onClick={() => chooseInboxTab("signals")}
+                role="tab"
+                type="button"
+              >
+                {t("inbox.tab.signals")}
+                <span className="tab-count">{signalPushes.length}</span>
+              </button>
+            </div>
 
-          <div className="queue-meta">
-            <span>
-              {t("source.items.count", {
-                count: sourceGroup === "child" ? childTopicGroups.length : deskItems.length
-              })}
-            </span>
-            <span>{selectedTopicKey}</span>
-          </div>
-
-          <div className="queue-list">
-            {sourceGroup === "child" ? (
-              childTopicGroups.length > 0 ? (
-                childTopicGroups.map((group) => (
-                  <ChildSynthesisCard group={group} key={group.id} t={t} />
-                ))
+            <div className="push-list" role="tabpanel">
+              {tabPushes.length === 0 ? (
+                <div className="empty-state compact" style={{ margin: 12 }}>
+                  {inboxTab === "reports" ? t("inbox.empty.reports") : t("inbox.empty.signals")}
+                </div>
               ) : (
-                <div className="empty-state compact">{t("empty.noChildSyntheses")}</div>
-              )
-            ) : deskItems.length > 0 ? (
-              deskItems.map((item) => (
-                <QueueItem
-                  item={item}
-                  key={item.id}
-                  selected={item.id === selectedItem?.id}
-                  onSelect={() => setSelectedId(item.id)}
-                  t={t}
-                />
-              ))
-            ) : (
-              <div className="empty-state compact">{t("empty.noSourceItems")}</div>
-            )}
-          </div>
-        </aside>
-
-        {selectedItem ? (
-          <>
-            <section className="review-panel">
-              {selectedTopicGroup && (
-                <SynthesisOverview
-                  group={selectedTopicGroup}
-                  summary={weeklySummary}
-                  sourceCount={deskItems.length}
-                  t={t}
-                />
+                tabPushes.map((push) => (
+                  <PushCard
+                    feedbackCount={feedbacks.filter((fb) => fb.targetPushId === push.id).length}
+                    key={push.id}
+                    onMergeUp={handleMergeUp}
+                    onSelect={() => setSelectedPushId(push.id === selectedPushId ? null : push.id)}
+                    onSendComment={handleSendComment}
+                    newComment={newComment}
+                    commentVisibility={commentVisibility}
+                    onCommentChange={setNewComment}
+                    onVisibilityChange={setCommentVisibility}
+                    parentKey={parentGroup?.key}
+                    push={push}
+                    pushFeedbacks={feedbacks.filter((fb) => fb.targetPushId === push.id)}
+                    selected={push.id === selectedPushId}
+                    t={t}
+                  />
+                ))
               )}
+            </div>
+          </aside>
 
-              {selectedItem.weeklySections && (
-                <WeeklyTemplateCoverage
-                  sections={selectedItem.weeklySections}
-                  selectedKey={selectedSection?.key}
-                  topicGroupKey={selectedItem.topicGroupKey}
-                  week={selectedItem.week ?? t("coverage.selectedWeek")}
-                  onSelect={chooseTemplateSection}
-                  t={t}
-                />
-              )}
-
-              <details className="supporting-evidence">
-                <summary>{t("detail.selectedEvidence")}</summary>
-                <div className="review-header">
-                  <div>
-                    <p className="eyebrow">{t(itemTypeLabelKeys[selectedItem.type])}</p>
-                    <h2>{selectedItem.title}</h2>
-                  </div>
-                  <span className={`status-chip ${selectedItem.status}`}>
-                    {t(statusLabelKeys[selectedItem.status])}
+          <section className="topic-workbench" aria-label="Topic workbench">
+            <div className="workbench-head">
+              <div>
+                <p className="eyebrow">{selectedTopicGroup?.name ?? selectedTopicKey}</p>
+                <h2>{t("compile.section.title")}</h2>
+              </div>
+              <div className="workbench-head-meta">
+                {compiledReport && (
+                  <span className={`compile-status-chip ${compiledReport.status}`}>
+                    {t(`compile.status.${compiledReport.status}` as I18nKey)}
                   </span>
-                </div>
-
-                <div className="summary-band">
-                  <p>{selectedItem.summary}</p>
-                </div>
-
-                <div className="review-grid">
-                  <InfoBlock label={t("info.contributor")} value={selectedItem.contributor} icon={<UserRound size={15} />} />
-                  <InfoBlock label={t("info.project")} value={selectedItem.project} icon={<ClipboardList size={15} />} />
-                  <InfoBlock
-                    label={t("info.topicGroup")}
-                    value={selectedItem.topicGroupKey}
-                    icon={<GitMerge size={15} />}
-                  />
-                  <InfoBlock
-                    label={t("info.confidence")}
-                    value={selectedItem.confidence}
-                    icon={<ShieldCheck size={15} />}
-                  />
-                  <InfoBlock
-                    label={t("info.evidence")}
-                    value={selectedItem.evidenceQuality}
-                    icon={<FileText size={15} />}
-                  />
-                </div>
-
-                <section className="detail-section">
-                  <h3>{t("detail.whyItMatters")}</h3>
-                  <p>{selectedItem.whyItMatters}</p>
-                  <div className="chip-row detail-chips">
-                    <span>{selectedItem.topicGroupPath}</span>
-                    <span>{t("detail.keyPrefix", { key: selectedItem.topicGroupKey })}</span>
-                  </div>
-                </section>
-
-                <section className="detail-section two-column">
-                  <div>
-                    <h3>{t("detail.provenance")}</h3>
-                    <div className="chip-row">
-                      <span>{selectedItem.source.type}</span>
-                      <span>{selectedItem.source.id}</span>
-                      <span>{selectedItem.source.path}</span>
-                    </div>
-                  </div>
-                  <div>
-                    <h3>{t("detail.redactionPreview")}</h3>
-                    <p className="preview-text">{selectedItem.visiblePreview}</p>
-                    <div className="chip-row">
-                      <span>{selectedItem.redactionState}</span>
-                      {selectedItem.hiddenFields.map((field) => (
-                        <span key={field}>{t("detail.hiddenPrefix", { field })}</span>
-                      ))}
-                      {selectedItem.hiddenFields.length === 0 && <span>{t("detail.noHiddenFields")}</span>}
-                    </div>
-                  </div>
-                </section>
-
-                <section className="detail-section">
-                  <h3>{t("detail.reviewHistory")}</h3>
-                  <ul className="history-list">
-                    {selectedItem.history.map((entry) => (
-                      <li key={entry}>{entry}</li>
-                    ))}
-                  </ul>
-                </section>
-              </details>
-
-              <SignalCommentThread
-                comments={selectedComments}
-                events={selectedFeedbackEvents}
-                item={selectedItem}
-                selectedSection={selectedSection}
-                t={t}
-              />
-            </section>
-
-            <aside className="decision-rail">
-              <div className="rail-header">
-                <p className="eyebrow">{t("context.eyebrow")}</p>
-                <h2>{t("context.nextAction.title")}</h2>
+                )}
+                {compiledReport?.cadenceWindow && (
+                  <span>{t("compile.window", { window: compiledReport.cadenceWindow })}</span>
+                )}
               </div>
+            </div>
 
-              <section className="recommended-action-card" aria-label={t("recommended.aria")}>
-                <span>{t("recommended.label")}</span>
-                <strong>{t(decisionLabelKeys[recommendedDecision])}</strong>
-                <p>
-                  {recommendedDecision === "accept"
-                    ? t("recommended.ready")
-                    : getFeedbackDefault(recommendedDecision, t) || t("recommended.fallback")}
-                </p>
-                <button onClick={() => chooseDecision(recommendedDecision)} type="button">
-                  {t("recommended.use")}
+            <div className="compile-card">
+              <div className="compile-card-head">
+                <h3 style={{ margin: 0 }}>{t("compile.section.title")}</h3>
+              </div>
+              <textarea
+                aria-label={t("compile.section.title")}
+                className="compile-draft-editor"
+                onChange={(e) => setDraftBody(e.target.value)}
+                placeholder={t("compile.placeholder")}
+                value={draftBody}
+              />
+              <div className="compile-actions">
+                <button
+                  aria-label={t("compile.generate")}
+                  className="compile-generate-button"
+                  onClick={handleGenerateDraft}
+                  type="button"
+                >
+                  ✦ {t("compile.generate")}
                 </button>
-              </section>
+                <button className="secondary-button" type="button">
+                  <Save size={14} />
+                  {t("compile.save")}
+                </button>
+              </div>
+            </div>
 
-              <details className="more-actions">
-                <summary>{t("decision.moreActions")}</summary>
-                <div className="decision-grid" aria-label={t("decision.chips.aria")}>
-                  {(Object.keys(decisionLabelKeys) as Decision[]).map((key) => (
-                    <button
-                      className={decision === key ? "selected" : ""}
-                      key={key}
-                      onClick={() => chooseDecision(key)}
-                      type="button"
-                    >
-                      {t(decisionLabelKeys[key])}
-                    </button>
-                  ))}
+            {compiledReport && compiledReport.attachedPushIds.length > 0 && (
+              <div className="attached-signals" aria-label={t("compile.attachedSignals")}>
+                <div className="attached-signals-head">
+                  <h3 style={{ margin: 0, fontSize: 12 }}>{t("compile.attachedSignals")}</h3>
                 </div>
-              </details>
+                {compiledReport.attachedPushIds.map((pid) => {
+                  const p = pushes.find((push) => push.id === pid);
+                  if (!p) return null;
+                  return (
+                    <div className="attached-signal-row" key={pid}>
+                      {p.signalKind && (
+                        <span className="signal-kind-chip">{t(signalKindLabelKeys[p.signalKind])}</span>
+                      )}
+                      <span style={{ fontWeight: 700, fontSize: 12 }}>{p.title}</span>
+                      <span style={{ color: "var(--muted)", fontSize: 11 }}>{p.sourceDisplayName}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
-              <section className="outcome-preview">
-                <h3>{t("outcome.preview.title")}</h3>
-                <p>{t(decisionOutputKeys[decision])}</p>
-              </section>
-
-              <SyncContractCard
-                events={selectedFeedbackEvents}
-                item={selectedItem}
-                selectedSection={selectedSection}
-                t={t}
-              />
-
-              {selectedSection && selectedItem?.type === "weekly_report" && (
-                <section className="section-feedback-card">
-                  <h3>{t("feedback.section.title")}</h3>
-                  <div className="section-feedback-meta">
-                    <span className={`section-state ${selectedSection.state}`}>
-                      {t(sectionStateLabelKeys[selectedSection.state])}
-                    </span>
-                    <span>{selectedSection.label}</span>
-                  </div>
-                  <p>{selectedSection.feedbackPrompt}</p>
-                </section>
-              )}
-
-              {decisionNeedsFeedback(decision) && (
-                <section className="feedback-box">
-                  <div className="feedback-title">
-                    <MessageSquareText size={16} />
-                    <div>
-                      <h3>{t("feedback.composer.title")}</h3>
-                      <small>{t("feedback.composer.subtitle")}</small>
+            {parentGroup && (
+              <div className="merge-up-report-bar" aria-label={t("compile.mergeUp", { target: parentGroup.key })}>
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                  <div>
+                    <strong style={{ fontSize: 13 }}>
+                      {t("compile.mergeUp", { target: parentGroup.key })}
+                    </strong>
+                    <div style={{ color: "var(--muted)", fontSize: 11, marginTop: 2 }}>
+                      Route: {selectedTopicKey}/{selectedTopicGroup?.members.find((m) => m.role === "PIC")?.key ?? "pic"}
                     </div>
                   </div>
-                  <div className="feedback-target">
-                    {t("feedback.target.prefix")}{" "}
-                    {selectedSection && selectedItem.type === "weekly_report"
-                      ? `${selectedSection.label} · ${selectedSection.direction}`
-                      : selectedItem.title}
-                  </div>
-                  <textarea
-                    aria-label={t("feedback.message.aria")}
-                    value={feedbackText}
-                    onChange={(event) => {
-                      setFeedbackText(event.target.value);
-                      setFeedbackTextMode("custom");
-                    }}
-                  />
-                  <div className="routing-grid">
-                    <span>{t("feedback.route.returnsToSpa", { contributor: selectedItem.contributor })}</span>
-                    <span>{t("feedback.route.attaches")}</span>
-                    <span>{t("feedback.route.compileArchive")}</span>
-                  </div>
-                </section>
-              )}
-
-              <button className="send-button" type="button">
-                {decision === "accept" ? <CheckCircle2 size={17} /> : <Send size={17} />}
-                {decisionNeedsFeedback(decision)
-                  ? t("action.createSignalComment")
-                  : t("action.confirmDecision", { decision: t(decisionLabelKeys[decision]) })}
-              </button>
-            </aside>
-          </>
-        ) : (
-          <>
-            <section className="review-panel">
-              <div className="empty-state">{t("empty.noSourceItemRouted")}</div>
-            </section>
-            <aside className="decision-rail">
-              <div className="rail-header">
-                <p className="eyebrow">{t("context.eyebrow")}</p>
-                <h2>{t("empty.noSelection")}</h2>
+                  <button className="merge-up-button" type="button">
+                    <GitMerge size={14} />
+                    {t("compile.mergeUp", { target: parentGroup.key })}
+                  </button>
+                </div>
               </div>
-              <section className="outcome-preview">
-                <h3>{t("outcome.preview.title")}</h3>
-                <p>{t("empty.noSelectionDescription")}</p>
-              </section>
-            </aside>
-          </>
-        )}
+            )}
+          </section>
         </section>
       )}
     </main>
   );
 }
 
-function SynthesisOverview({
-  group,
-  summary,
-  sourceCount,
+function PushCard({
+  feedbackCount,
+  newComment,
+  commentVisibility,
+  onCommentChange,
+  onMergeUp,
+  onSelect,
+  onSendComment,
+  onVisibilityChange,
+  parentKey,
+  push,
+  pushFeedbacks,
+  selected,
   t
 }: {
-  group: TopicGroup;
-  summary: { pushed: number; missing: number; late: number; needsFeedback: number };
-  sourceCount: number;
+  feedbackCount: number;
+  newComment: string;
+  commentVisibility: "private" | "topic_visible";
+  onCommentChange: (v: string) => void;
+  onMergeUp: (push: Push) => void;
+  onSelect: () => void;
+  onSendComment: () => void;
+  onVisibilityChange: (v: "private" | "topic_visible") => void;
+  parentKey?: string;
+  push: Push;
+  pushFeedbacks: Feedback[];
+  selected: boolean;
   t: TFunction;
 }) {
-  const blockerCount = summary.needsFeedback + summary.missing + summary.late;
-  const readinessLabel =
-    blockerCount === 0
-      ? t("synthesis.readiness.ready")
-      : blockerCount <= 2
-        ? t("synthesis.readiness.close")
-        : t("synthesis.readiness.blocked");
-
   return (
-    <section className="synthesis-overview" aria-label={t("synthesis.output.aria")}>
-      <div>
-        <p className="eyebrow">{t("synthesis.eyebrow")}</p>
-        <h2>{t("synthesis.title")} · {group.key} · 2026-W20</h2>
-        <p>{t("synthesis.description")}</p>
-      </div>
-      <div className="synthesis-output-card" aria-label={t("synthesis.readinessCard.aria")}>
-        <span>{t("synthesis.readiness")}</span>
-        <strong>{readinessLabel}</strong>
-        <small>{t("synthesis.blockers", { count: blockerCount })}</small>
-        <div className="synthesis-readiness-grid">
-          <span>{t("synthesis.metric.sources", { count: sourceCount })}</span>
-          <span>{t("synthesis.metric.pushed", { count: summary.pushed })}</span>
-          <span>{t("synthesis.metric.feedback", { count: summary.needsFeedback })}</span>
+    <div className={`push-card ${selected ? "selected" : ""}`} aria-expanded={selected}>
+      <button className="push-card-header" onClick={onSelect} type="button">
+        <div>
+          <div className="push-card-title">{push.title}</div>
+          <div className="push-card-subtitle">
+            <span>{t("push.from", { name: push.sourceDisplayName })}</span>
+            {push.signalKind && (
+              <span className="signal-kind-chip" style={{ fontSize: 10 }}>
+                {t(signalKindLabelKeys[push.signalKind])}
+              </span>
+            )}
+            {feedbackCount > 0 && (
+              <span style={{ color: "var(--blue)" }}>{feedbackCount} comments</span>
+            )}
+          </div>
         </div>
-      </div>
-      <div className="cockpit-promise-grid" aria-label={t("synthesis.promises.aria")}>
-        <article>
-          <span>{t("synthesis.promise.member.label")}</span>
-          <strong>{t("synthesis.promise.member.title")}</strong>
-          <p>{t("synthesis.promise.member.body")}</p>
-        </article>
-        <article>
-          <span>{t("synthesis.promise.pic.label")}</span>
-          <strong>{t("synthesis.promise.pic.title")}</strong>
-          <p>{t("synthesis.promise.pic.body")}</p>
-        </article>
-        <article>
-          <span>{t("synthesis.promise.group.label")}</span>
-          <strong>{t("synthesis.promise.group.title")}</strong>
-          <p>{t("synthesis.promise.group.body")}</p>
-        </article>
-      </div>
-    </section>
-  );
-}
+        <span className={`push-status-chip ${push.status}`}>
+          {t(`push.status.${push.status}` as I18nKey)}
+        </span>
+      </button>
 
-function FeedbackTrackingSurface({
-  events,
-  onOpenTarget,
-  t,
-  topicKey
-}: {
-  events: FeedbackEvent[];
-  onOpenTarget: (event: FeedbackEvent) => void;
-  t: TFunction;
-  topicKey: string;
-}) {
-  const pending = events.filter((event) => event.status === "pending_pull").length;
-  const compiled = events.filter((event) => event.status === "compiled" || event.status === "archived").length;
+      {selected && (
+        <div className="push-card-detail">
+          <p className="push-detail-body">{push.body}</p>
 
-  return (
-    <section className="feedback-tracking thin-surface" aria-label={t("feedback.surface.aria")}>
-      <div className="thin-surface-head">
-        <p className="eyebrow">{t("feedback.surface.eyebrow")}</p>
-        <h2>{t("feedback.surface.title")}</h2>
-        <p>{t("feedback.surface.description")}</p>
-      </div>
-
-      <div className="feedback-metrics" aria-label={t("feedback.metrics.aria")}>
-        <StatusPill label={t("feedback.metrics.pendingPull")} value={pending} tone="amber" />
-        <StatusPill label={t("feedback.metrics.compiledArchived")} value={compiled} tone="green" />
-        <span className="feedback-scope">{topicKey}</span>
-      </div>
-
-      <div className="feedback-event-list">
-        {events.length > 0 ? events.map((event) => (
-          <article className="feedback-event-card" key={event.id}>
-            <div className="feedback-event-head">
-              <div>
-                <strong>{event.authorName}</strong>
-                <span>
-                  {event.authorRole} · {event.topicGroupKey} · {event.createdAt}
-                </span>
-              </div>
-              <em className={`feedback-status ${event.status}`}>
-                {t(feedbackStatusLabelKeys[event.status])}
-              </em>
+          {push.cadenceWindow && (
+            <div style={{ marginTop: 8 }}>
+              <span style={{ background: "#f3f5f8", borderRadius: 999, color: "#475467", fontSize: 11, padding: "4px 8px" }}>
+                {t("push.window", { window: push.cadenceWindow })}
+              </span>
             </div>
-            <p>{event.commentBody}</p>
-            {event.compileOutcome && (
-              <div className="compile-outcome">
-                <span>{t("feedback.compileOutcome")}</span>
-                {event.compileOutcome}
+          )}
+
+          {push.provenanceChain.length > 0 && (
+            <div className="provenance-chain">
+              <div className="provenance-chain-label">Provenance</div>
+              {push.provenanceChain.map((link) => (
+                <p key={link.upstreamPushId}>
+                  {t("push.provenance.mergedBy", {
+                    name: link.mergedByName,
+                    topic: link.upstreamTopicKey
+                  })}
+                  {" · "}
+                  {t("push.from", { name: link.originalAuthorName })}
+                </p>
+              ))}
+            </div>
+          )}
+
+          <div className="comment-section">
+            <div className="comment-section-head">
+              <h3>{t("feedback.title")}</h3>
+              <span style={{ color: "var(--muted)", fontSize: 11 }}>
+                {pushFeedbacks.length > 0 ? `${pushFeedbacks.length}` : ""}
+              </span>
+            </div>
+
+            {pushFeedbacks.length > 0 && (
+              <div className="comment-list">
+                {pushFeedbacks.map((fb) => (
+                  <div
+                    className={`comment-card ${fb.kind === "merged_up_notice" ? "notice" : ""}`}
+                    key={fb.id}
+                  >
+                    <div className="comment-card-head">
+                      <strong style={{ fontSize: 13 }}>{fb.authorDisplayName}</strong>
+                      <span className={`feedback-pull-chip ${fb.pullStatus}`}>
+                        {t(`feedback.pull.${fb.pullStatus}` as I18nKey)}
+                      </span>
+                    </div>
+                    <p style={{ color: "#344054", fontSize: 13, lineHeight: 1.45, margin: 0 }}>
+                      {fb.body}
+                    </p>
+                    <div className="comment-card-meta">
+                      <span>
+                        {fb.kind === "merged_up_notice"
+                          ? t("feedback.kind.merged_up_notice")
+                          : t(`feedback.visibility.${fb.visibility}` as I18nKey)}
+                      </span>
+                      <span>{fb.createdAt}</span>
+                      {fb.propagatesToUpstream && (
+                        <span className="comment-propagates">↑ {t("feedback.propagates")}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
             )}
-            <div className="feedback-event-meta">
-              <code>{event.pushRouteKey}</code>
-              <code>{event.targetLocalSignalId}</code>
-              <code>{event.cursor}</code>
+
+            <div className="comment-composer">
+              <textarea
+                aria-label={t("feedback.add.placeholder")}
+                onChange={(e) => onCommentChange(e.target.value)}
+                placeholder={t("feedback.add.placeholder")}
+                value={newComment}
+              />
+              <div className="comment-composer-footer">
+                <select
+                  aria-label="Visibility"
+                  onChange={(e) => onVisibilityChange(e.target.value as "private" | "topic_visible")}
+                  value={commentVisibility}
+                >
+                  <option value="private">{t("feedback.visibility.private")}</option>
+                  <option value="topic_visible">{t("feedback.visibility.topic_visible")}</option>
+                </select>
+                <button
+                  aria-label={t("feedback.add.send")}
+                  className="secondary-button"
+                  onClick={onSendComment}
+                  type="button"
+                >
+                  {t("feedback.add.send")}
+                </button>
+              </div>
             </div>
-            <button className="secondary-button" onClick={() => onOpenTarget(event)} type="button">
-              {t("feedback.openSourceSignal")}
-            </button>
-          </article>
-        )) : (
-          <div className="empty-state compact">{t("feedback.empty")}</div>
-        )}
-      </div>
-    </section>
-  );
-}
 
-function SignalCommentThread({
-  comments,
-  events,
-  item,
-  selectedSection,
-  t
-}: {
-  comments: SignalComment[];
-  events: FeedbackEvent[];
-  item: ReviewItem;
-  selectedSection?: WeeklyTemplateSection;
-  t: TFunction;
-}) {
-  const selectedSectionComments = comments.filter(
-    (comment) => !comment.targetSectionKey || comment.targetSectionKey === selectedSection?.key
-  );
-  const visibleComments = selectedSectionComments.length > 0 ? selectedSectionComments : comments;
-
-  return (
-    <section className="signal-comments detail-section" aria-label={t("comments.aria")}>
-      <div className="signal-comments-head">
-        <div>
-          <h3>{t("comments.title")}</h3>
-          <p>{t("comments.description")}</p>
-        </div>
-        <span>{t("comments.events", { count: events.length })}</span>
-      </div>
-
-      {visibleComments.length > 0 ? (
-        <div className="comment-list">
-          {visibleComments.map((comment) => (
-            <article className="comment-card" key={comment.id}>
-              <div>
-                <strong>{comment.authorName}</strong>
-                <span>
-                  {comment.authorRole} · {comment.createdAt}
-                  {comment.targetSectionKey ? ` · ${comment.targetSectionKey}` : ""}
+            {push.status !== "merged_up" && parentKey && (
+              <div className="merge-up-bar">
+                <button
+                  aria-label={t("feedback.mergeUp.button")}
+                  className="merge-up-button"
+                  onClick={() => onMergeUp(push)}
+                  type="button"
+                >
+                  <GitMerge size={14} />
+                  {t("feedback.mergeUp.button")}
+                </button>
+                <span className="merge-up-target-label">
+                  {t("feedback.mergeUp.target", { target: parentKey })}
                 </span>
               </div>
-              <p>{comment.body}</p>
-              <div className="comment-meta">
-                <span>{t(feedbackVisibilityLabelKeys[comment.visibility])}</span>
-                {comment.requestedNextStep && <span>{comment.requestedNextStep}</span>}
-                <span>
-                  {comment.emitsFeedbackEvent ? t("comments.emitFeedbackEvent") : t("comments.picNoteOnly")}
-                </span>
-              </div>
-            </article>
-          ))}
+            )}
+          </div>
         </div>
-      ) : (
-        <div className="empty-state compact">{t("comments.empty", { title: item.title })}</div>
       )}
-    </section>
+    </div>
   );
 }
 
-function SyncContractCard({
-  events,
-  item,
-  selectedSection,
+function ActivitySurface({
+  activityTab,
+  feedbacks: allFeedbacks,
+  onTabChange,
+  pushes: allPushes,
   t
 }: {
-  events: FeedbackEvent[];
-  item: ReviewItem;
-  selectedSection?: WeeklyTemplateSection;
+  activityTab: ActivityTab;
+  feedbacks: Feedback[];
+  onTabChange: (tab: ActivityTab) => void;
+  pushes: Push[];
   t: TFunction;
 }) {
-  const nextCursor = events[0]?.cursor ?? "cursor-next";
+  const received = allFeedbacks.filter((fb) => fb.propagatesToUpstream || fb.pullStatus === "pending");
+  const sent = allFeedbacks.filter((fb) => fb.kind === "comment");
+  const displayList = activityTab === "received" ? received : sent;
+
   return (
-    <details className="sync-contract-card">
-      <summary>{t("sync.summary")}</summary>
-      <p>
-        {selectedSection
-          ? t("sync.description.section", {
-              contributor: item.contributor,
-              sectionLabel: selectedSection.label
-            })
-          : t("sync.description.signal", { contributor: item.contributor })}
-      </p>
-      <div className="sync-contract-grid">
-        <span>
-          <strong>POST /merge-requests</strong>
-          {item.pushRouteKey}
-        </span>
-        <span>
-          <strong>GET /feedbacks</strong>
-          {t("sync.since", { cursor: nextCursor })}
-        </span>
-        <span>
-          <strong>{t("sync.targetLocalSignal")}</strong>
-          {item.targetLocalSignalId}
-        </span>
-        <span>
-          <strong>{t("sync.portalSource")}</strong>
-          {item.portalMergeRequestId}
-        </span>
+    <div className="activity-surface" aria-label={t("surface.activity.title")}>
+      <div>
+        <p className="eyebrow">{t("app.eyebrow")}</p>
+        <h2>{t("surface.activity.title")}</h2>
       </div>
-    </details>
+      <div className="activity-tabs" role="tablist">
+        <button
+          aria-selected={activityTab === "received"}
+          className={activityTab === "received" ? "active" : ""}
+          onClick={() => onTabChange("received")}
+          role="tab"
+          type="button"
+        >
+          {t("activity.received")}
+          {received.length > 0 && (
+            <span style={{ background: "#eaf1ff", borderRadius: 999, color: "var(--blue)", fontSize: 11, fontWeight: 850, marginLeft: 6, padding: "2px 6px" }}>
+              {received.length}
+            </span>
+          )}
+        </button>
+        <button
+          aria-selected={activityTab === "sent"}
+          className={activityTab === "sent" ? "active" : ""}
+          onClick={() => onTabChange("sent")}
+          role="tab"
+          type="button"
+        >
+          {t("activity.sent")}
+        </button>
+      </div>
+
+      {displayList.length === 0 ? (
+        <div className="empty-state compact">{t("activity.empty")}</div>
+      ) : (
+        <div className="activity-list">
+          {displayList.map((fb) => {
+            const targetPush = allPushes.find((p) => p.id === fb.targetPushId);
+            return (
+              <div className="activity-card" key={fb.id}>
+                <div className="activity-card-head">
+                  <strong style={{ fontSize: 13 }}>
+                    {t("activity.feedback.from", { name: fb.authorDisplayName })}
+                  </strong>
+                  <span className={`feedback-pull-chip ${fb.pullStatus}`}>
+                    {t(`feedback.pull.${fb.pullStatus}` as I18nKey)}
+                  </span>
+                </div>
+                {targetPush && (
+                  <div style={{ color: "var(--muted)", fontSize: 12 }}>
+                    {t("activity.feedback.on", { title: targetPush.title })}
+                  </div>
+                )}
+                <p style={{ color: "#344054", fontSize: 13, lineHeight: 1.45, margin: 0 }}>
+                  {fb.body}
+                </p>
+                <div style={{ color: "var(--muted)", fontSize: 11 }}>
+                  {fb.createdAt} · {fb.targetTopicKey}
+                  {fb.propagatesToUpstream && (
+                    <span style={{ color: "var(--green)", fontWeight: 850, marginLeft: 8 }}>
+                      ↑ {t("feedback.propagates")}
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 }
 
-function WeeklyTemplateCoverage({
-  sections,
-  selectedKey,
-  topicGroupKey,
-  week,
-  onSelect,
-  t
-}: {
-  sections: WeeklyTemplateSection[];
-  selectedKey?: string;
-  topicGroupKey: string;
-  week: string;
-  onSelect: (section: WeeklyTemplateSection) => void;
-  t: TFunction;
-}) {
-  const stateCounts = sections.reduce<Record<TemplateSectionState, number>>(
-    (counts, section) => ({
-      ...counts,
-      [section.state]: counts[section.state] + 1
-    }),
-    { ready: 0, weak: 0, missing: 0, conflict: 0, accepted: 0 }
-  );
-
-  return (
-    <section className="template-coverage detail-section" aria-label={t("coverage.aria")}>
-      <div className="template-coverage-head">
-        <div>
-          <h3>{t("coverage.title")}</h3>
-          <p>{t("coverage.description", { topicGroupKey, week })}</p>
-        </div>
-        <div className="coverage-state-summary" aria-label={t("coverage.states.aria")}>
-          {(Object.keys(stateCounts) as TemplateSectionState[]).map((state) => (
-            <span className={`section-state ${state}`} key={state}>
-              {t(sectionStateLabelKeys[state])} {stateCounts[state]}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div className="coverage-table" role="table" aria-label={t("coverage.table.aria")}>
-        <div className="coverage-row coverage-header" role="row">
-          <span>{t("coverage.column.templateSection")}</span>
-          <span>{t("coverage.column.direction")}</span>
-          <span>{t("coverage.column.status")}</span>
-          <span>{t("coverage.column.source")}</span>
-          <span>{t("coverage.column.mergeOutput")}</span>
-        </div>
-        {sections.map((section) => (
-          <button
-            className={`coverage-row ${selectedKey === section.key ? "selected" : ""}`}
-            key={section.key}
-            onClick={() => onSelect(section)}
-            role="row"
-            type="button"
-          >
-            <span>
-              <strong>{section.label}</strong>
-              <small>{section.summary}</small>
-            </span>
-            <span>{section.direction}</span>
-            <span>
-              <em className={`section-state ${section.state}`}>
-                {t(sectionStateLabelKeys[section.state])}
-              </em>
-              <small>{t("coverage.evidencePrefix", { evidence: section.evidence })}</small>
-            </span>
-            <span>
-              {section.sourceMembers.join(", ")}
-              <small>{section.sourceReports.join(", ")}</small>
-            </span>
-            <span>{section.mergeOutput}</span>
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
+// ─── Admin surface (topic tree + settings) ───────────────────────────────────
 
 type TopicGroupDraft = {
   key: string;
@@ -1074,6 +671,7 @@ type TopicGroupDraft = {
   members: TopicMember[];
   description: string;
   mergeTargetKey: string;
+  cadence: TopicCadence;
 };
 
 const topicLevelOrder: TopicLevel[] = ["L1", "L2", "L3"];
@@ -1083,14 +681,13 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
   const [selectedKey, setSelectedKey] = useState(initialSelectedKey ?? seedTopicGroups[0]?.key ?? "");
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => topicKeysWithChildren(seedTopicGroups));
   const [query, setQuery] = useState("");
-  const selectedGroup = groups.find((group) => group.key === selectedKey) ?? groups[0];
+  const selectedGroup = groups.find((g) => g.key === selectedKey) ?? groups[0];
   const [draft, setDraft] = useState<TopicGroupDraft>(() =>
     selectedGroup ? toTopicGroupDraft(selectedGroup) : emptyTopicGroupDraft()
   );
-  const [notice, setNotice] = useState<{
-    key: I18nKey;
-    values?: Record<string, string | number>;
-  }>({ key: "admin.notice.ready" });
+  const [notice, setNotice] = useState<{ key: I18nKey; values?: Record<string, string | number> }>({
+    key: "admin.notice.ready"
+  });
 
   useEffect(() => {
     if (!selectedGroup && groups[0]) setSelectedKey(groups[0].key);
@@ -1107,9 +704,11 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
     setExpandedKeys((current) => new Set([...current, ...ancestors]));
   }, [groups, selectedGroup?.id, selectedGroup?.key]);
 
-  const rootGroups = useMemo(() => sortTopicGroups(groups.filter((group) => !group.parentKey)), [groups]);
-  const children = selectedGroup ? sortTopicGroups(groups.filter((group) => group.parentKey === selectedGroup.key)) : [];
-  const parentGroup = selectedGroup?.parentKey ? groups.find((group) => group.key === selectedGroup.parentKey) : undefined;
+  const rootGroups = useMemo(() => sortTopicGroups(groups.filter((g) => !g.parentKey)), [groups]);
+  const children = selectedGroup ? sortTopicGroups(groups.filter((g) => g.parentKey === selectedGroup.key)) : [];
+  const parentGroup = selectedGroup?.parentKey
+    ? groups.find((g) => g.key === selectedGroup.parentKey)
+    : undefined;
   const canInsertChild = Boolean(selectedGroup && nextTopicLevel(selectedGroup.level));
 
   function addRootTopic() {
@@ -1123,11 +722,8 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
   function insertChildTopic() {
     if (!selectedGroup) return;
     const level = nextTopicLevel(selectedGroup.level);
-    /* v8 ignore start -- the Insert Child control is disabled for L3 Topic Groups in the rendered UI. */
-    if (!level) {
-      setNotice({ key: "admin.notice.l3NoChildren" });
-      return;
-    }
+    /* v8 ignore start -- Insert Child is disabled for L3 in the UI. */
+    if (!level) { setNotice({ key: "admin.notice.l3NoChildren" }); return; }
     /* v8 ignore stop */
     const group = createTopicGroup(groups, selectedGroup);
     setGroups((current) => [...current, group]);
@@ -1139,21 +735,18 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
   function saveTopicGroup() {
     if (!selectedGroup) return;
     const nextKey = normalizeTopicGroupKey(draft.key);
-    if (!nextKey) {
-      setNotice({ key: "admin.notice.keyRequired" });
-      return;
-    }
-    if (groups.some((group) => group.id !== selectedGroup.id && group.key === nextKey)) {
+    if (!nextKey) { setNotice({ key: "admin.notice.keyRequired" }); return; }
+    if (groups.some((g) => g.id !== selectedGroup.id && g.key === nextKey)) {
       setNotice({ key: "admin.notice.keyUnique" });
       return;
     }
-    const nextMembers = draft.members.map((member) => ({
-      ...member,
-      key: normalizeMemberKey(member.key || member.name),
-      name: member.name.trim() || member.key,
+    const nextMembers = draft.members.map((m) => ({
+      ...m,
+      key: normalizeMemberKey(m.key || m.name),
+      name: m.name.trim() || m.key,
       active: true
     }));
-    const memberKeys = nextMembers.map((member) => member.key).filter(Boolean);
+    const memberKeys = nextMembers.map((m) => m.key).filter(Boolean);
     if (new Set(memberKeys).size !== memberKeys.length) {
       setNotice({ key: "admin.notice.memberKeysUnique" });
       return;
@@ -1164,19 +757,22 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
       key: nextKey,
       name: draft.name.trim() || nextKey,
       pic: draft.pic.trim() || "Unassigned",
+      cadence: draft.cadence,
       memberCount: nextMembers.length,
       members: nextMembers,
       description: draft.description.trim(),
-      mergeTargetKey: selectedGroup.level === "L1" ? undefined : normalizeTopicGroupKey(draft.mergeTargetKey) || selectedGroup.parentKey
+      mergeTargetKey:
+        selectedGroup.level === "L1"
+          ? undefined
+          : normalizeTopicGroupKey(draft.mergeTargetKey) || selectedGroup.parentKey
     };
-
     setGroups((current) =>
-      current.map((group) => {
-        if (group.id === selectedGroup.id) return nextGroup;
+      current.map((g) => {
+        if (g.id === selectedGroup.id) return nextGroup;
         return {
-          ...group,
-          parentKey: group.parentKey === oldKey ? nextKey : group.parentKey,
-          mergeTargetKey: group.mergeTargetKey === oldKey ? nextKey : group.mergeTargetKey
+          ...g,
+          parentKey: g.parentKey === oldKey ? nextKey : g.parentKey,
+          mergeTargetKey: g.mergeTargetKey === oldKey ? nextKey : g.mergeTargetKey
         };
       })
     );
@@ -1187,9 +783,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
   function updateDraftMember(index: number, patch: Partial<TopicMember>) {
     setDraft((current) => ({
       ...current,
-      members: current.members.map((member, memberIndex) =>
-        memberIndex === index ? { ...member, ...patch } : member
-      )
+      members: current.members.map((m, i) => (i === index ? { ...m, ...patch } : m))
     }));
   }
 
@@ -1198,13 +792,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
       ...current,
       members: [
         ...current.members,
-        {
-          id: `mem-${Date.now()}`,
-          key: "new-member",
-          name: "New member",
-          role: "Member",
-          active: true
-        }
+        { id: `mem-${Date.now()}`, key: "new-member", name: "New member", role: "Member", active: true }
       ]
     }));
     setNotice({ key: "admin.notice.memberAdded" });
@@ -1213,18 +801,15 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
   function removeDraftMember(index: number) {
     setDraft((current) => ({
       ...current,
-      members: current.members.filter((_, memberIndex) => memberIndex !== index)
+      members: current.members.filter((_, i) => i !== index)
     }));
     setNotice({ key: "admin.notice.memberRemoved" });
   }
 
   function deleteTopicGroup() {
     if (!selectedGroup) return;
-    if (children.length > 0) {
-      setNotice({ key: "admin.notice.deleteChildrenFirst" });
-      return;
-    }
-    const remaining = groups.filter((group) => group.id !== selectedGroup.id);
+    if (children.length > 0) { setNotice({ key: "admin.notice.deleteChildrenFirst" }); return; }
+    const remaining = groups.filter((g) => g.id !== selectedGroup.id);
     const fallback = parentGroup ?? remaining[0];
     setGroups(remaining);
     setSelectedKey(fallback?.key ?? "");
@@ -1234,8 +819,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
   function toggleTopicGroup(key: string) {
     setExpandedKeys((current) => {
       const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
+      if (next.has(key)) next.delete(key); else next.add(key);
       return next;
     });
   }
@@ -1254,17 +838,15 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
               {t("admin.addRoot")}
             </button>
           </div>
-
           <label className="topic-search">
             <Search size={15} />
             <input
               aria-label={t("admin.search.aria")}
-              onChange={(event) => setQuery(event.target.value)}
+              onChange={(e) => setQuery(e.target.value)}
               placeholder={t("admin.search.placeholder")}
               value={query}
             />
           </label>
-
           <div className="topic-tree" role="tree" aria-label={t("admin.tree.aria")}>
             {rootGroups.map((group) => (
               <TopicTreeNode
@@ -1292,7 +874,6 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
                   <h2>{selectedGroup.name}</h2>
                 </div>
               </div>
-
               <div className="topic-toolbar">
                 <button className="secondary-button" disabled={!canInsertChild} onClick={insertChildTopic} type="button">
                   <Plus size={15} />
@@ -1307,17 +888,15 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
                   {t("admin.delete")}
                 </button>
               </div>
-
               <div className="topic-notice">{t(notice.key, notice.values)}</div>
-
               <div className="topic-form-grid">
                 <label>
                   <span>{t("admin.form.topicIdKey")}</span>
-                  <input value={draft.key} onChange={(event) => setDraft({ ...draft, key: event.target.value })} />
+                  <input value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} />
                 </label>
                 <label>
                   <span>{t("admin.form.name")}</span>
-                  <input value={draft.name} onChange={(event) => setDraft({ ...draft, name: event.target.value })} />
+                  <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
                 </label>
                 <label>
                   <span>{t("admin.form.level")}</span>
@@ -1332,19 +911,30 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
                   <input
                     disabled={selectedGroup.level === "L1"}
                     value={draft.mergeTargetKey}
-                    onChange={(event) => setDraft({ ...draft, mergeTargetKey: event.target.value })}
+                    onChange={(e) => setDraft({ ...draft, mergeTargetKey: e.target.value })}
                   />
                 </label>
                 <label>
                   <span>{t("admin.form.picOwner")}</span>
-                  <input value={draft.pic} onChange={(event) => setDraft({ ...draft, pic: event.target.value })} />
+                  <input value={draft.pic} onChange={(e) => setDraft({ ...draft, pic: e.target.value })} />
+                </label>
+                <label>
+                  <span>{t("admin.form.cadence")}</span>
+                  <select
+                    value={draft.cadence}
+                    onChange={(e) => setDraft({ ...draft, cadence: e.target.value as TopicCadence })}
+                    style={{ background: "#ffffff", border: "1px solid #d8dee8", borderRadius: 8, minHeight: 40, padding: "9px 10px" }}
+                  >
+                    {(Object.keys(cadenceLabelKeys) as TopicCadence[]).map((c) => (
+                      <option key={c} value={c}>{t(cadenceLabelKeys[c])}</option>
+                    ))}
+                  </select>
                 </label>
                 <label className="topic-description-field">
                   <span>{t("admin.form.description")}</span>
-                  <textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+                  <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
                 </label>
               </div>
-
               <section className="member-key-section">
                 <div className="member-key-head">
                   <div>
@@ -1369,24 +959,24 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
                       <input
                         aria-label={t("admin.memberName.aria")}
                         value={member.name}
-                        onChange={(event) => updateDraftMember(index, { name: event.target.value })}
+                        onChange={(e) => updateDraftMember(index, { name: e.target.value })}
                       />
                       <input
                         aria-label={t("admin.memberKey.aria")}
                         value={member.key}
-                        onChange={(event) => updateDraftMember(index, { key: event.target.value })}
+                        onChange={(e) => updateDraftMember(index, { key: e.target.value })}
                       />
                       <select
                         aria-label={t("admin.memberRole.aria")}
                         value={member.role}
-                        onChange={(event) =>
-                          updateDraftMember(index, { role: event.target.value as TopicMember["role"] })
-                        }
+                        onChange={(e) => updateDraftMember(index, { role: e.target.value as TopicMember["role"] })}
                       >
                         <option value="PIC">PIC</option>
                         <option value="Member">{t("admin.members.member")}</option>
                       </select>
-                      <code>{normalizeTopicGroupKey(draft.key)}/{normalizeMemberKey(member.key || member.name)}</code>
+                      <code>
+                        {normalizeTopicGroupKey(draft.key)}/{normalizeMemberKey(member.key || member.name)}
+                      </code>
                       <button
                         aria-label={t("admin.removeMember.aria", { name: member.name })}
                         className="icon-danger-button"
@@ -1410,15 +1000,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
 }
 
 function TopicTreeNode({
-  depth,
-  expandedKeys,
-  group,
-  groups,
-  onSelect,
-  onToggle,
-  query,
-  selectedKey,
-  t
+  depth, expandedKeys, group, groups, onSelect, onToggle, query, selectedKey, t
 }: {
   depth: number;
   expandedKeys: Set<string>;
@@ -1430,7 +1012,7 @@ function TopicTreeNode({
   selectedKey: string;
   t: TFunction;
 }) {
-  const children = sortTopicGroups(groups.filter((candidate) => candidate.parentKey === group.key));
+  const children = sortTopicGroups(groups.filter((g) => g.parentKey === group.key));
   const visibleChildren = children.filter((child) => topicSubtreeMatches(child, groups, query));
   const searching = query.trim().length > 0;
   const isExpanded = searching || expandedKeys.has(group.key);
@@ -1439,11 +1021,12 @@ function TopicTreeNode({
 
   return (
     <div className="topic-tree-node" role="treeitem" aria-expanded={hasChildren ? isExpanded : undefined}>
-      <div className={`topic-tree-row ${selectedKey === group.key ? "selected" : ""}`} style={{ paddingLeft: 6 + depth * 18 }}>
+      <div
+        className={`topic-tree-row ${selectedKey === group.key ? "selected" : ""}`}
+        style={{ paddingLeft: 6 + depth * 18 }}
+      >
         <button
-          aria-label={t(isExpanded ? "admin.disclosure.collapse" : "admin.disclosure.expand", {
-            name: group.name
-          })}
+          aria-label={t(isExpanded ? "admin.disclosure.collapse" : "admin.disclosure.expand", { name: group.name })}
           className="topic-disclosure"
           disabled={!hasChildren}
           onClick={() => onToggle(group.key)}
@@ -1481,27 +1064,32 @@ function TopicTreeNode({
   );
 }
 
+function StatusPill({ label, value, tone }: { label: string; value: number; tone: "green" | "red" | "amber" | "blue" }) {
+  return (
+    <span className={`summary-pill ${tone}`}>
+      <strong>{value}</strong>
+      {label}
+    </span>
+  );
+}
+
+// ─── Pure helpers ─────────────────────────────────────────────────────────────
+
 function toTopicGroupDraft(group: TopicGroup): TopicGroupDraft {
   return {
     key: group.key,
     name: group.name,
     pic: group.pic,
-    members: group.members.map((member) => ({ ...member })),
+    members: group.members.map((m) => ({ ...m })),
     description: group.description,
-    mergeTargetKey: group.mergeTargetKey ?? ""
+    mergeTargetKey: group.mergeTargetKey ?? "",
+    cadence: group.cadence
   };
 }
 
-/* v8 ignore next -- seedTopicGroups is non-empty; this is retained as a defensive fallback. */
+/* v8 ignore next */
 function emptyTopicGroupDraft(): TopicGroupDraft {
-  return {
-    key: "",
-    name: "",
-    pic: "",
-    members: [],
-    description: "",
-    mergeTargetKey: ""
-  };
+  return { key: "", name: "", pic: "", members: [], description: "", mergeTargetKey: "", cadence: "weekly" };
 }
 
 function createTopicGroup(groups: TopicGroup[], parent?: TopicGroup): TopicGroup {
@@ -1518,7 +1106,8 @@ function createTopicGroup(groups: TopicGroup[], parent?: TopicGroup): TopicGroup
     members: [],
     description: "",
     mergeTargetKey: parent?.key,
-    weeklyStatus: { pushed: 0, missing: 0, late: 0, needsFeedback: 0 }
+    cadence: parent?.cadence ?? "weekly",
+    inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
   };
 }
 
@@ -1528,7 +1117,7 @@ function nextTopicLevel(level: TopicLevel): TopicLevel | undefined {
 
 function makeUniqueTopicGroupKey(groups: TopicGroup[], baseKey: string): string {
   const base = normalizeTopicGroupKey(baseKey) || "new-topic";
-  const existing = new Set(groups.map((group) => group.key));
+  const existing = new Set(groups.map((g) => g.key));
   if (!existing.has(base)) return base;
   let suffix = 2;
   while (existing.has(`${base}-${suffix}`)) suffix += 1;
@@ -1562,7 +1151,11 @@ function sortTopicGroups(groups: TopicGroup[]): TopicGroup[] {
 }
 
 function topicKeysWithChildren(groups: TopicGroup[]): Set<string> {
-  return new Set(groups.filter((group) => groups.some((candidate) => candidate.parentKey === group.key)).map((group) => group.key));
+  return new Set(
+    groups
+      .filter((g) => groups.some((candidate) => candidate.parentKey === g.key))
+      .map((g) => g.key)
+  );
 }
 
 function topicAncestorKeys(group: TopicGroup, groups: TopicGroup[]): string[] {
@@ -1570,14 +1163,14 @@ function topicAncestorKeys(group: TopicGroup, groups: TopicGroup[]): string[] {
   let parentKey = group.parentKey;
   while (parentKey) {
     ancestors.push(parentKey);
-    parentKey = groups.find((candidate) => candidate.key === parentKey)?.parentKey;
+    parentKey = groups.find((g) => g.key === parentKey)?.parentKey;
   }
   return ancestors;
 }
 
 function topicGroupBreadcrumb(group: TopicGroup, groups: TopicGroup[]): string[] {
   const ancestors = topicAncestorKeys(group, groups)
-    .map((key) => groups.find((candidate) => candidate.key === key)?.name ?? key)
+    .map((key) => groups.find((g) => g.key === key)?.name ?? key)
     .reverse();
   return [...ancestors, group.name];
 }
@@ -1605,93 +1198,6 @@ function topicSubtreeMatches(group: TopicGroup, groups: TopicGroup[], query: str
     .toLowerCase();
   if (haystack.includes(normalized)) return true;
   return groups
-    .filter((candidate) => candidate.parentKey === group.key)
+    .filter((g) => g.parentKey === group.key)
     .some((child) => topicSubtreeMatches(child, groups, query));
-}
-
-function StatusPill({
-  label,
-  value,
-  tone
-}: {
-  label: string;
-  value: number;
-  tone: "green" | "red" | "amber" | "blue";
-}) {
-  return (
-    <span className={`summary-pill ${tone}`}>
-      <strong>{value}</strong>
-      {label}
-    </span>
-  );
-}
-
-function QueueItem({
-  item,
-  selected,
-  onSelect,
-  t
-}: {
-  item: ReviewItem;
-  selected: boolean;
-  onSelect: () => void;
-  t: TFunction;
-}) {
-  const Icon = getItemIcon(item);
-  return (
-    <button className={`queue-item ${selected ? "selected" : ""}`} onClick={onSelect} type="button">
-      <span className="queue-icon">
-        <Icon size={16} />
-      </span>
-      <span className="queue-content">
-        <span className="queue-title">{item.title}</span>
-        <span className="queue-subtitle">
-          {item.contributor} · {item.project} · {item.topicGroupKey}
-        </span>
-        <span className="queue-tags">
-          <span className={`status-chip ${item.status}`}>{t(statusLabelKeys[item.status])}</span>
-          <span>{item.evidenceQuality}</span>
-        </span>
-      </span>
-      {item.status === "rejected" ? <XCircle size={16} /> : <Archive size={16} />}
-    </button>
-  );
-}
-
-function ChildSynthesisCard({ group, t }: { group: TopicGroup; t: TFunction }) {
-  const target = group.mergeTargetKey ?? t("child.parentTopicGroup");
-  return (
-    <article className="child-synthesis-card" aria-label={t("child.aria")}>
-      <div>
-        <strong>{group.name}</strong>
-        <code>{group.key}</code>
-      </div>
-      <p>{t("child.description", { target })}</p>
-      <div className="queue-tags">
-        <span>{group.level}</span>
-        <span>{group.pic}</span>
-        <span>{t("child.pushed", { count: group.weeklyStatus.pushed })}</span>
-      </div>
-    </article>
-  );
-}
-
-function InfoBlock({
-  label,
-  value,
-  icon
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div className="info-block">
-      <span>
-        {icon}
-        {label}
-      </span>
-      <strong>{value}</strong>
-    </div>
-  );
 }

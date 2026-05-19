@@ -48,17 +48,17 @@ describe("Merge Portal i18n", () => {
     const zh = createTranslator("zh");
     const id = createTranslator("id");
 
-    expect(zh("surface.desk.title")).toBe("PIC 周报综合驾驶舱");
-    expect(id("surface.desk.title")).toBe("Kokpit Sintesis Mingguan PIC");
-    expect(zh("scope.week", { week: "2026-W20" })).toBe("周次：2026-W20");
-    expect(id("source.items.count", { count: 3 })).toBe("3 item");
+    expect(zh("surface.desk.title")).toBe("话题工作台");
+    expect(id("surface.desk.title")).toBe("Meja Topik");
+    expect(zh("scope.cadence", { cadence: "每周" })).toBe("节奏：每周");
+    expect(id("push.from", { name: "Kai" })).toBe("Dari Kai");
   });
 
   it("leaves unresolved interpolation tokens in place", () => {
     const t = createTranslator("en");
 
-    expect(t("scope.week")).toBe("Week: {week}");
-    expect(t("scope.week", {})).toBe("Week: {week}");
+    expect(t("scope.cadence")).toBe("Cadence: {cadence}");
+    expect(t("scope.cadence", {})).toBe("Cadence: {cadence}");
   });
 
   it("falls back to English for a missing dictionary value", () => {
