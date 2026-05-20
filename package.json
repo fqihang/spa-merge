@@ -5,7 +5,8 @@
   "description": "S Personal Assistance, a local-first Mac office memory assistant.",
   "main": "src/electron/main.cjs",
   "scripts": {
-    "dev": "concurrently -k -n vite,spa -c cyan,green \"vite --host 127.0.0.1 --port 5173 --strictPort\" \"wait-on http://127.0.0.1:5173 && node scripts/run-spa-electron.cjs\"",
+    "dev": "concurrently -k -n vite,spa -c cyan,green \"vite --host 127.0.0.1 --port ${SPA_VITE_PORT:-5173} --strictPort\" \"wait-on http://127.0.0.1:${SPA_VITE_PORT:-5173} && node scripts/run-spa-electron.cjs\"",
+    "dev:app": "SPA_VITE_PORT=5175 SPA_API_PORT=37622 node scripts/spa-dev-control.cjs fresh",
     "dev:doctor": "node scripts/spa-dev-control.cjs doctor",
     "dev:clean": "node scripts/spa-dev-control.cjs clean",
     "dev:fresh": "node scripts/spa-dev-control.cjs fresh",

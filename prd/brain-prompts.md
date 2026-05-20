@@ -1,6 +1,6 @@
 # SPA Brain Prompt Requirements
 
-Last updated: 2026-05-19
+Last updated: 2026-05-20
 
 ## Purpose
 
@@ -107,6 +107,7 @@ Behavior requirements:
 - Classify whether input is more like progress, risk, idea, case, decision, todo, knowledge gap, or note.
 - Extract 1 to 5 knowledge tags.
 - Extract project/topic classification tags.
+- Project/topic classification tags must be selected from existing configured Projects/Topics or Project/Topic key hints provided by SPA. The model must not invent a new Topic name as a classification tag.
 - Produce a restrained one-sentence summary.
 - Avoid exaggeration and fabrication.
 - Respect configured Project/Topic routing keys as classification context when they are provided by the local system. Treat key matches as evidence-backed hints, not model guesses.
@@ -128,6 +129,7 @@ Behavior requirements:
 - When the result is used as the Lead title, display it as `clipboard:<specific title>(from AI)`.
 - For screenshots/images, use vision input when the active provider supports it; otherwise rely only on preview metadata and remain conservative.
 - Do not fabricate business facts, projects, or topics that are not visible in the content.
+- Do not create new Topic names. `classification_tags` may only contain existing configured Project/Topic labels supplied by SPA context; if none clearly match, return `[]`.
 - Return at most 5 knowledge tags and at most 3 classification/project-topic tags.
 - If Brain is unavailable or the output is invalid, fallback local naming is allowed and should not block the user-confirmed save.
 

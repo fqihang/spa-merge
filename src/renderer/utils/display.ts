@@ -54,13 +54,6 @@ export function languageLabelKey(language: LanguageCode): TranslationKey {
 
 // ─── View / nav helpers ────────────────────────────────────────────────────────
 
-export function listCount(view: ViewKey, projects: number, leads: number, threads: number, entries: number): number {
-  if (view === "projects") return projects;
-  if (view === "inbox") return leads;
-  if (view === "ideas" || view === "gaps") return threads;
-  return entries;
-}
-
 export function listLabel(view: ViewKey, t: Translator = fallbackT): string {
   if (view === "projects") return t("list.projects");
   if (view === "inbox") return t("list.leads");
@@ -85,12 +78,6 @@ export function knowledgeDetailTitle(view: KnowledgeDetailView, t: Translator = 
   if (view === "evidence") return t("view.noteDetail.title");
   if (view === "ideas") return t("view.ideaDetail.title");
   return t("view.gapDetail.title");
-}
-
-export function knowledgeDetailSubtitle(view: KnowledgeDetailView, t: Translator = fallbackT): string {
-  if (view === "evidence") return t("view.noteDetail.subtitle");
-  if (view === "ideas") return t("view.ideaDetail.subtitle");
-  return t("view.gapDetail.subtitle");
 }
 
 // ─── Chat ──────────────────────────────────────────────────────────────────────

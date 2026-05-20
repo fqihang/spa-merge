@@ -26,6 +26,14 @@ npm install
 npm run dev
 ```
 
+For a convenient local app restart on this machine, use the experience script:
+
+```bash
+npm run dev:app
+```
+
+It clears existing SPA dev processes from this workspace, then starts the renderer on `http://127.0.0.1:5175/` and the local core API on `http://127.0.0.1:37622`.
+
 The dev command launches a local `SPA.app` shell, so macOS Dock, menu bar, and window naming show the product name instead of the runtime name. It also starts a local core service on:
 
 ```txt
@@ -107,7 +115,6 @@ PATCH /brain/config
 GET /brain/prompts
 PATCH /brain/prompts
 POST /brain/test
-GET /dashboard
 GET /projects
 POST /projects
 PATCH /projects/:id

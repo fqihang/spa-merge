@@ -150,8 +150,6 @@ export interface Project {
   description: string;
   kind: ProjectKind;
   status: "active" | "paused" | "archived";
-  entry_count: number;
-  latest_entry_at?: string;
 }
 
 export interface ProjectInput {
@@ -371,15 +369,6 @@ export interface EntryFilters {
   occurred_from?: string;
   occurred_to?: string;
   limit?: number;
-}
-
-export interface Dashboard {
-  todayCount: number;
-  inboxCount: number;
-  weekCount: number;
-  projectCount: number;
-  openGaps: number;
-  evidenceCount: number;
 }
 
 export interface WeeklyDraftInput {

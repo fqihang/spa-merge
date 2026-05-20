@@ -19,7 +19,7 @@ that accept a `db: Database.Database` argument, removing the need for the class.
 | File | Domain | Key methods |
 |------|--------|-------------|
 | `leads.ts` | Lead CRUD + inbound routing | `createLead`, `listLeads`, `patchLead`, `processLead`, `createInboundMessage`, `routeInboundMessage` |
-| `entries.ts` | MemoryEntry CRUD | `capture`, `listEntries`, `patchEntry`, `getDashboard` |
+| `entries.ts` | MemoryEntry CRUD | `capture`, `listEntries`, `patchEntry` |
 | `projects.ts` | Project + ProjectTopicKey | `createProject`, `listProjects`, `patchProject`, `deleteProject`, `createTopicKey`, `matchTopicKeys` |
 | `threads.ts` | Thread CRUD | `createThread`, `listThreads`, `patchThread`, `mergeThread` |
 | `reports.ts` | WeeklyReport + Template | `createWeeklyReport`, `listWeeklyReports`, `patchWeeklyReport`, `createTemplate`, `listTemplates`, `buildWeeklyDraft` |

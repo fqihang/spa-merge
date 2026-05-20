@@ -191,12 +191,10 @@ import {
   projectStatusLabel,
   weeklyStatusLabel,
   languageLabelKey,
-  listCount,
   listLabel,
   listFirstGridClass,
   isKnowledgeDetailView,
   knowledgeDetailTitle,
-  knowledgeDetailSubtitle,
   chatModeIcon,
   createLocalId,
   truncateText,
@@ -488,19 +486,6 @@ export default function App() {
           : isKnowledgeDetailOpen
             ? knowledgeDetailTitle(activeView, t)
           : t(pageCopy.titleKey));
-  const workspaceSubtitle =
-    activeProject
-      ? t("view.project.subtitle")
-      : activeView === "agent"
-        ? t(agentCopy.subtitleKey)
-        : activeView === "inbox" && inboxCreateOpen
-          ? t("view.inboxCreate.subtitle")
-          : activeView === "inbox" && inboxDetailOpen
-            ? t("view.inboxDetail.subtitle")
-          : isKnowledgeDetailOpen
-            ? knowledgeDetailSubtitle(activeView, t)
-          : t(pageCopy.subtitleKey);
-
   const filteredEntries = useMemo(() => {
     const queryText = activeView === "evidence" || activeView === "archive" ? query.trim().toLocaleLowerCase() : "";
 
@@ -595,17 +580,25 @@ export default function App() {
     }
   }
 
-  async function checkClipboardCandidate(options: { force?: boolean } = {}) {
-    if (!window.poa?.readClipboardCandidate) return;
+  async function checkClipboardCandidate(options: { force?: boolean; surfaceEmpty?: boolean } = {}) {
+    if (!window.poa?.readClipboardCandidate) {
+      if (options.surfaceEmpty) setError("Clipboard capture is available in the desktop app.");
+      return;
+    }
     try {
       const candidate = await window.poa.readClipboardCandidate();
-      if (!candidate) return;
+      if (!candidate) {
+        if (options.surfaceEmpty) setError("No text, link, image, or document reference found in clipboard.");
+        return;
+      }
       if (!options.force && candidate.signature === lastClipboardSignatureRef.current) return;
       if (!options.force && window.localStorage.getItem(clipboardDismissedKey(candidate.signature))) return;
       lastClipboardSignatureRef.current = candidate.signature;
+      setError(undefined);
       setClipboardCandidate(candidate);
     } catch {
       // Clipboard preview is opportunistic; failing to read it should never block the app.
+      if (options.surfaceEmpty) setError("Read clipboard failed.");
     }
   }
 
@@ -783,7 +776,7 @@ export default function App() {
       setActiveProject(project.name);
       await refresh();
     } catch (createError) {
-      setError(createError instanceof Error ? createError.message : "Create project failed.");
+      setError(createError instanceof Error ? createError.message : "Create topic failed.");
     } finally {
       setSaving(false);
     }
@@ -798,14 +791,14 @@ export default function App() {
       setActiveProject(project.name);
       await refresh();
     } catch (saveError) {
-      setError(saveError instanceof Error ? saveError.message : "Save project failed.");
+      setError(saveError instanceof Error ? saveError.message : "Save topic failed.");
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDeleteProject(project: Project) {
-    const confirmed = window.confirm(`Delete project "${project.name}"? Existing entries will keep their memory and lose this project context.`);
+    const confirmed = window.confirm(`Delete topic "${project.name}"? Existing entries will keep their memory and lose this topic context.`);
     if (!confirmed) return;
 
     setSaving(true);
@@ -816,7 +809,7 @@ export default function App() {
       setActiveProject(undefined);
       await refresh();
     } catch (deleteError) {
-      setError(deleteError instanceof Error ? deleteError.message : "Delete project failed.");
+      setError(deleteError instanceof Error ? deleteError.message : "Delete topic failed.");
     } finally {
       setSaving(false);
     }
@@ -1037,7 +1030,6 @@ export default function App() {
                               type="button"
                             >
                               <span>{project.name}</span>
-                              <b>{project.entry_count}</b>
                             </button>
                           ))}
                           {activeSidebarProjects.length === 0 ? <div className="nav-project-empty">{t("common.noActiveProjects")}</div> : null}
@@ -1131,7 +1123,6 @@ export default function App() {
         <header className="topbar">
           <div>
             <h1>{workspaceTitle}</h1>
-            <p className="view-subtitle">{workspaceSubtitle}</p>
           </div>
           <div className="topbar-actions">
             {showBackToList ? (
@@ -1140,19 +1131,27 @@ export default function App() {
                 <span>{activeView === "inbox" ? t("common.backToInbox") : t("common.backToList")}</span>
               </button>
             ) : activeView === "inbox" ? (
-              <button
-                className="primary-button"
-                type="button"
-                onClick={() => {
-                  setInboxCreateOpen(true);
-                  setInboxDetailOpen(false);
-                  setKnowledgeDetailOpen(false);
-                  window.setTimeout(() => captureRef.current?.focus(), 80);
-                }}
-              >
-                <Plus size={16} />
-                <span>{t("common.newLeadNote")}</span>
-              </button>
+              <>
+                {isDesktopShell ? (
+                  <button className="mini-button" disabled={saving} type="button" onClick={() => void checkClipboardCandidate({ force: true, surfaceEmpty: true })}>
+                    <ClipboardList size={16} />
+                    <span>{t("common.clipboard")}</span>
+                  </button>
+                ) : null}
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={() => {
+                    setInboxCreateOpen(true);
+                    setInboxDetailOpen(false);
+                    setKnowledgeDetailOpen(false);
+                    window.setTimeout(() => captureRef.current?.focus(), 80);
+                  }}
+                >
+                  <Plus size={16} />
+                  <span>{t("common.newLeadNote")}</span>
+                </button>
+              </>
             ) : null}
             {showSearch ? (
               <div className="search-box">
@@ -1271,6 +1270,7 @@ export default function App() {
               onCreate={handleCreateProject}
               onSave={handleSaveProject}
               onDelete={handleDeleteProject}
+              t={t}
             />
           </section>
         ) : (
@@ -1278,7 +1278,6 @@ export default function App() {
           <div className={activeView === "inbox" ? "list-pane inbox-mail-pane" : isKnowledgeDetailView(activeView) ? "list-pane list-first-pane" : "list-pane"}>
             <div className="pane-header">
               <div>
-                <strong>{listCount(activeView, filteredProjects.length, filteredLeads.length, filteredThreads.length, filteredEntries.length)}</strong>
                 <span>{listLabel(activeView, t)}</span>
               </div>
               {activeView === "projects" ? (
@@ -1291,7 +1290,7 @@ export default function App() {
                   }}
                 >
                   <Plus size={15} />
-                  <span>{t("common.new")}</span>
+                  <span>{t("common.createProject")}</span>
                 </button>
               ) : (
                 <Tags size={17} />
@@ -1312,13 +1311,9 @@ export default function App() {
                     >
                       <div className="entry-row-top">
                         <span className={`project-status status-${project.status}`}>{projectStatusLabel(project.status, t)}</span>
-                        <time>{project.latest_entry_at ? formatShortDate(project.latest_entry_at) : t("common.noEntries")}</time>
                       </div>
                       <strong>{project.name}</strong>
                       <p>{project.description || t("common.noDescription")}</p>
-                      <div className="entry-row-bottom">
-                        <span>{t("project.entries")}: {project.entry_count}</span>
-                      </div>
                     </button>
                   ))}
                   {filteredProjects.length === 0 ? (
@@ -1449,6 +1444,7 @@ export default function App() {
                   onCreate={handleCreateProject}
                   onSave={handleSaveProject}
                   onDelete={handleDeleteProject}
+                  t={t}
                 />
               ) : (
                 <ProjectPanel
@@ -2356,6 +2352,75 @@ function LeadCaptureForm({
   );
 }
 
+function clipboardDismissedKey(signature: string): string {
+  return `spa.clipboard.dismissed.${signature}`;
+}
+
+function clipboardCaptureSource(kind: ClipboardCaptureCandidate["kind"]): string {
+  return `clipboard:${kind}`;
+}
+
+function clipboardCaptureTags(kind: ClipboardCaptureCandidate["kind"]): string[] {
+  return ["clipboard", kind];
+}
+
+function mergeClipboardTags(primary: string[] = [], fallback: string[] = []): string[] {
+  return [...new Set([...primary, ...fallback].map((tag) => tag.trim()).filter(Boolean))];
+}
+
+function clipboardCaptureContent(candidate: ClipboardCaptureCandidate): string {
+  if (candidate.kind === "document") {
+    return candidate.text || `Local document reference\nName: ${candidate.filename ?? "Untitled document"}\nPath: ${candidate.path ?? ""}`.trim();
+  }
+  return candidate.kind === "image" ? candidate.preview : candidate.text;
+}
+
+function clipboardJudgeMeta(judge: ClipboardJudgeResponse): Record<string, unknown> {
+  return {
+    source: judge.source,
+    confidence: judge.confidence,
+    provider: judge.provider,
+    model: judge.model,
+    reason: judge.reason
+  };
+}
+
+async function safeJudgeClipboard(candidate: ClipboardCaptureCandidate): Promise<ClipboardJudgeResponse> {
+  const fallbackTitle = candidate.kind === "image" ? "Clipboard screenshot" : summarizeClipboardTitle(clipboardCaptureContent(candidate));
+  const fallback: ClipboardJudgeResponse = {
+    title: fallbackTitle,
+    summary: candidate.preview || fallbackTitle,
+    knowledge_tags: clipboardCaptureTags(candidate.kind),
+    classification_tags: [],
+    confidence: "medium",
+    source: "fallback",
+    reason: "Local fallback used when clipboard judge is unavailable."
+  };
+
+  try {
+    return await judgeClipboard({
+      kind: candidate.kind,
+      text: candidate.kind === "image" ? undefined : candidate.text,
+      preview: candidate.preview,
+      data_url: candidate.kind === "image" ? candidate.dataUrl : undefined,
+      mime_type: candidate.kind === "image" ? candidate.mimeType : undefined,
+      filename: candidate.kind === "document" ? candidate.filename : undefined,
+      path: candidate.kind === "document" ? candidate.path : undefined
+    });
+  } catch {
+    return fallback;
+  }
+}
+
+function summarizeClipboardTitle(content: string): string {
+  const firstLine = content
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean);
+  if (!firstLine) return "Clipboard note";
+  return firstLine.length > 72 ? `${firstLine.slice(0, 69)}...` : firstLine;
+}
+
 function ClipboardCapturePrompt({
   candidate,
   disabled,
@@ -2422,6 +2487,38 @@ function ClipboardCapturePrompt({
       </section>
     </div>
   );
+}
+
+function whiteboardSaveStateLabel(state: "saved" | "dirty" | "saving" | "error", t: Translator): string {
+  switch (state) {
+    case "dirty":
+      return t("status.draft");
+    case "saving":
+      return t("brand.syncing");
+    case "error":
+      return "Save failed";
+    case "saved":
+    default:
+      return "Saved";
+  }
+}
+
+function whiteboardCardTypeLabel(type: WhiteboardCard["type"], t: Translator): string {
+  switch (type) {
+    case "knowledge_ref":
+      return t("common.knowledge");
+    case "lead_ref":
+      return t("common.lead");
+    case "thread_ref":
+      return "Thread";
+    case "report_ref":
+      return t("project.reports");
+    case "question":
+      return t("common.question");
+    case "text":
+    default:
+      return t("common.createNote");
+  }
 }
 
 function LeadImagePreview({ lead, apiBase, mode }: { lead: Lead; apiBase: string; mode: "thumbnail" | "detail" }) {
@@ -2518,7 +2615,7 @@ function EntryDetail({
 
       <label className="full-field">
         <span>{t("common.topics")}</span>
-        <input value={formatDisplayTags(draft.topics)} onChange={(event) => setDraft({ ...draft, topics: splitTopics(event.target.value) })} />
+        <input readOnly value={formatDisplayTags(draft.topics)} title="Matched from configured Topics only" />
       </label>
 
       <label className="full-field grow">
@@ -2536,7 +2633,7 @@ function EntryDetail({
         rows={[
           { label: t("common.source"), value: draft.source },
           { label: t("common.sourceFields"), value: `project: ${draft.project || "unassigned"}; type: ${entryTypeLabel(draft.type, t)}; status: ${entryStatusLabel(draft.status, t)}` },
-          { label: t("trace.manualFields"), value: `summary, project, source, type, status, topics, content` },
+          { label: t("trace.manualFields"), value: `summary, project, source, type, status, content` },
           { label: t("trace.occurred"), value: formatFullDate(draft.occurred_at) }
         ]}
         chips={[
@@ -2973,6 +3070,18 @@ function AgentPlaceholderPanel({
       <Icon size={26} />
     </section>
   );
+}
+
+function suggestionApprovalLabel(approval: ProactiveSuggestion["approval"], t: Translator): string {
+  switch (approval) {
+    case "approval_required":
+      return t("suggestion.approval.required");
+    case "external_approval":
+      return t("suggestion.approval.external");
+    case "local":
+    default:
+      return t("suggestion.approval.local");
+  }
 }
 
 function ChatPanel({ t }: { t: Translator }) {
@@ -3901,7 +4010,8 @@ function ProjectWorkspace({
   threads,
   onCreate,
   onSave,
-  onDelete
+  onDelete,
+  t
 }: {
   project: Project;
   disabled: boolean;
@@ -3911,6 +4021,7 @@ function ProjectWorkspace({
   onCreate: (input: ProjectInput) => Promise<void>;
   onSave: (id: string, input: ProjectInput) => Promise<void>;
   onDelete: (project: Project) => Promise<void>;
+  t: Translator;
 }) {
   const [activeTab, setActiveTab] = useState<ProjectWorkspaceTab>("overview");
   const [reports, setReports] = useState<WeeklyReport[]>([]);
@@ -3955,28 +4066,29 @@ function ProjectWorkspace({
     };
   }, [project.name]);
 
-  const tabs: Array<{ key: ProjectWorkspaceTab; label: string; count?: number }> = [
-    { key: "overview", label: "Overview" },
-    { key: "leads", label: "Leads", count: projectLeads.length },
-    { key: "knowledge", label: "Knowledge", count: projectKnowledge.length },
-    { key: "threads", label: "Threads", count: projectThreads.length },
-    { key: "reports", label: "Reports", count: reports.length },
-    { key: "agent-runs", label: "Agent Runs", count: processedLeads.length },
-    { key: "access", label: "Access" }
+  const tabs: Array<{ key: ProjectWorkspaceTab; label: string }> = [
+    { key: "overview", label: t("project.overview") },
+    { key: "leads", label: "Leads" },
+    { key: "knowledge", label: t("project.knowledge") },
+    { key: "threads", label: "Threads" },
+    { key: "reports", label: t("project.reports") },
+    { key: "agent-runs", label: "Agent" },
+    { key: "access", label: t("project.access") }
   ];
 
   return (
     <div className="project-workspace">
       <div className="project-workspace-head">
-        <div>
-          <span className={`project-status status-${project.status}`}>{project.status}</span>
-          <p>{project.description || "No description yet"}</p>
-        </div>
-        <div className="workspace-metrics">
-          <Metric label="Knowledge" value={projectKnowledge.length} />
-          <Metric label="Leads" value={projectLeads.length} />
-          <Metric label="Threads" value={projectThreads.length} />
-          <Metric label="Reports" value={reports.length} />
+        <div className="project-workspace-title-row">
+          <div>
+            <span className={`project-status status-${project.status}`}>{projectStatusLabel(project.status, t)}</span>
+            <h2>{project.name}</h2>
+            <p>{project.description || t("common.noDescription")}</p>
+          </div>
+          <button className="danger-button" disabled={disabled} type="button" onClick={() => void onDelete(project)} title={t("common.deleteProject")}>
+            <Trash2 size={16} />
+            <span>{t("common.delete")}</span>
+          </button>
         </div>
       </div>
 
@@ -3991,7 +4103,6 @@ function ProjectWorkspace({
             onClick={() => setActiveTab(tab.key)}
           >
             <span>{tab.label}</span>
-            {typeof tab.count === "number" ? <b>{tab.count}</b> : null}
           </button>
         ))}
       </div>
@@ -4040,7 +4151,7 @@ function ProjectWorkspace({
                 {latestReports.map((report) => (
                   <ProjectReportCard report={report} key={report.id} />
                 ))}
-                {!reportsLoading && latestReports.length === 0 ? <div className="compact-empty">No reports for this project yet</div> : null}
+                {!reportsLoading && latestReports.length === 0 ? <div className="compact-empty">No reports for this topic yet</div> : null}
               </div>
             </section>
           </div>
@@ -4051,7 +4162,7 @@ function ProjectWorkspace({
             <div className="section-head-row">
               <div>
                 <span className="type-pill type-note">Leads</span>
-                <h3>{projectLeads.length} project leads</h3>
+                <h3>{projectLeads.length} topic leads</h3>
               </div>
             </div>
             <div className="workspace-card-list">
@@ -4069,7 +4180,7 @@ function ProjectWorkspace({
                   </div>
                 </div>
               ))}
-              {projectLeads.length === 0 ? <div className="compact-empty">No leads classified to this project yet</div> : null}
+              {projectLeads.length === 0 ? <div className="compact-empty">No leads classified to this topic yet</div> : null}
             </div>
           </section>
         ) : null}
@@ -4107,7 +4218,7 @@ function ProjectWorkspace({
             <div className="section-head-row">
               <div>
                 <span className="type-pill type-idea">Threads</span>
-                <h3>{projectThreads.length} project threads</h3>
+                <h3>{projectThreads.length} topic threads</h3>
               </div>
             </div>
             <div className="workspace-card-list">
@@ -4147,11 +4258,6 @@ function ProjectWorkspace({
                 <span className="type-pill type-gap">Agent Runs</span>
                 <h3>Pipeline visibility</h3>
               </div>
-            </div>
-            <div className="workspace-metric-grid">
-              <Metric label="Leads processed" value={processedLeads.length} />
-              <Metric label="Threaded" value={projectLeads.filter((lead) => lead.status === "threaded").length} />
-              <Metric label="Triaged only" value={projectLeads.filter((lead) => lead.status === "triaged").length} />
             </div>
             <div className="info-banner">
               Agent run history will live here after PipelineRun and AgentStep are promoted from metadata into first-class records.
@@ -4306,7 +4412,7 @@ function ProjectReportsPanel({
 
   async function generateReport() {
     if (!selectedTemplateId) {
-      setMessage("Select or import a project report template first.");
+      setMessage("Select or import a topic report template first.");
       return;
     }
     setBusy("generate");
@@ -4321,9 +4427,9 @@ function ProjectReportsPanel({
       });
       onReportsChange((current) => upsertWeeklyReport(current, report));
       setSelectedReportId(report.id);
-      setMessage("Project weekly report generated.");
+      setMessage("Topic report generated.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to generate project report.");
+      setMessage(error instanceof Error ? error.message : "Failed to generate topic report.");
     } finally {
       setBusy(undefined);
     }
@@ -4342,9 +4448,9 @@ function ProjectReportsPanel({
         human_notes: editor.human_notes
       });
       onReportsChange((current) => upsertWeeklyReport(current, saved));
-      setMessage("Project report saved.");
+      setMessage("Topic report saved.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to save project report.");
+      setMessage(error instanceof Error ? error.message : "Failed to save topic report.");
     } finally {
       setBusy(undefined);
     }
@@ -4359,7 +4465,7 @@ function ProjectReportsPanel({
       onReportsChange((current) => upsertWeeklyReport(current, reviewed));
       setMessage("Review generated.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to review project report.");
+      setMessage(error instanceof Error ? error.message : "Failed to review topic report.");
     } finally {
       setBusy(undefined);
     }
@@ -4373,7 +4479,7 @@ function ProjectReportsPanel({
       downloadWeeklyExport(await exportWeeklyReport(selectedReport.id, format));
       setMessage(`Exported ${format}.`);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to export project report.");
+      setMessage(error instanceof Error ? error.message : "Failed to export topic report.");
     } finally {
       setBusy(undefined);
     }
@@ -4394,9 +4500,9 @@ function ProjectReportsPanel({
       });
       setTemplates((current) => [template, ...current.filter((item) => item.id !== template.id)]);
       setSelectedTemplateId(template.id);
-      setMessage("Project report template imported.");
+      setMessage("Topic report template imported.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to import project template.");
+      setMessage(error instanceof Error ? error.message : "Failed to import topic template.");
     } finally {
       setBusy(undefined);
     }
@@ -4419,9 +4525,9 @@ function ProjectReportsPanel({
       });
       onReportsChange((current) => upsertWeeklyReport(current, report));
       setSelectedReportId(report.id);
-      setMessage("Project weekly report imported.");
+      setMessage("Topic report imported.");
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to import project report.");
+      setMessage(error instanceof Error ? error.message : "Failed to import topic report.");
     } finally {
       setBusy(undefined);
     }
@@ -4433,9 +4539,9 @@ function ProjectReportsPanel({
     try {
       const output = await exportProjectWeeklyReports(project.id, { weekStart, knowledgeFrom, knowledgeTo });
       downloadWeeklyExport(output);
-      setMessage(`Exported project Markdown bundle (${output.report_count ?? weekReports.length} reports).`);
+      setMessage(`Exported topic Markdown bundle (${output.report_count ?? weekReports.length} reports).`);
     } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to export project Markdown.");
+      setMessage(error instanceof Error ? error.message : "Failed to export topic Markdown.");
     } finally {
       setBusy(undefined);
     }
@@ -4503,12 +4609,6 @@ function ProjectReportsPanel({
             Today
           </button>
         </div>
-        <div className="workspace-metric-grid">
-          <Metric label="Source items" value={sourceEntries.length} />
-          <Metric label="Reports this week" value={weekReports.length} />
-          <Metric label="All reports" value={reports.length} />
-          <Metric label="Ready" value={reports.filter((report) => report.status === "ready").length} />
-        </div>
       </div>
 
       <section className="push-readiness-panel" aria-label="Member Push Readiness">
@@ -4558,7 +4658,7 @@ function ProjectReportsPanel({
               </button>
             </div>
             <label>
-              <span>Project report template</span>
+              <span>Topic report template</span>
               <select value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
                 {templates.map((template) => (
                   <option value={template.id} key={template.id}>
@@ -4598,7 +4698,7 @@ function ProjectReportsPanel({
                   <span className={`status-dot status-${report.status}`}>{report.status}</span>
                 </button>
               ))}
-              {!reportsLoading && weekReports.length === 0 ? <div className="compact-empty">No project report for this week yet</div> : null}
+              {!reportsLoading && weekReports.length === 0 ? <div className="compact-empty">No topic report for this week yet</div> : null}
             </div>
           </section>
         </aside>
@@ -4657,7 +4757,7 @@ function ProjectReportsPanel({
               <ArtifactTracePanel
                 title="Weekly Report Trace"
                 rows={[
-                  { label: "Project", value: selectedReport.project_names.join(", ") || project.name },
+                  { label: "Topic", value: selectedReport.project_names.join(", ") || project.name },
                   { label: "Template", value: selectedReportTemplate?.name ?? selectedTemplate?.name ?? selectedReport.template_id ?? "none" },
                   { label: "Week", value: `${selectedReport.week_start} - ${selectedReport.week_end}` },
                   { label: "Knowledge window", value: `${selectedReport.knowledge_from || selectedReport.week_start} - ${selectedReport.knowledge_to || selectedReport.week_end}` },
@@ -4731,12 +4831,12 @@ function ProjectPanel({
     <form className="detail-form project-panel" onSubmit={submit}>
       <div className="detail-head">
         <div>
-          <span className="type-pill type-decision">{isNew ? "New Project" : "Project"}</span>
-          <h2>{isNew ? "Create project" : draft.name || "Untitled project"}</h2>
+          <span className="type-pill type-decision">{isNew ? "New Topic" : "Topic"}</span>
+          <h2>{isNew ? "Create topic" : draft.name || "Untitled topic"}</h2>
         </div>
         <div className="detail-actions">
           {project ? (
-            <button className="danger-button" disabled={disabled} type="button" onClick={() => void onDelete(project)} title="Delete project">
+            <button className="danger-button" disabled={disabled} type="button" onClick={() => void onDelete(project)} title="Delete topic">
               <Trash2 size={16} />
               <span>Delete</span>
             </button>
@@ -4748,7 +4848,7 @@ function ProjectPanel({
         </div>
       </div>
 
-      {isReservedName ? <div className="info-banner">Inbox is a lead-processing feature, not a project name.</div> : null}
+      {isReservedName ? <div className="info-banner">Inbox is a lead-processing feature, not a topic name.</div> : null}
 
       <div className="field-grid">
         <label>
@@ -4786,16 +4886,9 @@ function ProjectPanel({
         <textarea
           value={draft.description}
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-          placeholder="Describe the project scope, keywords, goals, related teams, and examples. SPA will use this later as classification context."
+          placeholder="Describe the topic direction, keywords, goals, related teams, and examples. SPA will use this later as classification context."
         />
       </label>
-
-      {project ? (
-        <div className="project-stats">
-          <Metric label="Entries" value={project.entry_count} />
-          <span>{project.latest_entry_at ? `Latest ${formatFullDate(project.latest_entry_at)}` : "No entries yet"}</span>
-        </div>
-      ) : null}
 
       {project && showAccess ? <ProjectAccessPanel project={project} /> : null}
     </form>
@@ -4883,7 +4976,7 @@ function ProjectTopicKeyPanel({ project }: { project: Project }) {
       <div className="section-head-row">
         <div>
           <span className="type-pill type-evidence">Routing Keys</span>
-          <h3>Project / topic keys</h3>
+          <h3>Topic keys</h3>
         </div>
         <button className="mini-button" disabled={loading || !draft.key.trim()} type="button" onClick={() => void createKey()}>
           {loading ? <Loader2 size={15} className="spin" /> : <Plus size={15} />}
@@ -5136,13 +5229,3 @@ function ProjectAccessPanel({ project }: { project: Project }) {
     </section>
   );
 }
-
-function Metric({ label, value }: { label: string; value: number }) {
-  return (
-    <span className="metric">
-      <b>{value}</b>
-      {label}
-    </span>
-  );
-}
-

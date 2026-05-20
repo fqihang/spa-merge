@@ -1,6 +1,6 @@
 # SPA Product Requirements
 
-Last updated: 2026-05-19
+Last updated: 2026-05-20
 
 ## Product Summary
 
@@ -105,6 +105,7 @@ Key needs:
 - Agent-centered integrations: external IMs, skills, and agent APIs should be configured under Agent surfaces, not hidden inside Brain model configuration.
 - Trilingual UI by design: SPA and Merge Portal should support Chinese, English, and Indonesian UI switching through centralized translation keys and language packs. Product chrome, navigation, menus, buttons, labels, and common statuses should render from language packs; user-authored content, project names, member names, source summaries, route keys, Topic Group keys, and API names should not be automatically translated.
 - Feature/data separation: user-facing functions such as Inbox, Artifacts, Projects, Agent, Archive, and Project Reports are product surfaces; they must not be modeled as fake projects or business ownership values. `Today` and `Week` are time lenses or date controls, not standalone primary modules.
+- Minimal operational chrome: until a metric has a clear user job and performance budget, SPA should avoid decorative count/stat panels in primary surfaces. Inbox, Topic workspace, and report pages should prioritize list content, actions, and artifact review over dashboard-style statistics.
 - Lead initiated: leads are the primary starting point for agentic processing. Inbox remains a user-friendly function for viewing and processing active leads, but the underlying data object is Lead.
 - Agentic pipeline: AI processing should be represented as visible pipeline/agent work that creates proposals and artifacts, not as hidden automatic mutation.
 - Project-first workspace: Projects should be working rooms for leads, knowledge, threads, reports, agent runs, and access; they should not be only classification records.
@@ -114,6 +115,7 @@ Key needs:
 - Fragment-first capture: SPA should serve messy work fragments before they become polished notes, including IM discussions, coding-agent interactions, meetings, webpages, files, mobile messages, and later-read requests.
 - Group action synthesis: a future cloud group portal should help a group PIC synthesize member ideas, weekly reports, merge proposals, and open gaps into coordinated action proposals.
 - Distributed-personal plus centralized-merge architecture: personal SPA instances should do capture, compile, and review locally, while Merge Portal should do topic aggregation, PIC merge, routing, and upward synthesis centrally.
+- Configured-topic boundary: Topic is a workflow/routing object, not a loose summarization tag. AI compile, local classifiers, skill/API intake, and pipeline processing must not create new Topics or Project/Topic workspaces from inferred text. They may only match and attach to Topics that already exist in the user's configured SPA Topic list or configured Project/Topic keys. Topic creation, rename, and deletion must be initiated by the human user through the SPA UI or explicit management API.
 
 ## Product Model
 
@@ -425,7 +427,7 @@ Acceptance criteria:
 - Lead detail shows active thread proposals or generated Note artifacts for the same lead and keeps the no-artifact state visible instead of hiding it behind status text.
 - Default Inbox browsing shows a full-width list without a persistent right-side detail panel; selecting a lead opens a detail page with a top return-to-list action.
 - Projects list and project stats never show Inbox as a project.
-- Dashboard Inbox count comes from leads needing attention, not entries assigned to a fake project.
+- The former generic dashboard count endpoint should stay removed unless a future metric has a clear user job, semantic owner, and performance budget.
 
 ### Chat Assistant
 
@@ -505,6 +507,8 @@ Project kinds:
 Requirements:
 
 - The user can create, update, and delete projects.
+- 2026-05-20 update: the current user-facing label for this workspace concept should be `Topic`, not `Project`. Internal API/database names may remain `Project` temporarily, but navigation, creation, management, and empty states should say Topic so the product matches the topic-based work model.
+- 2026-05-20 configured-topic correction: Topics are explicit workflow settings and must not be auto-created by AI compile, keyword inference, imported tags, classification tags, Lead processing, Thread processing, clipboard capture, IM capture, MCP/API capture, or report generation. These flows may only match existing configured Topics. Human users own Topic add/delete/rename from SPA management surfaces.
 - Project descriptions should store scope, keywords, goals, related teams, and examples.
 - Project descriptions are future classification context for Brain and local heuristics.
 - Projects should become first-class workspaces, not only metadata rows.
@@ -524,6 +528,7 @@ Requirements:
 - `Inbox` is a feature surface, not a project and not a workflow value stored in the project field.
 - 2026-05-13 update: legacy databases may contain an `Inbox` project or entries assigned to `Inbox`; migration and API reads must tolerate those records and normalize them away from project ownership without crashing.
 - Deleting a project should preserve existing entries and clear or mark their project association as unclassified rather than moving them to an Inbox project.
+- Topic deletion must be discoverable from the selected Topic workspace itself, not only hidden inside a low-frequency settings/access panel.
 
 Acceptance criteria:
 
@@ -532,6 +537,7 @@ Acceptance criteria:
 - `PATCH /projects/:id` updates name, description, kind, and status.
 - `DELETE /projects/:id` removes the project and preserves associated entries without assigning them to Inbox.
 - A Project page shows project-scoped leads, knowledge, weekly reports, and settings/access without forcing the user to jump through unrelated global pages.
+- The Topic page header should expose visible management actions such as delete, while keeping lower-frequency route keys and access tokens in settings/access.
 - Internal thread/agent run details are available through contextual trace, proposal, or automation-history surfaces only after the UI gives them a clear user-facing meaning.
 - A Project report shows which source knowledge and leads contributed to it.
 - A Project lets the user create, list, update, enable/disable, and delete routing keys from its settings/access area.
@@ -550,14 +556,14 @@ Requirements:
 - Search should appear only when the page's primary task is finding or filtering a set of objects.
 - Shared navigation can include a lightweight global New Lead action, but it must not dominate every page.
 - 2026-05-15 update: remove the global mixed metrics strip from non-cockpit pages. Page headers should show page identity, current scope, and page-local primary actions only.
-- Dashboard-style summaries may appear only when they are page-local and semantically owned by Inbox, Artifacts, Projects, or Agent surfaces.
+- Dashboard-style summaries should not appear in the current app. They may return later only when page-local, semantically owned by Inbox, Artifacts, Topics, or Agent surfaces, and cheap enough not to slow the main workflow.
 - 2026-05-15 update: Project headers must show only user-understandable Project-scoped context and primary actions. They must not show global Today, Week, or Inbox counts. They should not show internal object counts such as Threads or Agent Runs as peer concepts unless those concepts are renamed and productized for the user.
 - 2026-05-16 update: Ideas, Gaps, and Notes should be treated as artifact/thread lenses or views, not as peer concepts beside Today, Week, or Inbox. Notes replaces the previous user-facing `Evidence` label because it better explains fragment knowledge to the user.
 - 2026-05-16 list-first interaction update: Inbox, Notes, Ideas, and Gaps should share one consistent browse pattern. The first screen is a full-width list optimized for scanning many items; clicking an item navigates into a dedicated detail page; the detail page has a clear top return-to-list action; and the detail page layout reserves room for type-specific modules such as source preview, pipeline trace, suggested actions, relationships, follow-up questions, or custom editors. Do not keep a permanent right-side detail pane in these default list views.
 
 Page requirements:
 
-- Inbox: lead queue and processing workbench with lead statuses, pipeline/agent summaries, and human checkpoint actions. The default Inbox page is list-first and full-width. New capture enters through a top-bar `New lead / note` action that opens a dedicated creation page; the capture form and pipeline summary must not be permanently visible above the queue. Selecting a lead opens a dedicated detail page with a top back action instead of showing a permanent right-side detail panel. Header or summary counts should be lead/pipeline scoped, such as New Leads, Needs Review, Has Proposal, and No Artifact Yet.
+- Inbox: lead queue and processing workbench with lead statuses, pipeline/agent summaries, and human checkpoint actions. The default Inbox page is list-first and full-width. New capture enters through a top-bar `New lead / note` action that opens a dedicated creation page; the capture form and pipeline summary must not be permanently visible above the queue. Selecting a lead opens a dedicated detail page with a top back action instead of showing a permanent right-side detail panel. Header count/stat panels are intentionally absent until a specific review workflow needs them.
 - Artifacts or Knowledge: confirmed memory, Notes, decisions, threads, PRD updates, and reports. Search is appropriate here because retrieval is the core task. Notes, Ideas, and Gaps may be filters or subviews here if they are represented as type lenses over real artifacts/threads. Notes, Ideas, and Gaps should follow the same list-first interaction: default to a scannable full-width list, open detail pages only after item selection, show a top back action in detail, and leave room for later type-specific custom detail modules.
 - Whiteboard: standalone visual knowledge canvas for named whiteboards organized in a directory tree, with top tab-style whiteboard switching, double-click inline tab rename, and editable note cards created through explicit controls or double-clicking true blank canvas space. Single-clicking or dragging should select, pan, or move instead of creating accidental cards. New cards should appear near the visible canvas center, and empty transient notes should not disappear while the user is dragging or otherwise interacting with the card. It is a canvas-first thinking workspace inspired by Obsidian Canvas, not a generic drawing tool, CRUD page, or list/detail browser. Notes may later be considered by SPA pipeline for knowledge compilation, but MVP does not auto-ingest them. See `prd/whiteboard.md` for the dedicated module PRD.
 - Projects: real project/topic/area workspaces for daily operations: reviewing knowledge, handling incoming leads, and producing weekly reports. No Inbox project, no large capture box, and no global metric strip. Project index should show project cards/list and creation affordance; a selected Project should show a compact Project workspace header and a few user-facing areas, not every backend object as a tab.
@@ -586,6 +592,7 @@ Current frontend IA implementation decision, 2026-05-13:
 Acceptance criteria:
 
 - Inbox is the first/default product surface and is the only page with the large New Lead capture form.
+- Inbox must expose a visible desktop action to read the current clipboard and save text, links, screenshots, or local document references into Inbox; relying only on focus detection or keyboard paste is not enough.
 - Standalone time/report orchestration pages are absent from primary navigation and renderer page branches.
 - Project weekly reports remain available inside Project context.
 - Search/filter controls are page-specific and labeled according to the object they filter.
@@ -597,12 +604,12 @@ Acceptance criteria:
 - Telegram setup moves from Brain to Agent > Integrations without changing stored Telegram configuration semantics.
 - Project workspace navigation exposes project-scoped operations in user language instead of flattening project, scope, backend runs, and reports into unrelated panels.
 - Today/Week/Inbox/Notes/Gaps are not shown together as one generic metrics row on Project, Inbox, Artifact, or Agent pages.
-- Project pages show only project-scoped metrics or tab counts, and clicking a Project never leaves global dashboard counters in the Project header.
+- Topic pages should not show metric strips or tab counts in the current UI; clicking a Topic must never leave global dashboard counters in the Topic header.
 - Default/normal status labels such as `Active` are not promoted in Project daily workspace headers; exceptional states can be shown only when they require user attention.
 - A selected Project page does not show the same Project again as a middle list item; the left project child navigation is the project selector.
 - A selected Project Overview does not show the Project metadata editor by default; metadata editing remains available from the low-frequency Access/settings area.
 - Project Reports use week/calendar controls as time selection, not as a peer metric beside data object counts.
-- Inbox pages use lead pipeline status summaries, not mixed global application counters.
+- Inbox pages use the lead queue itself, not mixed global application counters or premature status-summary panels.
 - Every visible count has an inspectable semantic owner: time lens, feature queue, domain object, workflow state, or artifact/thread type lens.
 
 ### Agent Workspace And Integrations

@@ -59,6 +59,7 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
     prompt: [
       "你是 SPA Brain 的线索分诊助手。",
       "请把用户输入整理为可行动的工作记忆：判断它更像进展、风险、想法、案例、决策、待办、知识缺口还是普通笔记；提取 1-5 个知识标签和项目/主题标签；给出一句不夸张的摘要。",
+      "项目/主题标签只能从 SPA 已提供的现有 Project/Topic 配置或 routing key hints 中选择；不要自己发明新的 Topic 名称。",
       "输出必须简洁、可追溯，不要编造输入中不存在的事实。"
     ].join("\n")
   },
@@ -69,6 +70,7 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
       "目标：在用户确认保存 clipboard 内容前，为 Inbox Lead 生成一个短标题、知识标签和项目/主题标签。",
       "标题必须具体，不要写成 Clipboard screenshot / Clipboard note 这种泛称。标题用 2-10 个词或 4-18 个中文字符概括内容；如果是截图，请基于图像或可用元信息判断它是什么。",
       "不要编造输入中不存在的业务事实；看不清图片时用保守标题。",
+      "classification_tags 只能使用 SPA 已提供的现有 Project/Topic 标签；不要为剪贴板内容新造 Topic 名称。",
       "只输出 JSON，不要解释。格式：{\"title\":\"短标题\",\"knowledge_tags\":[\"tag\"],\"classification_tags\":[\"project_or_topic\"],\"confidence\":\"high|medium|low\"}。",
       "knowledge_tags 最多 5 个，classification_tags 最多 3 个；没有明确项目/主题时 classification_tags 返回 []。"
     ].join("\n")

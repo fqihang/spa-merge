@@ -799,10 +799,6 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
-  app.get("/dashboard", (_request, response) => {
-    response.json(store.getDashboard());
-  });
-
   app.get("/projects", (_request, response) => {
     response.json(store.listProjects());
   });
@@ -1559,6 +1555,7 @@ function buildSuggestionCandidates(store: MemoryStore): ProactiveSuggestion[] {
   });
   if (activeProject) {
     const projectEvidence = entries.filter((entry) => entry.project === activeProject.name && entry.status !== "archived").slice(0, 4);
+    const activeProjectLeadCount = leads.filter((lead) => lead.classification_tags.includes(activeProject.name)).length;
     suggestions.push({
       id: `report-${activeProject.id}`,
       kind: "report_review",
@@ -1567,7 +1564,7 @@ function buildSuggestionCandidates(store: MemoryStore): ProactiveSuggestion[] {
       evidence:
         projectEvidence.length > 0
           ? projectEvidence.map((entry) => `${suggestionTypeLabels[entry.type]}: ${truncateForPrompt(entry.summary || entry.raw_content, 92)}`)
-          : [`${activeProject.entry_count} total project entries`, "No recent reviewed notes surfaced in this view"],
+          : [`${activeProjectLeadCount} lead(s) classified to this topic`, "No recent reviewed notes surfaced in this view"],
       prompt: `Review report readiness for project "${activeProject.name}". Summarize available notes, missing source material, risky claims, and the next best report action.`,
       confidence: projectEvidence.length >= 3 ? "medium" : "low",
       approval: "local",

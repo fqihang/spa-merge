@@ -1,5 +1,4 @@
 import type {
-  Dashboard,
   EntryFilters,
   EntryStatus,
   EntryType,
@@ -70,7 +69,6 @@ import type {
 } from "../shared/types";
 
 export type {
-  Dashboard,
   EntryFilters,
   EntryStatus,
   EntryType,

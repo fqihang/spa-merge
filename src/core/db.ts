@@ -14,7 +14,6 @@ import type {
   BrainPromptsResponse,
   BrainProvider,
   CaptureInput,
-  Dashboard,
   EntryFilters,
   EntryStatus,
   EntryType,
@@ -94,6 +93,7 @@ import { buildWeeklyDraft } from "./reports";
 import { createDefaultWeeklyTemplateFormat, normalizeWeeklyTemplateFormat, parseWeeklyTemplateImport } from "./weekly";
 import * as helpers from "./db/helpers";
 import * as leads from "./db/leads";
+import type { LeadPatch } from "./db/leads";
 
 const LEGACY_INBOX_PROJECT_NAME = "Inbox";
 
@@ -212,15 +212,16 @@ export class MemoryStore {
     const now = new Date().toISOString();
     const occurredAt = normalizeOccurredAt(input.occurred_at, now);
     const classification = classifyEntry(input);
+    const existingTopics = this.filterExistingTopics(classification.topics);
     return this.createLead({
       content: input.content,
       source: input.source ?? "manual",
       summary: classification.summary,
       status: "inbox",
-      knowledge_tags: buildKnowledgeTags(classification.type, classification.topics),
-      classification_tags: buildClassificationTags(classification.project, classification.topics),
+      knowledge_tags: buildKnowledgeTags(classification.type, existingTopics),
+      classification_tags: buildClassificationTags(classification.project, existingTopics),
       project: classification.project,
-      topics: classification.topics,
+      topics: existingTopics,
       meta: {
         capture_type: classification.type,
         occurred_at: occurredAt,
@@ -248,15 +249,14 @@ export class MemoryStore {
       source: input.source?.trim() || "manual",
       raw_content: input.content.trim(),
       summary: classification.summary,
-      project: normalizeProjectAssignment(classification.project),
+      project: this.resolveExistingProjectName(classification.project),
       type: classification.type,
       status: classification.status,
       confidence: classification.confidence,
-      topics: classification.topics
+      topics: this.filterExistingTopics(classification.topics)
     };
 
     const transaction = this.db.transaction(() => {
-      this.ensureProject(entry.project);
       this.db
         .prepare(
           `INSERT INTO entries (
@@ -380,7 +380,7 @@ export class MemoryStore {
       status: input.status ?? "open",
       meta: input.meta ?? {},
       knowledge_tags: normalizeTagList(input.knowledge_tags ?? sourceLead?.knowledge_tags ?? []),
-      classification_tags: normalizeClassificationTags(input.classification_tags ?? sourceLead?.classification_tags ?? [])
+      classification_tags: this.filterExistingProjectNames(input.classification_tags ?? sourceLead?.classification_tags ?? [])
     };
 
     const transaction = this.db.transaction(() => {
@@ -458,7 +458,7 @@ export class MemoryStore {
       status: patch.status ?? existing.status,
       meta: patch.meta ?? existing.meta,
       knowledge_tags: patch.knowledge_tags ? normalizeTagList(patch.knowledge_tags) : existing.knowledge_tags,
-      classification_tags: patch.classification_tags ? normalizeClassificationTags(patch.classification_tags) : existing.classification_tags
+      classification_tags: patch.classification_tags ? this.filterExistingProjectNames(patch.classification_tags) : existing.classification_tags
     };
 
     const transaction = this.db.transaction(() => {
@@ -558,10 +558,10 @@ export class MemoryStore {
       source: patch.source?.trim() || existing.source,
       raw_content: patch.raw_content?.trim() || existing.raw_content,
       summary: patch.summary?.trim() || existing.summary,
-      project: patch.project === undefined ? existing.project : normalizeProjectAssignment(patch.project),
+      project: patch.project === undefined ? existing.project : this.resolveExistingProjectName(patch.project),
       type: patch.type ?? existing.type,
       status: patch.status ?? existing.status,
-      topics: patch.topics?.map(normalizeTopic).filter(Boolean) ?? existing.topics
+      topics: patch.topics === undefined ? existing.topics : this.filterExistingTopics(patch.topics)
     };
 
     const transaction = this.db.transaction(() => {
@@ -579,27 +579,12 @@ export class MemoryStore {
             WHERE id = @id`
         )
         .run(updated);
-      this.ensureProject(updated.project);
       this.replaceTopics(updated.id, updated.topics);
       this.saveFts(updated);
     });
 
     transaction();
     return updated;
-  }
-
-  getDashboard(): Dashboard {
-    const today = toIsoBoundary(startOfLocalDay());
-    const week = toIsoBoundary(startOfLocalWeek());
-
-    return {
-      todayCount: this.countLeads("created_at >= ?", today),
-      inboxCount: this.countLeads("status = ?", "inbox"),
-      weekCount: this.count("COALESCE(occurred_at, created_at) >= ?", week),
-      projectCount: this.countProjects(),
-      openGaps: this.countThreads("type = ? AND status != ?", "gap", "archived"),
-      evidenceCount: this.count("type IN ('evidence', 'badcase', 'goodcase')")
-    };
   }
 
   listProjects(): Project[] {
@@ -612,15 +597,10 @@ export class MemoryStore {
             p.name,
             p.description,
             p.kind,
-            p.status,
-            COUNT(e.id) AS entry_count,
-            MAX(e.created_at) AS latest_entry_at
+            p.status
           FROM projects p
-          LEFT JOIN entries e ON e.project = p.name
           WHERE lower(trim(p.name)) != 'inbox'
-          GROUP BY p.id
-          ORDER BY
-            COALESCE(MAX(e.created_at), p.updated_at) DESC`
+          ORDER BY p.updated_at DESC`
       )
       .all() as Project[];
   }
@@ -640,20 +620,25 @@ export class MemoryStore {
     const now = new Date().toISOString();
     const id = randomUUID();
 
-    this.db
-      .prepare(
-        `INSERT INTO projects (id, created_at, updated_at, name, description, kind, status)
-          VALUES (@id, @created_at, @updated_at, @name, @description, @kind, @status)`
-      )
-      .run({
-        id,
-        created_at: now,
-        updated_at: now,
-        name,
-        description: input.description?.trim() ?? "",
-        kind: input.kind ?? "project",
-        status: input.status ?? "active"
-      });
+    const transaction = this.db.transaction(() => {
+      this.db
+        .prepare(
+          `INSERT INTO projects (id, created_at, updated_at, name, description, kind, status)
+            VALUES (@id, @created_at, @updated_at, @name, @description, @kind, @status)`
+        )
+        .run({
+          id,
+          created_at: now,
+          updated_at: now,
+          name,
+          description: input.description?.trim() ?? "",
+          kind: input.kind ?? "project",
+          status: input.status ?? "active"
+        });
+      this.ensureConfiguredTopic(name);
+    });
+
+    transaction();
 
     return this.getProject(id) as Project;
   }
@@ -700,7 +685,10 @@ export class MemoryStore {
 
       if (existing.name !== nextName) {
         this.db.prepare("UPDATE entries SET project = ?, updated_at = ? WHERE project = ?").run(nextName, updated.updated_at, existing.name);
+        this.renameConfiguredTopic(existing.name, nextName);
         this.rebuildFtsForProject(nextName);
+      } else {
+        this.ensureConfiguredTopic(nextName);
       }
     });
 
@@ -811,6 +799,7 @@ export class MemoryStore {
     const transaction = this.db.transaction(() => {
       this.db.prepare("UPDATE entries SET project = '', updated_at = ? WHERE project = ?").run(now, existing.name);
       this.db.prepare("DELETE FROM projects WHERE id = ?").run(id);
+      this.deleteConfiguredTopic(existing.name);
       this.rebuildFtsForProject("");
     });
 
@@ -2042,6 +2031,7 @@ export class MemoryStore {
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_projects_kind ON projects(kind)");
     this.migrateLegacyInboxProjectOnce();
     this.seedProjectsFromEntries();
+    this.seedTopicsFromProjects();
     this.seedConfiguredKnowledgeTags();
     this.seedWeeklyDefaultTemplate();
     this.seedBrainDefaults();
@@ -2122,11 +2112,9 @@ export class MemoryStore {
   private replaceTopics(entryId: string, topics: string[]): void {
     this.db.prepare("DELETE FROM entry_topics WHERE entry_id = ?").run(entryId);
 
-    const insertTopic = this.db.prepare("INSERT OR IGNORE INTO topics (name) VALUES (?)");
     const insertEntryTopic = this.db.prepare("INSERT OR IGNORE INTO entry_topics (entry_id, topic) VALUES (?, ?)");
 
-    for (const topic of topics) {
-      insertTopic.run(topic);
+    for (const topic of this.filterExistingTopics(topics)) {
       insertEntryTopic.run(entryId, topic);
     }
   }
@@ -2144,9 +2132,9 @@ export class MemoryStore {
   private replaceThreadClassificationTags(threadId: string, tags: string[]): void {
     this.db.prepare("DELETE FROM thread_project_tags WHERE thread_id = ?").run(threadId);
     const insert = this.db.prepare("INSERT OR IGNORE INTO thread_project_tags (thread_id, project_id) VALUES (?, ?)");
-    for (const tag of normalizeClassificationTags(tags)) {
-      const projectId = this.ensureProject(tag, inferProjectKindFromTag(tag));
-      if (projectId) insert.run(threadId, projectId);
+    for (const tag of this.filterExistingProjectNames(tags)) {
+      const project = this.getExistingProjectByName(tag);
+      if (project) insert.run(threadId, project.id);
     }
   }
 
@@ -2200,26 +2188,6 @@ export class MemoryStore {
     };
   }
 
-  private count(where: string, ...values: unknown[]): number {
-    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM entries WHERE ${where}`).get(...values) as { count: number };
-    return Number(row.count);
-  }
-
-  private countLeads(where: string, ...values: unknown[]): number {
-    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM leads WHERE ${where}`).get(...values) as { count: number };
-    return Number(row.count);
-  }
-
-  private countThreads(where: string, ...values: unknown[]): number {
-    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM threads WHERE ${where}`).get(...values) as { count: number };
-    return Number(row.count);
-  }
-
-  private countProjects(): number {
-    const row = this.db.prepare("SELECT COUNT(*) AS count FROM projects WHERE lower(trim(name)) != 'inbox'").get() as { count: number };
-    return Number(row.count);
-  }
-
   private inferProjectTopicKeyHints(content: string): helpers.ProjectTopicKeyHints {
     return helpers.inferProjectTopicKeyHints(this.db, content);
   }
@@ -2250,15 +2218,14 @@ export class MemoryStore {
       source: lead.source,
       raw_content: lead.raw_content,
       summary: lead.summary || summarizeLead(lead.raw_content),
-      project: normalizeProjectAssignment(readStringMeta(lead.meta, "project")),
+      project: this.resolveExistingProjectName(readStringMeta(lead.meta, "project")),
       type: "evidence",
       status: "confirmed",
       confidence: 0.58,
-      topics: buildEvidenceTopics(lead)
+      topics: this.filterExistingTopics(buildEvidenceTopics(lead))
     };
 
     const transaction = this.db.transaction(() => {
-      this.ensureProject(entry.project);
       this.db
         .prepare(
           `INSERT INTO entries (
@@ -2276,6 +2243,61 @@ export class MemoryStore {
     return [entry];
   }
 
+  private getExistingProjectByName(name: string | null | undefined): { id: string; name: string } | undefined {
+    const normalized = normalizeProjectAssignment(name);
+    if (!normalized) return undefined;
+    return this.db.prepare("SELECT id, name FROM projects WHERE lower(name) = lower(?)").get(normalized) as { id: string; name: string } | undefined;
+  }
+
+  private resolveExistingProjectName(name: string | null | undefined): string {
+    return this.getExistingProjectByName(name)?.name ?? "";
+  }
+
+  private filterExistingProjectNames(names: string[]): string[] {
+    const existing = new Map<string, string>();
+    for (const name of normalizeClassificationTags(names)) {
+      const project = this.getExistingProjectByName(name);
+      if (project) existing.set(project.name.toLocaleLowerCase(), project.name);
+    }
+    return [...existing.values()].slice(0, 24);
+  }
+
+  private ensureConfiguredTopic(name: string | null | undefined): void {
+    const normalized = normalizeProjectAssignment(name);
+    if (!normalized) return;
+    this.db.prepare("INSERT OR IGNORE INTO topics (name) VALUES (?)").run(normalized);
+  }
+
+  private renameConfiguredTopic(oldName: string, nextName: string): void {
+    const oldTopic = normalizeProjectAssignment(oldName);
+    const nextTopic = normalizeProjectAssignment(nextName);
+    if (!oldTopic || !nextTopic) return;
+
+    this.ensureConfiguredTopic(nextTopic);
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO entry_topics (entry_id, topic)
+          SELECT entry_id, ? FROM entry_topics WHERE topic = ?`
+      )
+      .run(nextTopic, oldTopic);
+    this.db.prepare("DELETE FROM topics WHERE name = ?").run(oldTopic);
+  }
+
+  private deleteConfiguredTopic(name: string): void {
+    const normalized = normalizeProjectAssignment(name);
+    if (!normalized) return;
+    this.db.prepare("DELETE FROM topics WHERE name = ?").run(normalized);
+  }
+
+  private filterExistingTopics(topics: string[]): string[] {
+    const existing = new Map<string, string>();
+    for (const topic of topics.map(normalizeTopic).filter(Boolean)) {
+      const row = this.db.prepare("SELECT name FROM topics WHERE lower(name) = lower(?)").get(topic) as { name: string } | undefined;
+      if (row) existing.set(row.name.toLocaleLowerCase(), row.name);
+    }
+    return [...existing.values()].slice(0, 12);
+  }
+
   private ensureProject(name: string, kind: ProjectKind = "project"): string | undefined {
     return helpers.ensureProject(this.db, name, kind);
   }
@@ -2291,6 +2313,18 @@ export class MemoryStore {
     const transaction = this.db.transaction(() => {
       for (const row of rows) {
         this.ensureProject(row.project);
+      }
+    });
+    transaction();
+  }
+
+  private seedTopicsFromProjects(): void {
+    const rows = this.db
+      .prepare("SELECT name FROM projects WHERE lower(trim(name)) != 'inbox'")
+      .all() as Array<{ name: string }>;
+    const transaction = this.db.transaction(() => {
+      for (const row of rows) {
+        this.ensureConfiguredTopic(row.name);
       }
     });
     transaction();
@@ -2484,10 +2518,6 @@ function buildClassificationTags(project: string | null | undefined, topics: str
 
 function isClassificationLike(topic: string): boolean {
   return /项目|project|topic|方向|产品|系统|平台/i.test(topic);
-}
-
-function inferProjectKindFromTag(tag: string): ProjectKind {
-  return /topic|主题|方向|领域|area/i.test(tag) ? "topic" : "project";
 }
 
 function parseJsonObject(value: string): Record<string, unknown> {

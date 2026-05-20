@@ -21,11 +21,11 @@ import {
   buildClassificationTags,
   buildKnowledgeTags,
   ensureKnowledgeTag,
-  ensureProject,
-  inferProjectKindFromTag,
+  filterExistingProjectNames,
+  filterExistingTopicNames,
+  getExistingProject,
   inferProjectTopicKeyHints,
   mergeLeadMetaWithProjectTopicHints,
-  normalizeClassificationTags,
   normalizeProjectAssignment,
   normalizeTagList,
   parseJsonArray,
@@ -101,9 +101,9 @@ function replaceLeadKnowledgeTags(db: Database.Database, leadId: string, tags: s
 function replaceLeadClassificationTags(db: Database.Database, leadId: string, tags: string[]): void {
   db.prepare("DELETE FROM lead_project_tags WHERE lead_id = ?").run(leadId);
   const insert = db.prepare("INSERT OR IGNORE INTO lead_project_tags (lead_id, project_id) VALUES (?, ?)");
-  for (const tag of normalizeClassificationTags(tags)) {
-    const projectId = ensureProject(db, tag, inferProjectKindFromTag(tag));
-    if (projectId) insert.run(leadId, projectId);
+  for (const tag of filterExistingProjectNames(db, tags)) {
+    const project = getExistingProject(db, tag);
+    if (project) insert.run(leadId, project.id);
   }
 }
 
@@ -179,14 +179,15 @@ export function createLead(db: Database.Database, input: LeadInput): Lead {
   const now = new Date().toISOString();
   const id = randomUUID();
   const keyHints = inferProjectTopicKeyHints(db, input.content);
+  const existingTopics = filterExistingTopicNames(db, input.topics ?? classification.topics);
   const knowledgeTags = normalizeTagList([
     ...(input.knowledge_tags ?? []),
-    ...buildKnowledgeTags(classification.type, classification.topics),
+    ...buildKnowledgeTags(classification.type, existingTopics),
     ...keyHints.knowledge_tags
   ]);
-  const classificationTags = normalizeClassificationTags([
+  const classificationTags = filterExistingProjectNames(db, [
     ...(input.classification_tags ?? []),
-    ...buildClassificationTags(input.project ?? classification.project, input.topics ?? classification.topics),
+    ...buildClassificationTags(input.project ?? classification.project, existingTopics),
     ...keyHints.classification_tags
   ]);
   const lead: Lead = {
@@ -266,7 +267,7 @@ export function updateLead(db: Database.Database, id: string, patch: LeadPatch):
     status: patch.status ?? existing.status,
     meta: patch.meta ?? existing.meta,
     knowledge_tags: patch.knowledge_tags ? normalizeTagList(patch.knowledge_tags) : existing.knowledge_tags,
-    classification_tags: patch.classification_tags ? normalizeClassificationTags(patch.classification_tags) : existing.classification_tags
+    classification_tags: patch.classification_tags ? filterExistingProjectNames(db, patch.classification_tags) : existing.classification_tags
   };
 
   const transaction = db.transaction(() => {

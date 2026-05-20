@@ -1,5 +1,13 @@
 # PRD Change Log
 
+## 2026-05-20
+
+- Reworked the SPA x Merge Portal slide image2 prompts toward a concise structural diagram style: explicit Chinese titles and labels, white/light-gray backgrounds, boxes/lanes/arrows, and no business-scene or poetic illustration language.
+- Updated SPA product requirements and renderer direction so the user-facing workspace concept is `Topic` instead of `Project`, selected Topic pages expose a visible delete action, and Inbox has an explicit clipboard-to-Inbox action in addition to passive focus/shortcut detection.
+- Added a convenient `npm run dev:app` restart script for local SPA app experience, using non-conflicting renderer/API ports `5175/37622` and the existing fresh-start cleanup flow.
+- Corrected the Topic data boundary: Topic is a configured workflow/routing object rather than an AI-generated knowledge tag. AI compile, local classification, Lead/Thread processing, and capture inputs must only match existing configured Topics/Project workspaces; Topic creation, rename, and deletion remain human-initiated SPA management actions.
+- Removed premature statistics UI from Inbox/Topic/report surfaces and deleted the backing dashboard count endpoint so unused metric logic does not slow down or distort the primary workflow layout.
+
 ## 2026-05-19
 
 - Renamed SPA from `S Personal Assistance` to `Super Personal Assistance` in product positioning, emphasizing the stronger always-on local AI assistant identity.

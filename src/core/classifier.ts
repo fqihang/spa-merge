@@ -24,20 +24,10 @@ const keywordTypeMap: Array<[EntryType, RegExp]> = [
   ["progress", /(progress|进展|完成|推进|上线|交付|落地|实现|done|finished)/i]
 ];
 
-const commonTopicKeywords: Array<[string, RegExp]> = [
-  ["AI", /\bAI\b|大模型|LLM|agent|智能体/i],
-  ["MCP", /\bMCP\b|Model Context Protocol/i],
-  ["Codex", /\bCodex\b|Claude Code|代码助手/i],
-  ["周报", /周报|weekly|weekly report/i],
-  ["知识库", /知识库|knowledge base|KB|记忆|沉淀/i],
-  ["办公助手", /办公助手|office assistant|个人助手/i],
-  ["产品体验", /产品体验|心流|桌面|菜单栏|Mac App/i]
-];
-
 export function classifyEntry(input: CaptureInput): Classification {
   const content = normalizeContent(input.content);
   const project = normalizeProject(input.project === undefined ? inferProject(content) : input.project);
-  const topics = mergeTopics(input.topics, inferHashTopics(content), inferKeywordTopics(content));
+  const topics = mergeTopics(input.topics);
   const type = normalizeType(input.type) ?? inferType(content);
   const summary = summarize(content);
   const confidence = scoreConfidence({ project, topics, type, hasExplicitProject: Boolean(input.project) });
@@ -92,17 +82,6 @@ function inferProject(content: string): string | undefined {
   }
 
   return undefined;
-}
-
-function inferHashTopics(content: string): string[] {
-  const matches = content.match(/#[\p{L}\p{N}_-]+/gu) ?? [];
-  return matches.map(normalizeTopic);
-}
-
-function inferKeywordTopics(content: string): string[] {
-  return commonTopicKeywords
-    .filter(([, pattern]) => pattern.test(content))
-    .map(([topic]) => topic);
 }
 
 function inferType(content: string): EntryType {

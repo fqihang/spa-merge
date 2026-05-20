@@ -122,6 +122,30 @@ export function ensureProject(db: Database.Database, name: string, kind: Project
   return id;
 }
 
+export function getExistingProject(db: Database.Database, name: string | null | undefined): { id: string; name: string } | undefined {
+  const normalized = normalizeProjectAssignment(name);
+  if (!normalized) return undefined;
+  return db.prepare("SELECT id, name FROM projects WHERE lower(name) = lower(?)").get(normalized) as { id: string; name: string } | undefined;
+}
+
+export function filterExistingProjectNames(db: Database.Database, names: string[]): string[] {
+  const existing = new Map<string, string>();
+  for (const name of normalizeClassificationTags(names)) {
+    const project = getExistingProject(db, name);
+    if (project) existing.set(project.name.toLocaleLowerCase(), project.name);
+  }
+  return [...existing.values()].slice(0, 24);
+}
+
+export function filterExistingTopicNames(db: Database.Database, names: string[]): string[] {
+  const existing = new Map<string, string>();
+  for (const name of normalizeTagList(names)) {
+    const row = db.prepare("SELECT name FROM topics WHERE lower(name) = lower(?)").get(name) as { name: string } | undefined;
+    if (row) existing.set(row.name.toLocaleLowerCase(), row.name);
+  }
+  return [...existing.values()].slice(0, 12);
+}
+
 export function ensureKnowledgeTag(db: Database.Database, name: string, source: "configured" | "free" = "free", description = ""): void {
   const normalized = normalizeTag(name);
   if (!normalized) return;

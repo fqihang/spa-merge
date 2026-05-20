@@ -8,6 +8,7 @@ const productName = "SPA";
 const productSubtitle = "S Personal Assistance";
 const apiPort = Number(process.env.SPA_API_PORT || process.env.POA_API_PORT || 37621);
 const apiBase = `http://127.0.0.1:${apiPort}`;
+const vitePort = Number(process.env.SPA_VITE_PORT || 5173);
 const isDev = !app.isPackaged;
 const appRoot = path.join(__dirname, "../..");
 const appIconPngPath = path.join(appRoot, "src", "assets", "spa-doctor-icon.png");
@@ -59,7 +60,7 @@ async function createMainWindow() {
   });
 
   if (isDev) {
-    await mainWindow.loadURL("http://127.0.0.1:5173");
+    await mainWindow.loadURL(`http://127.0.0.1:${vitePort}`);
   } else {
     await mainWindow.loadFile(path.join(appRoot, "dist/renderer/index.html"));
   }

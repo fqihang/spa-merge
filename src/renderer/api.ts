@@ -8,7 +8,6 @@ import type {
   ClipboardJudgeResponse,
   ChatRequest,
   ChatResponse,
-  Dashboard,
   EntryFilters,
   ImageLeadInput,
   InboundMessage,
@@ -69,14 +68,6 @@ export function getApiBase(): Promise<string> {
     apiBasePromise = resolveApiBase();
   }
   return apiBasePromise;
-}
-
-export async function loadDashboard(): Promise<Dashboard> {
-  const dashboard = (await apiGet("/dashboard")) as Dashboard & { casesCount?: number };
-  return {
-    ...dashboard,
-    evidenceCount: dashboard.evidenceCount ?? dashboard.casesCount ?? 0
-  };
 }
 
 export async function loadEntries(filters: EntryFilters = {}): Promise<MemoryEntry[]> {

@@ -269,10 +269,8 @@ button {
 }
 
 .project-chip {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  gap: 8px;
   width: 100%;
   height: 32px;
   padding: 0 8px;
@@ -288,16 +286,6 @@ button {
   white-space: nowrap;
 }
 
-.project-chip b {
-  min-width: 22px;
-  padding: 2px 6px;
-  color: #516059;
-  background: #eef3ee;
-  border-radius: 999px;
-  font-size: 11px;
-  text-align: center;
-}
-
 .workspace {
   display: flex;
   flex-direction: column;
@@ -308,10 +296,10 @@ button {
 
 .topbar {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 18px;
-  min-height: 76px;
+  min-height: 48px;
 }
 
 h1,
@@ -340,43 +328,13 @@ h3 {
   line-height: 1.2;
 }
 
-.view-subtitle {
-  max-width: 680px;
-  margin: 7px 0 0;
-  color: #66716b;
-  font-size: 13px;
-  line-height: 1.35;
-}
-
-.metrics {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.metric {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  color: #52605b;
-  background: #fffef9;
-  border: 1px solid #e4e0d4;
-  border-radius: 8px;
-  font-size: 12px;
-}
-
-.metric b {
-  color: #1e2b28;
-  font-size: 13px;
-}
-
 .topbar-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 10px;
+  min-width: 0;
 }
 
 .language-selector {
@@ -1542,15 +1500,6 @@ label span {
   font-size: 12px;
 }
 
-.project-stats {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  color: #7b827d;
-  font-size: 12px;
-}
-
 .project-workspace {
   display: flex;
   min-height: 100%;
@@ -1569,6 +1518,18 @@ label span {
   border-bottom: 1px solid #ebe6da;
 }
 
+.project-workspace-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.project-workspace-title-row > div {
+  min-width: 0;
+}
+
 .project-workspace-head h2,
 .project-workspace-head p {
   margin: 8px 0 0;
@@ -1579,17 +1540,6 @@ label span {
   color: #5d6963;
   font-size: 13px;
   line-height: 1.45;
-}
-
-.workspace-metrics,
-.workspace-metric-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.workspace-metrics {
-  justify-content: flex-start;
 }
 
 .project-workspace-tabs {
@@ -3987,10 +3937,6 @@ label span {
 
   .chat-message {
     max-width: 100%;
-  }
-
-  .workspace-metrics {
-    justify-content: flex-start;
   }
 
 }
