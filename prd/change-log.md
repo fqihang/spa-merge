@@ -7,6 +7,8 @@
 - Added a convenient `npm run dev:app` restart script for local SPA app experience, using non-conflicting renderer/API ports `5175/37622` and the existing fresh-start cleanup flow.
 - Corrected the Topic data boundary: Topic is a configured workflow/routing object rather than an AI-generated knowledge tag. AI compile, local classification, Lead/Thread processing, and capture inputs must only match existing configured Topics/Project workspaces; Topic creation, rename, and deletion remain human-initiated SPA management actions.
 - Removed premature statistics UI from Inbox/Topic/report surfaces and deleted the backing dashboard count endpoint so unused metric logic does not slow down or distort the primary workflow layout.
+- Simplified Lead, Gap/Idea, and Topic workspace surfaces with a progressive-disclosure rule: tags, classification fields, source-field traces, proposal reasons, and other internal metadata stay persisted for routing/search/provenance but no longer dominate default list and detail UI.
+- Reworked Idea detail into an idea artifact surface: title is the editable page heading, status is a compact header control, source material is shown before AI output, Topic is a configured-only dropdown, and a new `idea_compile` Brain skill can generate image understanding, structured reading, polished wording, critique, suggestions, and affirmations.
 
 ## 2026-05-19
 

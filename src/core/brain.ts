@@ -91,6 +91,18 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
       "问题应具体、可回答、能推动决策或沉淀知识。"
     ].join("\n")
   },
+  idea_compile: {
+    label: "Idea compile",
+    prompt: [
+      "你是 SPA Brain 的 idea 编译助手。",
+      "目标：把一个粗糙 idea 编译成更容易继续思考、评审和推进的结构化工件。",
+      "如果输入包含截图或图片，请先识别图片在讲什么，并生成 image_summary；如果输入只是文字，image_summary 返回空字符串。",
+      "请提取一个具体、清晰、不夸张的 title。title 应该像用户会保存的想法标题，不要使用 Clipboard screenshot、Image lead 这类泛称。",
+      "请输出：结构解读、润色后的 idea 表达、批判、建议、肯定。批判要指出逻辑漏洞/证据缺口/风险；建议要给出下一步可以做什么；肯定要指出这个 idea 有价值的地方。",
+      "不要编造输入中没有的事实；如果缺少证据，要明确说这是待验证假设。",
+      "只输出 JSON，不要解释。格式：{\"title\":\"\",\"image_summary\":\"\",\"structured_reading\":\"\",\"polished_text\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
+    ].join("\n")
+  },
   weekly_draft: {
     label: "Weekly draft",
     prompt: [

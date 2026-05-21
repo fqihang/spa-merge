@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import mammoth from "mammoth";
+import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -460,6 +461,7 @@ const brainPromptMapPatchSchema = z
     clipboard_judge: brainPromptPatchValueSchema.optional(),
     thread_proposal: brainPromptPatchValueSchema.optional(),
     gap_question: brainPromptPatchValueSchema.optional(),
+    idea_compile: brainPromptPatchValueSchema.optional(),
     weekly_draft: brainPromptPatchValueSchema.optional(),
     merge_knowledge: brainPromptPatchValueSchema.optional(),
     suggestion_scan: brainPromptPatchValueSchema.optional()
@@ -893,9 +895,18 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
-  app.post("/leads/:id/process", (request, response, next) => {
+  app.post("/leads/:id/process", async (request, response, next) => {
     try {
-      response.json(store.processLead(request.params.id));
+      const result = store.processLead(request.params.id);
+      const enrichedThreads: Thread[] = [];
+      for (const thread of result.threads) {
+        if (thread.type !== "idea") {
+          enrichedThreads.push(thread);
+          continue;
+        }
+        enrichedThreads.push(await compileIdeaThread(store, thread.id, { updateTitle: isImageLead(result.lead) || isGenericThreadTitle(thread.title) }));
+      }
+      response.json({ ...result, threads: enrichedThreads });
     } catch (error) {
       next(error);
     }
@@ -923,6 +934,14 @@ export function createServer(store = new MemoryStore()) {
     try {
       const patch = updateThreadSchema.parse(request.body);
       response.json(store.updateThread(request.params.id, patch));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/threads/:id/compile", async (request, response, next) => {
+    try {
+      response.json(await compileIdeaThread(store, request.params.id, { updateTitle: true, force: true }));
     } catch (error) {
       next(error);
     }
@@ -1340,6 +1359,233 @@ function selectChatProvider(store: MemoryStore): { provider: BrainProvider; conf
   if (!config.base_url.trim()) return { provider, configured: false, reason: "missing_base_url" };
   if (!config.model.trim()) return { provider, configured: false, reason: "missing_model" };
   return { provider, configured: true };
+}
+
+interface IdeaCompilePayload {
+  title: string;
+  image_summary: string;
+  structured_reading: string;
+  polished_text: string;
+  critique: string;
+  suggestions: string;
+  affirmations: string;
+  source: "llm" | "fallback";
+  generated_at: string;
+  provider?: BrainProvider;
+  model?: string;
+  reason?: string;
+  raw_response?: string;
+}
+
+async function compileIdeaThread(
+  store: MemoryStore,
+  threadId: string,
+  options: { updateTitle?: boolean; force?: boolean } = {}
+): Promise<Thread> {
+  const thread = store.getThread(threadId);
+  if (!thread) {
+    throw new Error(`thread not found: ${threadId}`);
+  }
+  if (thread.type !== "idea") {
+    return thread;
+  }
+  if (!options.force && readMetaObject(thread.meta, "idea_compile")) {
+    return thread;
+  }
+
+  const sourceLead = thread.lead_id ? store.getLead(thread.lead_id) : undefined;
+  const selected = selectChatProvider(store);
+  let compile = buildIdeaCompileFallback(thread, sourceLead, selected.provider, selected.reason);
+
+  if (selected.configured) {
+    const config = store.getBrainProviderConfig(selected.provider);
+    const prompts = store.getBrainPrompts();
+    try {
+      const result = await runOpenAICompatibleChatCompletion(
+        config,
+        [
+          { role: "system", content: prompts.prompts.idea_compile.prompt },
+          buildIdeaCompileUserMessage(thread, sourceLead)
+        ],
+        { timeoutMs: 35_000 }
+      );
+      compile = applyIdeaCompileResult(thread, sourceLead, result.content, config.provider, result.model);
+    } catch (error) {
+      compile = buildIdeaCompileFallback(
+        thread,
+        sourceLead,
+        selected.provider,
+        error instanceof Error ? error.message : "idea_compile_failed"
+      );
+    }
+  }
+
+  const nextTitle = options.updateTitle && compile.title ? compile.title : thread.title;
+  return store.updateThread(thread.id, {
+    title: nextTitle,
+    meta: {
+      ...thread.meta,
+      idea_compile: compile
+    }
+  });
+}
+
+function buildIdeaCompileUserMessage(thread: Thread, sourceLead?: Lead): OpenAICompatibleChatMessage {
+  const sourceText = sourceLead?.raw_content || thread.description;
+  const text = [
+    "请编译这个 idea。请严格输出 JSON。",
+    `current_title: ${thread.title}`,
+    `topic_candidates: ${thread.classification_tags.join(", ") || "unassigned"}`,
+    `problem: ${thread.problem || ""}`,
+    `description: ${thread.description || ""}`,
+    sourceLead ? `source: ${sourceLead.source}` : "",
+    sourceLead ? `source_summary: ${sourceLead.summary}` : "",
+    `source_content: ${truncateForPrompt(sourceText, 3_000)}`
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const imageDataUrl = sourceLead ? readLeadImageDataUrl(sourceLead) : undefined;
+  if (!imageDataUrl) {
+    return { role: "user", content: text };
+  }
+
+  return {
+    role: "user",
+    content: [
+      { type: "text", text },
+      { type: "image_url", image_url: { url: imageDataUrl } }
+    ]
+  };
+}
+
+function applyIdeaCompileResult(
+  thread: Thread,
+  sourceLead: Lead | undefined,
+  content: string,
+  provider: BrainProvider,
+  model: string
+): IdeaCompilePayload {
+  const parsed = parseIdeaCompileResult(content);
+  if (!parsed) {
+    return buildIdeaCompileFallback(thread, sourceLead, provider, "invalid_llm_json", content);
+  }
+
+  const fallback = buildIdeaCompileFallback(thread, sourceLead, provider);
+  return {
+    title: sanitizeIdeaCompileText(parsed.title, 120) || fallback.title,
+    image_summary: sanitizeIdeaCompileText(parsed.image_summary, 900),
+    structured_reading: sanitizeIdeaCompileText(parsed.structured_reading, 1_400) || fallback.structured_reading,
+    polished_text: sanitizeIdeaCompileText(parsed.polished_text, 1_400) || fallback.polished_text,
+    critique: sanitizeIdeaCompileText(parsed.critique, 1_200) || fallback.critique,
+    suggestions: sanitizeIdeaCompileText(parsed.suggestions, 1_200) || fallback.suggestions,
+    affirmations: sanitizeIdeaCompileText(parsed.affirmations, 1_200) || fallback.affirmations,
+    source: "llm",
+    generated_at: new Date().toISOString(),
+    provider,
+    model,
+    raw_response: content
+  };
+}
+
+function buildIdeaCompileFallback(
+  thread: Thread,
+  sourceLead: Lead | undefined,
+  provider?: BrainProvider,
+  reason?: string,
+  rawResponse?: string
+): IdeaCompilePayload {
+  const sourceText = sourceLead?.raw_content || thread.description || thread.problem || thread.title;
+  const imageSummary = isImageLead(sourceLead) ? sourceLead?.summary || "Image content needs an enabled vision-capable Brain provider to summarize." : "";
+  return {
+    title: sanitizeGeneratedIdeaTitle(thread.title || sourceLead?.summary || summarizeForTitle(sourceText)),
+    image_summary: imageSummary,
+    structured_reading: `This idea is based on: ${truncateForPrompt(sourceText, 520)}`,
+    polished_text: thread.description || sourceText,
+    critique: "Evidence and impact still need human review before this becomes a decision.",
+    suggestions: "Clarify target user, expected impact, evidence needed, and the smallest next validation step.",
+    affirmations: "The idea is worth preserving because it captures a concrete observation that can be refined into a testable direction.",
+    source: "fallback",
+    generated_at: new Date().toISOString(),
+    provider,
+    reason,
+    raw_response: rawResponse
+  };
+}
+
+function parseIdeaCompileResult(content: string):
+  | {
+      title?: unknown;
+      image_summary?: unknown;
+      structured_reading?: unknown;
+      polished_text?: unknown;
+      critique?: unknown;
+      suggestions?: unknown;
+      affirmations?: unknown;
+    }
+  | undefined {
+  const jsonText = extractFirstJsonObject(content);
+  if (!jsonText) return undefined;
+  try {
+    const value = JSON.parse(jsonText) as unknown;
+    return value && typeof value === "object"
+      ? (value as {
+          title?: unknown;
+          image_summary?: unknown;
+          structured_reading?: unknown;
+          polished_text?: unknown;
+          critique?: unknown;
+          suggestions?: unknown;
+          affirmations?: unknown;
+        })
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function sanitizeIdeaCompileText(value: unknown, maxLength: number): string {
+  return typeof value === "string" && value.trim() ? truncateForPrompt(value, maxLength) : "";
+}
+
+function sanitizeGeneratedIdeaTitle(value: string): string {
+  const title = value
+    .replace(/^clipboard:/i, "")
+    .replace(/\(from AI\)$/i, "")
+    .replace(/^Image lead:\s*/i, "")
+    .trim();
+  if (!title || /^(Clipboard screenshot|Image lead)$/i.test(title)) return "Untitled idea";
+  return truncateForPrompt(title, 120);
+}
+
+function readMetaObject(meta: Record<string, unknown>, key: string): Record<string, unknown> | undefined {
+  const value = meta[key];
+  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
+}
+
+function isGenericThreadTitle(title: string): boolean {
+  return /^(clipboard:)?(Clipboard screenshot|Image lead|Untitled idea)/i.test(title.trim());
+}
+
+function isImageLead(lead?: Lead): boolean {
+  return readLeadAsset(lead)?.kind === "image" || lead?.meta.modality === "image";
+}
+
+function readLeadAsset(lead?: Lead): Record<string, unknown> | undefined {
+  const asset = lead?.meta.asset;
+  return asset && typeof asset === "object" && !Array.isArray(asset) ? (asset as Record<string, unknown>) : undefined;
+}
+
+function readLeadImageDataUrl(lead: Lead): string | undefined {
+  const asset = readLeadAsset(lead);
+  if (!asset || asset.kind !== "image" || typeof asset.path !== "string") return undefined;
+  const mimeType = typeof asset.mime_type === "string" ? asset.mime_type : "image/png";
+  try {
+    const bytes = fs.readFileSync(asset.path);
+    return `data:${mimeType};base64,${bytes.toString("base64")}`;
+  } catch {
+    return undefined;
+  }
 }
 
 function buildClipboardJudgeUserMessage(input: ClipboardJudgeInput): OpenAICompatibleChatMessage {

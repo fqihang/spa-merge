@@ -271,6 +271,10 @@ export async function updateThread(id: string, patch: Partial<ThreadInput>): Pro
   return apiSend(`/threads/${id}`, "PATCH", patch);
 }
 
+export async function compileThread(id: string): Promise<Thread> {
+  return apiSend(`/threads/${id}/compile`, "POST", {});
+}
+
 export async function createProject(input: ProjectInput): Promise<Project> {
   return apiSend("/projects", "POST", input);
 }

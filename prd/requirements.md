@@ -106,6 +106,7 @@ Key needs:
 - Trilingual UI by design: SPA and Merge Portal should support Chinese, English, and Indonesian UI switching through centralized translation keys and language packs. Product chrome, navigation, menus, buttons, labels, and common statuses should render from language packs; user-authored content, project names, member names, source summaries, route keys, Topic Group keys, and API names should not be automatically translated.
 - Feature/data separation: user-facing functions such as Inbox, Artifacts, Projects, Agent, Archive, and Project Reports are product surfaces; they must not be modeled as fake projects or business ownership values. `Today` and `Week` are time lenses or date controls, not standalone primary modules.
 - Minimal operational chrome: until a metric has a clear user job and performance budget, SPA should avoid decorative count/stat panels in primary surfaces. Inbox, Topic workspace, and report pages should prioritize list content, actions, and artifact review over dashboard-style statistics.
+- Progressive disclosure for system fields: SPA may persist rich metadata such as source, status, classification tags, knowledge tags, raw trace rows, proposal reasons, and provenance links, but list views and default detail pages should not expose non-interactive internal fields as primary UI. Default surfaces should show the user-facing object, editable content, and next action; system metadata belongs in search, routing, automation, export/provenance, or an explicit collapsed technical details area.
 - Lead initiated: leads are the primary starting point for agentic processing. Inbox remains a user-friendly function for viewing and processing active leads, but the underlying data object is Lead.
 - Agentic pipeline: AI processing should be represented as visible pipeline/agent work that creates proposals and artifacts, not as hidden automatic mutation.
 - Project-first workspace: Projects should be working rooms for leads, knowledge, threads, reports, agent runs, and access; they should not be only classification records.
@@ -463,7 +464,11 @@ Requirements:
 - Leads can be processed into typed threads.
 - Initial thread types are `idea` and `gap`.
 - Thread statuses are `open`, `in_review`, `merged`, and `archived`.
-- Idea threads should preserve the problem, description, tags, lead source, and next-step context.
+- Idea threads should preserve title, source material, matched Topic, compile output, lead source, and next-step context.
+- Idea detail pages should not duplicate title as both page heading and form field. The bold heading is the editable title; status should be a compact control in the header rather than a dominant first form row.
+- Idea detail pages should first show the original source material: raw user text for text leads, and the captured image/screenshot for image leads.
+- Idea Topic assignment should be visible and editable as a dropdown over configured Topics only. Changing Topic updates the thread's classification/matched Topic tags; it must not create a new Topic.
+- Idea detail pages should include a SPA Compile block. For image-origin ideas, Brain should first summarize what the image is about. For all ideas, the `idea_compile` skill should produce structured reading, polished wording, critique, suggestions, and affirmations.
 - Gap threads should preserve the question, optional human answer, source, and tags.
 - Threads must remain editable after generation.
 
@@ -472,6 +477,7 @@ Acceptance criteria:
 - `POST /leads/:id/process` turns a lead into zero or more threads.
 - `GET /threads` supports type, status, lead id, project, and text filters.
 - `PATCH /threads/:id` updates title, description, problem, question, answer, status, tags, and metadata.
+- `POST /threads/:id/compile` runs the `idea_compile` Brain skill for idea threads, stores the result in thread metadata, and may update the thread title when the current title is generic or the user explicitly recompiles.
 
 ### Provenance And Durable Artifacts
 

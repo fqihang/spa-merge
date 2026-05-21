@@ -222,6 +222,7 @@ export const brainFunctions: Array<{ key: BrainPromptKey; title: string; descrip
   { key: "clipboard_judge", title: "Clipboard Judge", description: "保存剪贴板前判断标题、知识标签和项目/主题标签。" },
   { key: "thread_proposal", title: "Thread Proposal", description: "从 Lead 中派生 idea/gap 等 thread。" },
   { key: "gap_question", title: "Gap Question", description: "把不完整信息转成 human-in-the-loop 问答。" },
+  { key: "idea_compile", title: "Idea Compile", description: "结构化解读、润色、批判/建议/肯定一个想法。" },
   { key: "weekly_draft", title: "Weekly Draft", description: "按 topic/key projects 汇总周报初版。" },
   { key: "merge_knowledge", title: "Merge Knowledge", description: "把完善后的 thread 合并回知识库。" },
   { key: "suggestion_scan", title: "Suggestion Scan", description: "定期判断哪些主动建议真正值得展示。" }

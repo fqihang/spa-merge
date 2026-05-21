@@ -40,13 +40,14 @@ import {
   ZoomOut
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, ReactNode, SetStateAction } from "react";
 import spaDoctorIcon from "../assets/spa-doctor-icon.png";
 import {
   createLead,
   createImageLead,
   createProject,
   createProjectTopicKey,
+  compileThread,
   createTelegramPairingCode,
   createWhiteboard,
   createWeeklyDraft,
@@ -767,6 +768,22 @@ export default function App() {
     }
   }
 
+  async function handleCompileThread(thread: Thread): Promise<Thread> {
+    setSaving(true);
+    setError(undefined);
+    try {
+      const updated = await compileThread(thread.id);
+      setThreads((current) => current.map((item) => (item.id === updated.id ? updated : item)));
+      await refresh();
+      return updated;
+    } catch (compileError) {
+      setError(compileError instanceof Error ? compileError.message : "Idea compile failed.");
+      throw compileError;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleCreateProject(input: ProjectInput) {
     setSaving(true);
     setError(undefined);
@@ -1221,8 +1238,11 @@ export default function App() {
               <ThreadPanel
                 thread={selectedThread}
                 sourceLead={selectedThread.lead_id ? leads.find((lead) => lead.id === selectedThread.lead_id) : undefined}
+                projects={realProjects}
+                apiBase={apiBase}
                 disabled={saving}
                 onSave={handleSaveThread}
+                onCompile={handleCompileThread}
               />
             ) : (
               <div className="empty-detail">
@@ -1346,12 +1366,6 @@ export default function App() {
                           <strong>{lead.summary || t("common.untitledLead")}</strong>
                           <span>{leadRowPreview(lead)}</span>
                         </div>
-                        <div className="gmail-lead-tags">
-                          {getLeadImageAsset(lead) ? <span>image</span> : null}
-                          {displayTagValues([...lead.classification_tags, ...lead.knowledge_tags]).slice(0, 4).map((tag) => (
-                            <span key={tag}>{displayTagValue(tag)}</span>
-                          ))}
-                        </div>
                       </div>
                       <div className="gmail-lead-side">
                         <time>{formatShortDate(lead.created_at)}</time>
@@ -1379,15 +1393,10 @@ export default function App() {
                       }}
                     >
                       <div className="entry-row-top">
-                        <span className={`type-pill type-${thread.type}`}>{thread.type === "gap" ? t("type.gap") : t("type.idea")}</span>
                         <time>{formatShortDate(thread.updated_at)}</time>
                       </div>
                       <strong>{thread.title}</strong>
                       <p className="row-description">{thread.type === "gap" ? thread.question || thread.description : thread.problem || thread.description}</p>
-                      <div className="entry-row-bottom">
-                        <span>{thread.classification_tags[0] ?? "Unclassified"}</span>
-                        <span className={`status-dot status-${thread.status}`}>{threadStatusLabel(thread.status, t)}</span>
-                      </div>
                     </button>
                   ))}
                   {filteredThreads.length === 0 ? (
@@ -1414,10 +1423,6 @@ export default function App() {
                         <time>{formatShortDate(entry.created_at)}</time>
                       </div>
                       <strong>{entry.summary}</strong>
-                      <div className="entry-row-bottom">
-                        <span>{entry.project}</span>
-                        <span className={`status-dot status-${entry.status}`}>{entryStatusLabel(entry.status, t)}</span>
-                      </div>
                     </button>
                   ))}
                   {filteredEntries.length === 0 ? (
@@ -2717,50 +2722,6 @@ function LeadPanel({
 
       <LeadImagePreview apiBase={apiBase} lead={draft} mode="detail" />
 
-      <section className="pipeline-visibility-panel" aria-label="Inbox pipeline visibility">
-        <div className="section-head-row">
-          <div>
-            <span className="type-pill type-note">Pipeline</span>
-            <h3>{t("common.classification")}</h3>
-          </div>
-        </div>
-        <div className="trace-chip-groups">
-          <TagGroup label={t("common.knowledgeTags")} values={draft.knowledge_tags} emptyLabel={t("common.noKnowledgeTags")} />
-          <TagGroup label={t("common.classificationTags")} values={draft.classification_tags} emptyLabel={t("common.classificationTags")} />
-        </div>
-        <div className="proposal-list">
-          {activeThreads.map((thread) => (
-            <div className="proposal-card" key={thread.id}>
-              <div className="entry-row-top">
-                <span className={`type-pill type-${thread.type}`}>{thread.type === "gap" ? t("type.gap") : t("type.idea")}</span>
-                <span className={`status-dot status-${thread.status}`}>{threadStatusLabel(thread.status, t)}</span>
-              </div>
-              <strong>{thread.title}</strong>
-              <span>{readStringMeta(thread.meta, "proposal_reason") || "existing_thread"}</span>
-            </div>
-          ))}
-          {activeThreads.length === 0 ? (
-            evidenceEntries.length > 0 ? (
-              evidenceEntries.map((entry) => (
-                <div className="proposal-card" key={entry.id}>
-                  <div className="entry-row-top">
-                    <span className={`type-pill type-${entry.type}`}>{entryTypeLabel(entry.type, t)}</span>
-                    <span className={`status-dot status-${entry.status}`}>{entryStatusLabel(entry.status, t)}</span>
-                  </div>
-                  <strong>{entry.summary}</strong>
-                  <span>default_note_artifact</span>
-                </div>
-              ))
-            ) : (
-              <div className="trace-empty">
-                <strong>{t("common.artifact")}: 0</strong>
-                <span>{artifactReason}</span>
-              </div>
-            )
-          ) : null}
-        </div>
-      </section>
-
       <div className="action-grid">
         <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
           <Tags size={16} />
@@ -2798,19 +2759,6 @@ function LeadPanel({
         <input value={draft.summary} onChange={(event) => setDraft({ ...draft, summary: event.target.value })} />
       </label>
 
-      <label className="full-field">
-        <span>{t("common.knowledgeTags")}</span>
-        <input value={formatDisplayTags(draft.knowledge_tags)} onChange={(event) => setDraft({ ...draft, knowledge_tags: splitTopics(event.target.value) })} />
-      </label>
-
-      <label className="full-field">
-        <span>{t("common.classificationTags")}</span>
-        <input
-          value={draft.classification_tags.join(", ")}
-          onChange={(event) => setDraft({ ...draft, classification_tags: splitTopics(event.target.value) })}
-        />
-      </label>
-
       <label className="full-field grow">
         <span>{t("common.rawLead")}</span>
         <textarea value={draft.raw_content} onChange={(event) => setDraft({ ...draft, raw_content: event.target.value })} />
@@ -2818,31 +2766,32 @@ function LeadPanel({
 
       <div className="detail-meta">
         <span>{t("common.created", { date: formatFullDate(draft.created_at) })}</span>
-        <span>{t("common.classificationTagsCount", { count: draft.classification_tags.length })}</span>
       </div>
 
-      <ArtifactTracePanel
-        title={t("common.trace")}
-        rows={[
-          { label: t("common.source"), value: draft.source },
-          { label: t("common.sourceLead"), value: draft.id },
-          { label: t("common.sourceFields"), value: `raw_content, summary, source, status, knowledge_tags, classification_tags` },
-          {
-            label: t("trace.artifactOutcome"),
-            value:
-              activeThreads.length > 0
-                ? `${activeThreads.length} active thread proposal(s)`
-                : evidenceEntries.length > 0
-                  ? `${evidenceEntries.length} note artifact(s)`
-                  : artifactReason
-          }
-        ]}
-        chips={[
-          { label: t("common.knowledgeLower"), values: draft.knowledge_tags },
-          { label: t("common.classificationTagsLower"), values: draft.classification_tags }
-        ]}
-        t={t}
-      />
+      <SystemDetails title={t("common.trace")}>
+        <ArtifactTracePanel
+          title={t("common.trace")}
+          rows={[
+            { label: t("common.source"), value: draft.source },
+            { label: t("common.sourceLead"), value: draft.id },
+            { label: t("common.sourceFields"), value: `raw_content, summary, source, status, knowledge_tags, classification_tags` },
+            {
+              label: t("trace.artifactOutcome"),
+              value:
+                activeThreads.length > 0
+                  ? `${activeThreads.length} active thread proposal(s)`
+                  : evidenceEntries.length > 0
+                    ? `${evidenceEntries.length} note artifact(s)`
+                    : artifactReason
+            }
+          ]}
+          chips={[
+            { label: t("common.knowledgeLower"), values: draft.knowledge_tags },
+            { label: t("common.classificationTagsLower"), values: draft.classification_tags }
+          ]}
+          t={t}
+        />
+      </SystemDetails>
     </form>
   );
 }
@@ -3839,19 +3788,41 @@ function IntegrationsPanel() {
 function ThreadPanel({
   thread,
   sourceLead,
+  projects,
+  apiBase,
   disabled,
-  onSave
+  onSave,
+  onCompile
 }: {
   thread: Thread;
   sourceLead?: Lead;
+  projects: Project[];
+  apiBase: string;
   disabled: boolean;
   onSave: (thread: Thread) => Promise<void>;
+  onCompile: (thread: Thread) => Promise<Thread>;
 }) {
   const [draft, setDraft] = useState(thread);
+  const [compiling, setCompiling] = useState(false);
 
   useEffect(() => {
     setDraft(thread);
   }, [thread]);
+
+  const currentTopic = draft.classification_tags.find((tag) => projects.some((project) => project.name === tag)) ?? "";
+  const sourceIsImage = Boolean(sourceLead && getLeadImageAsset(sourceLead));
+  const sourceText = sourceLead?.raw_content || draft.description;
+  const ideaCompile = readIdeaCompileMeta(draft.meta);
+
+  async function runCompile() {
+    setCompiling(true);
+    try {
+      const updated = await onCompile(draft);
+      setDraft(updated);
+    } finally {
+      setCompiling(false);
+    }
+  }
 
   return (
     <form
@@ -3864,49 +3835,90 @@ function ThreadPanel({
       <div className="detail-head">
         <div>
           <span className={`type-pill type-${draft.type}`}>{draft.type}</span>
-          <h2>{draft.title || "Untitled thread"}</h2>
+          <textarea
+            className="thread-title-control"
+            aria-label="Title"
+            value={draft.title}
+            onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+          />
+          <div className="thread-topic-line">
+            <span>Topic</span>
+            <select
+              value={currentTopic}
+              onChange={(event) => setDraft({ ...draft, classification_tags: event.target.value ? [event.target.value] : [] })}
+            >
+              <option value="">Unassigned</option>
+              {projects.map((project) => (
+                <option value={project.name} key={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-        <button className="primary-button" disabled={disabled} type="submit">
-          {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-          <span>Save</span>
-        </button>
-      </div>
-
-      <div className="field-grid">
-        <label>
-          <span>Status</span>
-          <select value={draft.status} onChange={(event) => setDraft({ ...draft, status: event.target.value as Thread["status"] })}>
+        <div className="detail-head-actions">
+          <select
+            className={`thread-status-control status-${draft.status}`}
+            aria-label="Status"
+            value={draft.status}
+            onChange={(event) => setDraft({ ...draft, status: event.target.value as Thread["status"] })}
+          >
             {threadStatuses.map((status) => (
               <option value={status} key={status}>
                 {status}
               </option>
             ))}
           </select>
-        </label>
-        <label>
-          <span>Classification Tags</span>
-          <input
-            value={draft.classification_tags.join(", ")}
-            onChange={(event) => setDraft({ ...draft, classification_tags: splitTopics(event.target.value) })}
-          />
-        </label>
+          <button className="primary-button" disabled={disabled} type="submit">
+            {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+            <span>Save</span>
+          </button>
+        </div>
       </div>
 
-      <label className="full-field">
-        <span>Title</span>
-        <input value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
-      </label>
-
-      <label className="full-field">
-        <span>Knowledge Tags</span>
-        <input value={formatDisplayTags(draft.knowledge_tags)} onChange={(event) => setDraft({ ...draft, knowledge_tags: splitTopics(event.target.value) })} />
-      </label>
-
       {draft.type === "idea" ? (
-        <label className="full-field">
-          <span>Problem</span>
-          <input value={draft.problem} onChange={(event) => setDraft({ ...draft, problem: event.target.value })} />
-        </label>
+        <>
+          <section className="idea-source-card">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-note">Source</span>
+                <h3>Description</h3>
+              </div>
+            </div>
+            {sourceIsImage && sourceLead ? (
+              <LeadImagePreview apiBase={apiBase} lead={sourceLead} mode="detail" />
+            ) : (
+              <div className="source-text-block">{sourceText}</div>
+            )}
+          </section>
+
+          <section className="idea-compile-card">
+            <div className="section-head-row">
+              <div>
+                <span className="type-pill type-idea">SPA Compile</span>
+                <h3>Idea compile</h3>
+              </div>
+              <button className="mini-button" disabled={disabled || compiling} type="button" onClick={() => void runCompile()}>
+                {compiling ? <Loader2 size={15} className="spin" /> : <Sparkles size={15} />}
+                <span>{ideaCompile ? "Recompile" : "Run compile"}</span>
+              </button>
+            </div>
+            {ideaCompile ? (
+              <div className="idea-compile-grid">
+                {ideaCompile.image_summary ? (
+                  <CompileSection title="Image understanding" content={ideaCompile.image_summary} />
+                ) : null}
+                <CompileSection title="Structured reading" content={ideaCompile.structured_reading} />
+                <CompileSection title="Polished idea" content={ideaCompile.polished_text} />
+                <CompileSection title="Critique" content={ideaCompile.critique} />
+                <CompileSection title="Suggestions" content={ideaCompile.suggestions} />
+                <CompileSection title="Affirmations" content={ideaCompile.affirmations} />
+              </div>
+            ) : (
+              <div className="compact-empty">Run Idea Compile to let SPA structure, polish, critique, suggest, and affirm this idea.</div>
+            )}
+          </section>
+        </>
       ) : (
         <>
           <label className="full-field">
@@ -3920,27 +3932,73 @@ function ThreadPanel({
         </>
       )}
 
-      <label className="full-field grow">
-        <span>Description</span>
-        <textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
-      </label>
+      {draft.type === "gap" ? (
+        <label className="full-field grow">
+          <span>Description</span>
+          <textarea value={draft.description} onChange={(event) => setDraft({ ...draft, description: event.target.value })} />
+        </label>
+      ) : null}
 
-      <ArtifactTracePanel
-        title="Artifact Trace"
-        rows={[
-          { label: "Source", value: sourceLead?.source ?? readStringMeta(draft.meta, "generated_from") ?? "manual" },
-          { label: "Source lead", value: draft.lead_id ?? "manual thread" },
-          { label: "Source fields", value: draft.lead_id ? "lead.raw_content, lead.summary, lead.tags" : "manual title, description, problem/question" },
-          { label: "Proposal reason", value: readStringMeta(draft.meta, "proposal_reason") ?? (draft.lead_id ? "existing_thread" : "manual") }
-        ]}
-        chips={[
-          { label: "knowledge", values: draft.knowledge_tags },
-          { label: "classification", values: draft.classification_tags },
-          { label: "source lead tags", values: sourceLead ? [...sourceLead.knowledge_tags, ...sourceLead.classification_tags] : [] }
-        ]}
-        sourceExcerpt={sourceLead?.raw_content}
-      />
+      <SystemDetails title="Artifact Trace">
+        <ArtifactTracePanel
+          title="Artifact Trace"
+          rows={[
+            { label: "Source", value: sourceLead?.source ?? readStringMeta(draft.meta, "generated_from") ?? "manual" },
+            { label: "Source lead", value: draft.lead_id ?? "manual thread" },
+            { label: "Source fields", value: draft.lead_id ? "lead.raw_content, lead.summary, lead.tags" : "manual title, description, problem/question" },
+            { label: "Proposal reason", value: readStringMeta(draft.meta, "proposal_reason") ?? (draft.lead_id ? "existing_thread" : "manual") }
+          ]}
+          chips={[
+            { label: "knowledge", values: draft.knowledge_tags },
+            { label: "classification", values: draft.classification_tags },
+            { label: "source lead tags", values: sourceLead ? [...sourceLead.knowledge_tags, ...sourceLead.classification_tags] : [] }
+          ]}
+          sourceExcerpt={sourceLead?.raw_content}
+        />
+      </SystemDetails>
     </form>
+  );
+}
+
+function CompileSection({ title, content }: { title: string; content: string }) {
+  if (!content.trim()) return null;
+  return (
+    <div className="compile-section">
+      <span>{title}</span>
+      <p>{content}</p>
+    </div>
+  );
+}
+
+function readIdeaCompileMeta(meta: Record<string, unknown>):
+  | {
+      image_summary: string;
+      structured_reading: string;
+      polished_text: string;
+      critique: string;
+      suggestions: string;
+      affirmations: string;
+    }
+  | undefined {
+  const value = meta.idea_compile;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  return {
+    image_summary: typeof record.image_summary === "string" ? record.image_summary : "",
+    structured_reading: typeof record.structured_reading === "string" ? record.structured_reading : "",
+    polished_text: typeof record.polished_text === "string" ? record.polished_text : "",
+    critique: typeof record.critique === "string" ? record.critique : "",
+    suggestions: typeof record.suggestions === "string" ? record.suggestions : "",
+    affirmations: typeof record.affirmations === "string" ? record.affirmations : ""
+  };
+}
+
+function SystemDetails({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <details className="system-details">
+      <summary>{title}</summary>
+      {children}
+    </details>
   );
 }
 
@@ -4125,11 +4183,10 @@ function ProjectWorkspace({
                 {latestKnowledge.map((entry) => (
                   <div className="workspace-card" key={entry.id}>
                     <div className="entry-row-top">
-                      <span className={`type-pill type-${entry.type}`}>{entryTypeLabel(entry.type)}</span>
                       <time>{formatShortDate(entry.updated_at)}</time>
                     </div>
                     <strong>{entry.summary}</strong>
-                    <span>{formatDisplayTags(entry.topics.slice(0, 3)) || "No topics"}</span>
+                    <span>{entry.raw_content}</span>
                   </div>
                 ))}
                 {latestKnowledge.length === 0 ? <div className="compact-empty">No confirmed knowledge yet</div> : null}
@@ -4169,15 +4226,10 @@ function ProjectWorkspace({
               {projectLeads.map((lead) => (
                 <div className="workspace-card" key={lead.id}>
                   <div className="entry-row-top">
-                    <span className="type-pill type-note">Lead</span>
                     <time>{formatShortDate(lead.updated_at)}</time>
                   </div>
                   <strong>{lead.summary}</strong>
                   <span>{lead.raw_content}</span>
-                  <div className="entry-row-bottom">
-                    <span>{lead.source}</span>
-                    <span className={`status-dot status-${lead.status}`}>{lead.status}</span>
-                  </div>
                 </div>
               ))}
               {projectLeads.length === 0 ? <div className="compact-empty">No leads classified to this topic yet</div> : null}
@@ -4197,15 +4249,10 @@ function ProjectWorkspace({
               {projectKnowledge.map((entry) => (
                 <div className="workspace-card" key={entry.id}>
                   <div className="entry-row-top">
-                    <span className={`type-pill type-${entry.type}`}>{entryTypeLabel(entry.type)}</span>
                     <time>{formatShortDate(entry.updated_at)}</time>
                   </div>
                   <strong>{entry.summary}</strong>
                   <span>{entry.raw_content}</span>
-                  <div className="entry-row-bottom">
-                    <span>{formatDisplayTags(entry.topics.slice(0, 3)) || "No topics"}</span>
-                    <span className={`status-dot status-${entry.status}`}>{entryStatusLabel(entry.status)}</span>
-                  </div>
                 </div>
               ))}
               {projectKnowledge.length === 0 ? <div className="compact-empty">No confirmed knowledge for this project</div> : null}
@@ -4225,15 +4272,10 @@ function ProjectWorkspace({
               {projectThreads.map((thread) => (
                 <div className="workspace-card" key={thread.id}>
                   <div className="entry-row-top">
-                    <span className={`type-pill type-${thread.type}`}>{thread.type}</span>
                     <time>{formatShortDate(thread.updated_at)}</time>
                   </div>
                   <strong>{thread.title}</strong>
                   <span>{thread.type === "gap" ? thread.question || thread.description : thread.problem || thread.description}</span>
-                  <div className="entry-row-bottom">
-                    <span>{thread.lead_id ? "from lead" : "manual"}</span>
-                    <span className={`status-dot status-${thread.status}`}>{thread.status}</span>
-                  </div>
                 </div>
               ))}
               {projectThreads.length === 0 ? <div className="compact-empty">No idea or gap threads for this project</div> : null}

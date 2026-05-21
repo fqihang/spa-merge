@@ -719,6 +719,7 @@ export const brainPromptKeys = [
   "clipboard_judge",
   "thread_proposal",
   "gap_question",
+  "idea_compile",
   "weekly_draft",
   "merge_knowledge",
   "suggestion_scan"

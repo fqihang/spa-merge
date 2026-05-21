@@ -205,6 +205,23 @@ Behavior requirements:
 - Ask a small number of specific questions.
 - Questions must be answerable and should move a decision or knowledge artifact forward.
 
+### Idea Compile
+
+Goal:
+
+- Turn a rough idea thread into a higher-signal artifact that helps the user understand, refine, and challenge the idea.
+
+Behavior requirements:
+
+- Input should include the idea title, source lead content, source modality, matched Topic, current problem/description fields, and image data when the source is a screenshot or image.
+- If the source is an image, first summarize what the image is about. If the source is plain text, do not force an image-understanding section.
+- Extract or improve a concise idea title, especially when the thread came from a screenshot or generic clipboard/image lead title.
+- Produce structured reading, polished wording, critique, suggestions, and affirmations.
+- Critique should identify evidence gaps, weak assumptions, possible risks, and unclear user/business impact.
+- Suggestions should propose the smallest useful next validation or refinement step.
+- Affirmations should explain what is valuable or promising about the idea without overstating certainty.
+- Output should be JSON so the UI can render each section separately.
+
 ### Report Draft
 
 Goal:
