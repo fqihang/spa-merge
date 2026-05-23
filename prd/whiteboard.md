@@ -1,12 +1,12 @@
 # SPA Whiteboard PRD
 
-Last updated: 2026-05-16
+Last updated: 2026-05-23
 
 ## Purpose
 
-Whiteboard is a standalone SPA page for visual knowledge thinking. It gives the user an Obsidian-Canvas-like infinite workspace for arranging local knowledge, notes, evidence, questions, reports, and relationships.
+Whiteboard is a standalone SPA product module for visual knowledge thinking. It gives the user an Obsidian-Canvas-like infinite workspace for arranging notes, external source references, questions, reports, and relationships.
 
-Whiteboard is not a generic drawing tool. It is a visual layer over SPA knowledge and agent reasoning: a place to lay out what is known, connect related pieces, group themes, spot gaps, and turn visual thinking into follow-up knowledge work.
+Whiteboard is not a generic drawing tool. It is also not a direct sub-model of Inbox, Threads, Topics, or Reports. It should keep a clean data boundary: the canvas owns boards, cards, groups, relationships, layout, and generic source references; SPA artifacts can flow into or out of Whiteboard only through explicit adapters, source refs, or future AI Compile actions.
 
 ## Research Reference
 
@@ -31,16 +31,17 @@ Whiteboard should borrow these Obsidian Canvas ideas:
 
 Whiteboard should adapt them to SPA:
 
-- Cards should reference SPA objects such as Leads, artifacts, evidence, Project reports, open questions, and Chat/Brain outputs.
+- Cards may reference SPA objects such as Leads, artifacts, evidence, Topic reports, open questions, and Chat/Brain outputs, but the Whiteboard data model should store these as generic external source references rather than hard-coding SPA artifact schemas.
 - The board should help the user manage and discover knowledge, not only arrange notes visually.
 - Agent actions should operate on selected cards or groups: summarize, find gaps, discover connections, generate next questions, and propose new cards.
 - Whiteboard belongs to the daily knowledge/product area, not only Agent Tools, because it is a user-facing knowledge workspace.
+- Whiteboard can communicate with other SPA modules, but it should remain loosely coupled. The preferred integration shape is adapter/API first, not direct renderer imports of Leads, Threads, Memory Entries, or Topic artifact internals.
 
 ## User Stories
 
 - As a user, I can create a Whiteboard page to visually think through a project, topic, question, or report.
 - As a user, I can place freeform text cards on the board for raw thoughts.
-- As a user, I can search SPA local knowledge and add existing Leads, artifacts, evidence, threads, or reports as referenced cards.
+- As a user, I can add source references from SPA or external systems when an explicit source adapter supports that object type.
 - As a user, I can connect cards with directed or undirected lines and label the relationship.
 - As a user, I can group cards into named clusters such as "risks", "evidence", "open questions", or "next actions".
 - As a user, I can use Brain on selected cards or groups to summarize, find missing knowledge, discover relationships, or generate follow-up questions.
@@ -68,14 +69,13 @@ Acceptance criteria:
 MVP card types:
 
 - `text`: freeform Markdown-like text.
-- `knowledge_ref`: reference to an existing SPA knowledge/artifact object.
-- `lead_ref`: reference to an existing Lead.
-- `report_ref`: reference to an existing Project or Weekly report.
+- `source_ref`: generic reference to an external source object. The source may come from SPA, Topic reports, office IM, browser capture, or another future module, but the canvas stores only stable source identity, title, excerpt, and optional provenance metadata.
 - `question`: an open question/gap created manually or by Brain.
+- Legacy card types `knowledge_ref`, `lead_ref`, `thread_ref`, and `report_ref` may be read for backward compatibility, but new product work should prefer `source_ref` plus source adapters.
 
 Requirements:
 
-- Referenced cards must link back to the source SPA object instead of copying it by default.
+- Referenced cards must link back to the source object instead of copying it by default.
 - Cards should show a concise title, type label, source/project context when useful, and short content preview.
 - Double-click edits text cards and card titles.
 - Drag moves cards; edges resize cards.
@@ -84,7 +84,7 @@ Requirements:
 Acceptance criteria:
 
 - User can create a text card by double-clicking or toolbar action.
-- User can add SPA knowledge through search.
+- User can add external or SPA knowledge only through supported source adapters.
 - Referenced cards preserve source id, source type, and provenance.
 - Deleting a card removes it from the board but does not delete the source SPA object.
 

@@ -28,6 +28,14 @@ function getAdminTextInput(label: string) {
   return within(screen.getByText(label).closest("label") as HTMLElement).getByRole("textbox");
 }
 
+function getPushCardButton(title: string) {
+  const button = screen
+    .getAllByRole("button")
+    .find((candidate: HTMLElement) => candidate.querySelector(".push-card-title")?.textContent === title);
+  expect(button).toBeDefined();
+  return button as HTMLElement;
+}
+
 describe("Merge Portal App", () => {
   afterEach(() => {
     window.localStorage.clear();
@@ -39,19 +47,19 @@ describe("Merge Portal App", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Topic Desk" })).toBeInTheDocument();
     const reportsTab = screen.getByRole("tab", { name: /Reports/ });
     expect(reportsTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText("Checkout report · 2026-W20")).toBeInTheDocument();
-    expect(screen.getByText(/Checkout stability improved/)).toBeInTheDocument();
+    expect(screen.getAllByText("Checkout report · 2026-W20").length).toBeGreaterThan(0);
+    expect(screen.getByText(/Checkout stability improved/, { selector: ".push-detail-body" })).toBeInTheDocument();
     expect(screen.getByText(/add one concrete refund-risk case/)).toBeInTheDocument();
   });
 
   it("switches inbox tabs between reports and signals", async () => {
     const { user } = renderPortal();
 
-    expect(screen.getByText("Checkout report · 2026-W20")).toBeInTheDocument();
+    expect(screen.getAllByText("Checkout report · 2026-W20").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("tab", { name: /Signals/ }));
     expect(screen.getByText("No signals in this topic yet")).toBeInTheDocument();
-    expect(screen.queryByText("Checkout report · 2026-W20")).not.toBeInTheDocument();
+    expect(screen.queryAllByText("Checkout report · 2026-W20", { selector: ".push-card-title" })).toHaveLength(0);
 
     await user.selectOptions(getTopicScopeSelect(), "growth.checkout.refunds");
     await user.click(screen.getByRole("tab", { name: /Signals/ }));
@@ -61,13 +69,13 @@ describe("Merge Portal App", () => {
   it("expands and collapses push cards by clicking their headers", async () => {
     const { user } = renderPortal();
 
-    expect(screen.getByText(/Checkout stability improved/)).toBeInTheDocument();
+    expect(screen.getByText(/Checkout stability improved/, { selector: ".push-detail-body" })).toBeInTheDocument();
 
-    await user.click(screen.getByText("Checkout report · 2026-W20").closest("button") as HTMLElement);
-    expect(screen.queryByText(/Checkout stability improved/)).not.toBeInTheDocument();
+    await user.click(getPushCardButton("Checkout report · 2026-W20"));
+    expect(screen.queryByText(/Checkout stability improved/, { selector: ".push-detail-body" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByText("Checkout report · 2026-W20").closest("button") as HTMLElement);
-    expect(screen.getByText(/Checkout stability improved/)).toBeInTheDocument();
+    await user.click(getPushCardButton("Checkout report · 2026-W20"));
+    expect(screen.getByText(/Checkout stability improved/, { selector: ".push-detail-body" })).toBeInTheDocument();
   });
 
   it("shows comment composer and existing feedback when a push is selected", () => {
@@ -92,7 +100,7 @@ describe("Merge Portal App", () => {
     expect(screen.getByLabelText("Compiled Report Draft")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Generate Draft" })).toBeInTheDocument();
     expect(screen.getByText("Attached signals")).toBeInTheDocument();
-    expect(screen.getByText("Merge Up to growth")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Merge Up to growth" })).toBeInTheDocument();
   });
 
   it("generates a draft when no compiled report exists for the selected topic", async () => {
@@ -203,8 +211,9 @@ describe("Merge Portal App", () => {
     const addRootButton = screen.getByRole("button", { name: "L1" });
     await user.click(addRootButton);
     expect(screen.getByText("Added L1 Topic Group")).toBeInTheDocument();
-    await user.click(addRootButton);
-    expect(screen.getByText("new-topic-2")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+    await user.click(getTopicSelectButton(/New Topic/));
+    expect(getAdminTextInput("Topic ID key")).toHaveValue("new-topic");
 
     const cadenceSelect = within(
       screen.getByText("Report cadence").closest("label") as HTMLElement
@@ -213,7 +222,7 @@ describe("Merge Portal App", () => {
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText("Saved Topic Group settings")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete" }));
-    expect(screen.getByText("Deleted new-topic-2")).toBeInTheDocument();
+    expect(screen.getByText("Deleted new-topic")).toBeInTheDocument();
 
     await user.click(getTopicSelectButton(/Checkout/));
     await user.clear(getAdminTextInput("Topic ID key"));

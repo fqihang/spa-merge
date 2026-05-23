@@ -23,6 +23,5 @@ interface Window {
     getApiBase?: () => Promise<string>;
     readClipboardCandidate?: () => Promise<ClipboardCaptureCandidate | undefined>;
     onFocusCapture?: (callback: () => void) => () => void;
-    onClipboardCaptureShortcut?: (callback: () => void) => () => void;
   };
 }

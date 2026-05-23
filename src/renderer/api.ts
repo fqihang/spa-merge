@@ -20,6 +20,8 @@ import type {
   LeadInput,
   MemoryEntry,
   Project,
+  ProductSettings,
+  ProductSettingsPatch,
   ProjectAccessToken,
   ProjectAccessTokenCreated,
   ProjectAccessTokenInput,
@@ -28,6 +30,13 @@ import type {
   ProjectTopicKeyInput,
   ProjectTopicKeyPatch,
   SuggestionScanResponse,
+  SeaTalkLaterIntegrationPatch,
+  SeaTalkLaterIntegrationPublicConfig,
+  SeaTalkLaterIntegrationStatus,
+  SeaTalkLaterSyncResult,
+  TaskJob,
+  TaskJobFilters,
+  TaskJobInput,
   TelegramIntegrationPatch,
   TelegramIntegrationPublicConfig,
   TelegramIntegrationStatus,
@@ -90,7 +99,7 @@ export async function routeInboundMessage(id: string, input: InboundRouteInput =
   return apiSend(`/inbound/messages/${id}/route`, "POST", input);
 }
 
-export async function loadThreads(filters: ThreadFilters | "idea" | "gap" = {}): Promise<Thread[]> {
+export async function loadThreads(filters: ThreadFilters | Thread["type"] = {}): Promise<Thread[]> {
   const normalized = typeof filters === "string" ? { type: filters } : filters;
   return apiGet(`/threads${buildQuery({ limit: 250, ...normalized })}`);
 }
@@ -157,6 +166,14 @@ export async function loadBrainConfig(): Promise<BrainConfigResponse> {
   return apiGet("/brain/config");
 }
 
+export async function loadProductSettings(): Promise<ProductSettings> {
+  return apiGet("/settings/product");
+}
+
+export async function updateProductSettings(input: ProductSettingsPatch): Promise<ProductSettings> {
+  return apiSend("/settings/product", "PATCH", input);
+}
+
 export async function updateBrainConfig(
   provider: BrainProvider,
   input: BrainProviderConfigPatchInput
@@ -216,6 +233,38 @@ export async function syncTelegramNow(): Promise<TelegramSyncResult> {
   return apiSend("/integrations/telegram/sync", "POST", {});
 }
 
+export async function loadSeaTalkLaterConfig(): Promise<SeaTalkLaterIntegrationPublicConfig> {
+  return apiGet("/integrations/seatalk-later/config");
+}
+
+export async function updateSeaTalkLaterConfig(input: SeaTalkLaterIntegrationPatch): Promise<SeaTalkLaterIntegrationPublicConfig> {
+  return apiSend("/integrations/seatalk-later/config", "PATCH", input);
+}
+
+export async function loadSeaTalkLaterStatus(): Promise<SeaTalkLaterIntegrationStatus> {
+  return apiGet("/integrations/seatalk-later/status");
+}
+
+export async function syncSeaTalkLaterNow(includeExisting?: boolean): Promise<SeaTalkLaterSyncResult> {
+  return apiSend("/integrations/seatalk-later/sync", "POST", includeExisting === undefined ? {} : { include_existing: includeExisting });
+}
+
+export async function loadTaskJobs(filters: TaskJobFilters = {}): Promise<TaskJob[]> {
+  return apiGet(`/tasks${buildQuery({ limit: 100, ...filters })}`);
+}
+
+export async function createTaskJob(input: TaskJobInput & { run_now?: boolean }): Promise<TaskJob> {
+  return apiSend("/tasks", "POST", input);
+}
+
+export async function runTaskJob(id: string): Promise<TaskJob> {
+  return apiSend(`/tasks/${id}/run`, "POST", {});
+}
+
+export async function cancelTaskJob(id: string): Promise<TaskJob> {
+  return apiSend(`/tasks/${id}/cancel`, "POST", {});
+}
+
 export async function captureEntry(input: {
   content: string;
   source?: string;
@@ -273,6 +322,13 @@ export async function updateThread(id: string, patch: Partial<ThreadInput>): Pro
 
 export async function compileThread(id: string): Promise<Thread> {
   return apiSend(`/threads/${id}/compile`, "POST", {});
+}
+
+export async function createThreadConversionDraft(
+  id: string,
+  input: { target_type: Thread["type"]; instruction?: string }
+): Promise<ThreadInput> {
+  return apiSend(`/threads/${id}/conversion-draft`, "POST", input);
 }
 
 export async function createProject(input: ProjectInput): Promise<Project> {

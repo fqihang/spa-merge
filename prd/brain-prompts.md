@@ -1,6 +1,6 @@
 # SPA Brain Prompt Requirements
 
-Last updated: 2026-05-20
+Last updated: 2026-05-22
 
 ## Purpose
 
@@ -13,6 +13,7 @@ SPA Brain converts raw work memory into useful structure. Its prompts define pro
 - Prefer actionable structure over generic summaries.
 - Represent uncertainty as gaps, questions, or human follow-up.
 - Keep work language practical and suitable for topic memory, report drafting, and merge feedback contexts.
+- Treat `AI Compile` as the shared product behavior behind lead triage, clipboard judgment, idea compile, report draft, feedback compile, and future merge preparation. Entry points may differ, but prompt outputs should stay compatible with the same traceable compile/review loop.
 - Follow the configured SPA persona and rules before task-specific prompt preferences.
 - When making proactive suggestions, separate source evidence, inference, confidence, and recommended action.
 - Do not imply that SPA has contacted people, invoked tools, or read cloud collaboration sources unless that actually happened through an authorized connector or local tool.
@@ -100,11 +101,12 @@ Behavior requirements:
 
 Goal:
 
-- Convert raw user input into actionable work memory.
+- Convert raw user input into actionable work memory, and when requested, route it into a structured thread-derived artifact.
 
 Behavior requirements:
 
-- Classify whether input is more like progress, risk, idea, case, decision, todo, knowledge gap, or note.
+- Classify whether input should remain a Lead or become a follow-up, badcase, goodcase, idea, or verification test.
+- Treat classification as only the first step. When a target artifact type is selected, transform the source into that type's required structure.
 - Extract 1 to 5 knowledge tags.
 - Extract project/topic classification tags.
 - Project/topic classification tags must be selected from existing configured Projects/Topics or Project/Topic key hints provided by SPA. The model must not invent a new Topic name as a classification tag.
@@ -113,7 +115,33 @@ Behavior requirements:
 - Respect configured Project/Topic routing keys as classification context when they are provided by the local system. Treat key matches as evidence-backed hints, not model guesses.
 - If a matched key carries a merge-trigger flag, mark the lead or derived artifact as a local merge-candidate seed only. Do not imply that SPA has uploaded, shared, or merged it into a group.
 - 2026-05-16 update: if a lead is a captured webpage, image, selected text, bookmark, document reference, or clipboard fragment and there is no clear idea/gap/risk/decision signal, classify it as a neutral Note instead of leaving it as an untyped fragment. Internal type values may still use `evidence`, but Brain-facing wording should describe these as Notes: saved webpages, screenshots, selected text, document references, observations, proof points, positive cases, or negative cases.
+- 2026-05-22 superseding update: if a lead has no confident specific target, prefer `follow_up` instead of generic Note. Follow-up can represent fallback notes, ordinary knowledge points, lightweight todo-like messages, or items that may later receive due dates/reminders.
 - 2026-05-15 image lead update: when the Lead modality is `image`, use only provided caption, source URL/filename, OCR, or explicit extracted visual description as evidence. If no visual extraction exists yet, do not infer image contents from the filename alone; tag it as an image/visual signal and ask for context or queue future vision/OCR processing.
+
+### Lead Distribution Compile
+
+Goal:
+
+- Route a Lead into the best reviewable artifact draft while preserving source truth and user intent.
+
+Behavior requirements:
+
+- Input must include raw Lead content, source metadata, attachments or image understanding when available, existing configured Topics, optional user requested target type, target schemas, and active prompt/rule/persona context.
+- Output strict JSON with `target_type`, `confidence`, `rationale`, `topic_match`, `warnings`, `open_questions`, `structured_payload`, and `source_refs`.
+- Current V0 implementation may use a flat Thread-compatible JSON shape (`target_type`, `title`, `description`, `problem`, `question`, `answer`, `knowledge_tags`, `classification_tags`, `reason`) as the wire format. The prompt still must think in target schemas and fill those fields with schema-aware content.
+- Supported `target_type` values are `lead`, `follow_up`, `badcase`, `goodcase`, `idea`, and `verification`.
+- If `requested_target_type` is present, treat it as a human instruction. Respect it when the content can reasonably fit the requested structure; otherwise return a warning and either produce the closest possible draft or keep the Lead for review.
+- Do not create or invent Topics. `topic_match` may only reference existing Topics supplied by SPA. If verification is requested and no Topic is selected or confidently matched, ask for human Topic selection.
+- A lead should normally produce one primary artifact draft. Optional secondary suggestions may be returned, but they must not be auto-created.
+- If the source is too weak, ambiguous, or mostly operational, return `follow_up` or keep as `lead` with a concise question.
+
+Target structure requirements:
+
+- `follow_up`: title, summary/body, suggested next action, optional owner, optional due date placeholder, source refs.
+- `badcase`: title, situation/context, observed problem, impact, analysis, root cause or hypothesis, attempted/possible solution, lesson, evidence/source.
+- `goodcase`: title, situation/context, what worked, why it worked, impact, reusable practice, constraints, evidence/source.
+- `idea`: title, problem/opportunity, idea/proposal, rationale, Topic relationship, critique, suggestions, affirmations, next action.
+- `verification`: title, Topic, idea, hypothesis, validation method, validation conditions, success criteria, failure criteria, evidence/metric, risk/bias.
 
 ### Clipboard Judge
 
@@ -124,12 +152,13 @@ Goal:
 Behavior requirements:
 
 - Accept clipboard candidates for text, links, screenshots/images, and local document references.
-- Produce strict JSON with `title`, `knowledge_tags`, `classification_tags`, and `confidence`.
+- Produce strict JSON with `title`, `knowledge_tags`, `classification_tags`, optional `requested_target_type`, and `confidence`.
 - The title must be specific to the content and must not be a generic phrase such as `Clipboard screenshot`.
 - When the result is used as the Lead title, display it as `clipboard:<specific title>(from AI)`.
 - For screenshots/images, use vision input when the active provider supports it; otherwise rely only on preview metadata and remain conservative.
 - Do not fabricate business facts, projects, or topics that are not visible in the content.
 - Do not create new Topic names. `classification_tags` may only contain existing configured Project/Topic labels supplied by SPA context; if none clearly match, return `[]`.
+- If the clipboard UI provided a user-selected target type, preserve it as user intent and do not override it silently. The target hint is stored on the resulting Lead and later passed into Lead Distribution Compile.
 - Return at most 5 knowledge tags and at most 3 classification/project-topic tags.
 - If Brain is unavailable or the output is invalid, fallback local naming is allowed and should not block the user-confirmed save.
 
@@ -148,6 +177,56 @@ Behavior requirements:
 - For terse mobile messages, prefer a concise summary plus one clarification question over over-classification.
 - Keep privacy-sensitive identifiers in metadata rather than assistant-facing summaries unless needed for traceability.
 - For Telegram command messages such as `/lead <text>`, classify only the user's content after the command wrapper while preserving the command in metadata.
+
+### SeaTalk Explorer Answering
+
+Goal:
+
+- Answer user-initiated questions over local SeaTalk context while preserving source truth, privacy boundaries, and explicit capture semantics.
+
+Behavior requirements:
+
+- Use SeaTalk Explorer only for explicit user requests about SeaTalk conversations, mentions, unread messages, pinned messages, message search, group catch-up, or group activity.
+- Prefer narrow time windows, named conversations, named senders, and small limits. If the user's request is broad, ask for a narrower scope or start with a small recent window.
+- Treat SeaTalk query results as source evidence, not general memory. Summaries must be grounded in returned snippets and should distinguish decisions, blockers, todos, requests to the user, and useful references.
+- Do not imply SPA has read all SeaTalk history unless the tool result actually covers that scope. State when results are limited by time window, unread state, search query, connector health, or schema support.
+- Hide or translate internal SeaTalk conversation/message ids into readable group names, sender names/emails, and timestamps before presenting results.
+- Do not auto-capture SeaTalk results as Leads. Offer capture only for specific useful snippets or summaries, and require explicit user approval before saving to Inbox.
+- When the user asks to capture a SeaTalk result, preserve source provenance and pass any requested target type into Lead Distribution Compile rather than deciding a final artifact silently.
+- Never claim to send, mark read, pin, unpin, delete, or modify SeaTalk content. SeaTalk Explorer is read-only.
+
+### SeaTalk Later Lead Normalization
+
+Goal:
+
+- Turn user-curated SeaTalk Later items into useful Inbox Leads without over-summarizing or losing source context.
+
+Behavior requirements:
+
+- Treat a SeaTalk Later item as a user-intent signal: the user marked the message for later review, but SPA should not assume the final artifact type until AI Compile or human review.
+- Preserve the original message text, quote text, root/thread text, links, sender, chat name, sent time, and Later metadata as source evidence.
+- Generate a concise Lead title and summary that explain why the message may need follow-up, but do not invent business context absent from the message.
+- If the Later item looks like a task, decision, idea, badcase, goodcase, or verification candidate, return that as a suggested target only; final conversion still goes through Lead Distribution Compile.
+- For missing or failed message hydration, return a connector warning rather than a fabricated summary.
+- Avoid exposing internal SeaTalk ids in the user-facing summary; keep them in metadata for traceability and dedupe.
+
+### SeaTalk Group Tracking Context Compile
+
+Goal:
+
+- Turn a manually synced, bounded SeaTalk group window into a reviewable context digest that helps the user continue work in SPA, Codex, or another AI agent.
+
+Behavior requirements:
+
+- Treat group sync input as high-sensitivity source evidence. Use only the returned bounded time range and state the covered group, time window, and message count.
+- Do not summarize as if the whole group history was read. If the window is narrow, noisy, or incomplete, say so.
+- Organize the digest into `decisions_or_conclusions`, `follow_ups`, `open_questions`, `blockers`, `knowledge_snippets`, `links_or_files`, and `codex_or_ai_continuation_questions` when applicable.
+- A follow-up must include suggested next action, owner if visible, due date only if explicitly mentioned, and source sender/time references.
+- A conclusion must preserve the source wording enough that the user can verify it. Do not turn uncertain debate into a firm decision unless messages clearly indicate agreement.
+- Recommend saving only high-signal items as Leads or artifacts. Avoid creating one Lead per message.
+- When producing Codex/AI continuation questions, include the smallest useful context excerpt and a concrete task framing, such as "investigate", "draft", "compare options", "turn into PRD", or "design experiment".
+- Keep internal SeaTalk ids out of user-facing text; preserve them in metadata for provenance and dedupe.
+- Never claim to send, mark read, reply, pin, delete, or modify SeaTalk content. Group Tracking is read-only.
 
 ### External Channel Interaction
 
@@ -215,12 +294,71 @@ Behavior requirements:
 
 - Input should include the idea title, source lead content, source modality, matched Topic, current problem/description fields, and image data when the source is a screenshot or image.
 - If the source is an image, first summarize what the image is about. If the source is plain text, do not force an image-understanding section.
-- Extract or improve a concise idea title, especially when the thread came from a screenshot or generic clipboard/image lead title.
-- Produce structured reading, polished wording, critique, suggestions, and affirmations.
+- Extract or improve a concise idea title, especially when the thread came from a screenshot or generic clipboard/image lead title. The title should be specific enough to stand as the idea detail page heading.
+- Convert the source fragment into a readable idea structure that can replace or supplement rough original fields, while preserving the raw source material separately.
+- Describe the idea's relationship to the matched existing Topic, including why it may belong there and what Topic assumption or direction it touches. If no existing Topic clearly matches, say so and ask for human selection; do not invent a new Topic.
+- Produce structured reading, polished wording, critique, suggestions, affirmations, and recommended next actions.
 - Critique should identify evidence gaps, weak assumptions, possible risks, and unclear user/business impact.
 - Suggestions should propose the smallest useful next validation or refinement step.
 - Affirmations should explain what is valuable or promising about the idea without overstating certainty.
+- Recommended next actions should stay local by default, such as refine, validate, attach to an existing Topic, include as report material, or prepare a reviewed push. Do not imply that the idea has been pushed to Merge Portal or included in a report unless the user explicitly approved that action.
 - Output should be JSON so the UI can render each section separately.
+
+### Badcase Compile
+
+Goal:
+
+- Turn a raw negative case or problem signal into a structured case study for Topic learning and report material.
+
+Behavior requirements:
+
+- Preserve the original case facts and separate them from interpretation.
+- Extract situation/context, observed problem, impact, analysis, root cause or hypothesis, attempted/possible solution, lesson, and evidence/source.
+- If the source lacks root cause, solution, or impact, leave those as explicit gaps or questions rather than inventing.
+- Suggest whether the badcase could lead to a verification test, but do not create one without user action.
+- Output JSON for direct rendering and editing.
+
+### Goodcase Compile
+
+Goal:
+
+- Turn a raw positive case or successful pattern into a structured case study for reuse, reporting, and Topic learning.
+
+Behavior requirements:
+
+- Preserve the original success facts and separate them from interpretation.
+- Extract situation/context, what worked, why it worked, impact, reusable practice, constraints, and evidence/source.
+- Identify what is reusable and what may not generalize.
+- Suggest whether the goodcase could lead to a verification test for repeatability, but do not create one without user action.
+- Output JSON for direct rendering and editing.
+
+### Verification Compile
+
+Goal:
+
+- Help the user design a validation test from an idea, badcase, or goodcase.
+
+Behavior requirements:
+
+- Verification must be attached to an existing Topic. If no Topic is present, ask the user to select one.
+- Input may include a source idea, badcase, goodcase, or raw Lead plus user instruction.
+- Produce idea/assumption, hypothesis, validation method, validation conditions, success criteria, failure criteria, evidence/metric, risk/bias, and next action.
+- Keep the design practical and small enough for a user to review and modify.
+- Do not present a hypothesis as proven.
+- Output JSON for direct rendering and editing.
+
+### Follow-up Compile
+
+Goal:
+
+- Turn ambiguous or lightweight work fragments into useful follow-up notes without over-classifying them.
+
+Behavior requirements:
+
+- Use when the source is a general note, knowledge point, ordinary todo-like message, reminder candidate, or does not fit a more specific artifact type.
+- Extract title, summary/body, suggested next action, optional owner, optional due date placeholder, and source refs.
+- Preserve uncertainty and do not force case/idea/verification structure when the source is too weak.
+- Output JSON for direct rendering and editing.
 
 ### Report Draft
 

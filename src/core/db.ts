@@ -37,6 +37,8 @@ import type {
   ProjectAccessTokenCreated,
   ProjectAccessTokenInput,
   ProjectAccessTokenScope,
+  ProductSettings,
+  ProductSettingsPatch,
   ProjectInput,
   ProjectKind,
   ProjectTopicKey,
@@ -44,6 +46,15 @@ import type {
   ProjectTopicKeyKind,
   ProjectTopicKeyMatchType,
   ProjectTopicKeyPatch,
+  SeaTalkLaterIntegrationConfig,
+  SeaTalkLaterIntegrationPatch,
+  SeaTalkLaterIntegrationPublicConfig,
+  TaskJob,
+  TaskJobFilters,
+  TaskJobInput,
+  TaskJobPatch,
+  TaskJobStatus,
+  TaskTriggerSource,
   TelegramBotIdentity,
   TelegramIntegrationConfig,
   TelegramIntegrationPatch,
@@ -82,9 +93,12 @@ import {
   brainProviderTypes,
   inboundMessageStatuses,
   inboundRouteModes,
+  leadCompileTargetTypes,
   projectAccessTokenScopes,
   projectTopicKeyKinds,
-  projectTopicKeyMatchTypes
+  projectTopicKeyMatchTypes,
+  taskJobStatuses,
+  taskTriggerSources
 } from "../shared/types";
 import { defaultBrainPrompts, defaultBrainProviderConfigs, maskApiKey } from "./brain";
 import { classifyEntry, normalizeTopic } from "./classifier";
@@ -96,6 +110,10 @@ import * as leads from "./db/leads";
 import type { LeadPatch } from "./db/leads";
 
 const LEGACY_INBOX_PROJECT_NAME = "Inbox";
+const DEFAULT_SEATALK_DIR = path.join(os.homedir(), "Library/Application Support/SeaTalk");
+const DEFAULT_SEATALK_APP = "/Applications/SeaTalk.app";
+const DEFAULT_SEATALK_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const DEFAULT_SEATALK_SQLITE_HELPER = path.join(process.cwd(), "scripts/seatalk/query-seatalk-sqlite.js");
 
 type EntryRow = Omit<MemoryEntry, "topics">;
 type ThreadRow = Omit<Thread, "lead_id" | "meta" | "knowledge_tags" | "classification_tags"> & {
@@ -163,6 +181,61 @@ type TelegramPairedChatRow = Omit<TelegramPairedChat, "enabled" | "user_id" | "u
   last_seen_at: string | null;
   enabled: 0 | 1;
 };
+type SeaTalkLaterConfigRow = {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  enabled: 0 | 1;
+  seatalk_dir: string;
+  seatalk_app: string;
+  chrome_path: string;
+  sqlite_helper_path: string;
+  poll_interval_ms: number;
+  import_existing: 0 | 1;
+  allow_ref_only_leads: 0 | 1;
+  initialized_at: string | null;
+  last_sync_at: string | null;
+  last_success_at: string | null;
+  last_error: string | null;
+  last_warning: string | null;
+  last_duration_ms: number | null;
+  last_refs_count: number | null;
+  last_created_count: number | null;
+  consecutive_failures: number;
+  last_source_fingerprint: string | null;
+};
+type SeaTalkLaterItemRow = {
+  dedupe_key: string;
+  created_at: string;
+  updated_at: string;
+  user_id: string | null;
+  chat_type: string | null;
+  chat_id: string | null;
+  message_id: string | null;
+  later_version: string | null;
+  sequence: string | null;
+  lead_id: string | null;
+  status: string;
+  first_seen_at: string;
+  last_seen_at: string;
+};
+type TaskJobRow = Omit<TaskJob, "payload" | "progress" | "result" | "error" | "run_after" | "started_at" | "completed_at"> & {
+  payload_json: string;
+  progress_json: string;
+  result_json: string | null;
+  error: string | null;
+  run_after: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+};
+
+interface SeaTalkLaterStoredItem {
+  dedupe_key: string;
+  lead_id?: string;
+  status: string;
+  first_seen_at: string;
+  last_seen_at: string;
+}
 
 interface EntryPatch {
   raw_content?: string;
@@ -311,6 +384,124 @@ export class MemoryStore {
     return leads.updateInboundRouteState(this.db, id, patch);
   }
 
+  createTaskJob(input: TaskJobInput): TaskJob {
+    const type = input.type.trim();
+    if (!type) {
+      throw new Error("task job type is required");
+    }
+    const now = new Date().toISOString();
+    const job: TaskJob = {
+      id: randomUUID(),
+      created_at: now,
+      updated_at: now,
+      type,
+      status: "queued",
+      priority: clampInteger(input.priority ?? 0, -100, 100),
+      trigger_source: normalizeTaskTriggerSource(input.trigger_source),
+      payload: input.payload ?? {},
+      progress: {},
+      run_after: normalizeOptionalIso(input.run_after),
+      attempts: 0,
+      max_attempts: clampInteger(input.max_attempts ?? 1, 1, 10)
+    };
+
+    this.db
+      .prepare(
+        `INSERT INTO task_jobs (
+          id, created_at, updated_at, type, status, priority, trigger_source,
+          payload_json, progress_json, result_json, error, run_after, started_at,
+          completed_at, attempts, max_attempts
+        ) VALUES (
+          @id, @created_at, @updated_at, @type, @status, @priority, @trigger_source,
+          @payload_json, @progress_json, NULL, NULL, @run_after, NULL,
+          NULL, @attempts, @max_attempts
+        )`
+      )
+      .run({
+        ...job,
+        payload_json: JSON.stringify(job.payload),
+        progress_json: JSON.stringify(job.progress),
+        run_after: job.run_after ?? null
+      });
+
+    return this.getTaskJob(job.id) as TaskJob;
+  }
+
+  getTaskJob(id: string): TaskJob | undefined {
+    const row = this.db.prepare("SELECT * FROM task_jobs WHERE id = ?").get(id) as TaskJobRow | undefined;
+    return row ? hydrateTaskJob(row) : undefined;
+  }
+
+  listTaskJobs(filters: TaskJobFilters = {}): TaskJob[] {
+    const clauses: string[] = [];
+    const params: Record<string, unknown> = {
+      limit: Math.min(Math.max(filters.limit ?? 100, 1), 500)
+    };
+
+    if (filters.type?.trim()) {
+      clauses.push("type = @type");
+      params.type = filters.type.trim();
+    }
+    if (filters.status) {
+      clauses.push("status = @status");
+      params.status = normalizeTaskJobStatus(filters.status);
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = this.db
+      .prepare(`SELECT * FROM task_jobs ${where} ORDER BY priority DESC, created_at DESC LIMIT @limit`)
+      .all(params) as TaskJobRow[];
+    return rows.map(hydrateTaskJob);
+  }
+
+  updateTaskJob(id: string, patch: TaskJobPatch): TaskJob {
+    const existing = this.getTaskJob(id);
+    if (!existing) {
+      throw new Error(`task job not found: ${id}`);
+    }
+    const next: TaskJob = {
+      ...existing,
+      updated_at: new Date().toISOString(),
+      status: patch.status ? normalizeTaskJobStatus(patch.status) : existing.status,
+      progress: patch.progress ?? existing.progress,
+      result: patch.result ?? existing.result,
+      error: patch.error === undefined ? existing.error : patch.error || undefined,
+      run_after: patch.run_after === undefined ? existing.run_after : normalizeOptionalIso(patch.run_after ?? undefined),
+      started_at: patch.started_at === undefined ? existing.started_at : normalizeOptionalIso(patch.started_at ?? undefined),
+      completed_at: patch.completed_at === undefined ? existing.completed_at : normalizeOptionalIso(patch.completed_at ?? undefined),
+      attempts: patch.attempts === undefined ? existing.attempts : clampInteger(patch.attempts, 0, 1000)
+    };
+
+    this.db
+      .prepare(
+        `UPDATE task_jobs
+          SET updated_at = @updated_at,
+              status = @status,
+              progress_json = @progress_json,
+              result_json = @result_json,
+              error = @error,
+              run_after = @run_after,
+              started_at = @started_at,
+              completed_at = @completed_at,
+              attempts = @attempts
+          WHERE id = @id`
+      )
+      .run({
+        id,
+        updated_at: next.updated_at,
+        status: next.status,
+        progress_json: JSON.stringify(next.progress),
+        result_json: next.result ? JSON.stringify(next.result) : null,
+        error: next.error ?? null,
+        run_after: next.run_after ?? null,
+        started_at: next.started_at ?? null,
+        completed_at: next.completed_at ?? null,
+        attempts: next.attempts
+      });
+
+    return this.getTaskJob(id) as TaskJob;
+  }
+
   listLeads(filters: LeadFilters = {}): Lead[] {
     return leads.listLeads(this.db, filters);
   }
@@ -333,9 +524,10 @@ export class MemoryStore {
         lead_id: lead.id,
         type: proposal.type,
         title: proposal.title,
-        description: lead.raw_content,
-        problem: proposal.type === "idea" ? proposal.problem : "",
-        question: proposal.type === "gap" ? proposal.question : "",
+        description: proposal.description ?? lead.raw_content,
+        problem: proposal.problem,
+        question: proposal.question,
+        answer: proposal.answer,
         knowledge_tags: normalizeTagList([...lead.knowledge_tags, proposal.type]),
         classification_tags: lead.classification_tags,
         meta: {
@@ -366,6 +558,10 @@ export class MemoryStore {
     const now = new Date().toISOString();
     const id = randomUUID();
     const sourceLead = input.lead_id ? this.getLead(input.lead_id) : undefined;
+    const classificationTags = this.filterExistingProjectNames(input.classification_tags ?? sourceLead?.classification_tags ?? []);
+    if (input.type === "verification" && classificationTags.length === 0) {
+      throw new Error("verification must be assigned to an existing Topic");
+    }
     const thread: Thread = {
       id,
       created_at: now,
@@ -380,7 +576,7 @@ export class MemoryStore {
       status: input.status ?? "open",
       meta: input.meta ?? {},
       knowledge_tags: normalizeTagList(input.knowledge_tags ?? sourceLead?.knowledge_tags ?? []),
-      classification_tags: this.filterExistingProjectNames(input.classification_tags ?? sourceLead?.classification_tags ?? [])
+      classification_tags: classificationTags
     };
 
     const transaction = this.db.transaction(() => {
@@ -460,6 +656,9 @@ export class MemoryStore {
       knowledge_tags: patch.knowledge_tags ? normalizeTagList(patch.knowledge_tags) : existing.knowledge_tags,
       classification_tags: patch.classification_tags ? this.filterExistingProjectNames(patch.classification_tags) : existing.classification_tags
     };
+    if (updated.type === "verification" && updated.classification_tags.length === 0) {
+      throw new Error("verification must be assigned to an existing Topic");
+    }
 
     const transaction = this.db.transaction(() => {
       this.db
@@ -1453,7 +1652,7 @@ export class MemoryStore {
     last_sync_at?: string;
     last_received_at?: string;
     last_error?: string;
-    webhook_url?: string;
+    webhook_url?: string | null;
   }): TelegramIntegrationPublicConfig {
     const config = this.getTelegramIntegrationInternalConfig();
     this.saveTelegramConfig(
@@ -1463,7 +1662,7 @@ export class MemoryStore {
         last_sync_at: patch.last_sync_at ?? config.last_sync_at,
         last_received_at: patch.last_received_at ?? config.last_received_at,
         last_error: patch.last_error,
-        webhook_url: patch.webhook_url ?? config.webhook_url
+        webhook_url: patch.webhook_url === null ? undefined : patch.webhook_url ?? config.webhook_url
       },
       new Date().toISOString()
     );
@@ -1591,6 +1790,136 @@ export class MemoryStore {
         lead_id: input.lead_id ?? null,
         processed_at: new Date().toISOString()
       });
+  }
+
+  getSeaTalkLaterIntegrationConfig(): SeaTalkLaterIntegrationPublicConfig {
+    const config = this.getSeaTalkLaterIntegrationInternalConfig();
+    return {
+      ...config,
+      configured: Boolean(
+        config.seatalk_dir.trim() &&
+          config.chrome_path.trim() &&
+          fs.existsSync(path.join(expandHomePath(config.seatalk_dir), "IndexedDB/https_web.haiserve.com_0.indexeddb.leveldb")) &&
+          fs.existsSync(expandHomePath(config.chrome_path))
+      )
+    };
+  }
+
+  getSeaTalkLaterIntegrationInternalConfig(): SeaTalkLaterIntegrationConfig {
+    const row = this.db.prepare("SELECT * FROM seatalk_later_config WHERE id = 'default'").get() as SeaTalkLaterConfigRow | undefined;
+    return hydrateSeaTalkLaterConfig(row);
+  }
+
+  updateSeaTalkLaterIntegrationConfig(patch: SeaTalkLaterIntegrationPatch): SeaTalkLaterIntegrationPublicConfig {
+    const existing = this.getSeaTalkLaterIntegrationInternalConfig();
+    const next: SeaTalkLaterIntegrationConfig = {
+      ...existing,
+      enabled: patch.enabled ?? existing.enabled,
+      seatalk_dir: normalizePathPatch(patch.seatalk_dir, existing.seatalk_dir),
+      seatalk_app: normalizePathPatch(patch.seatalk_app, existing.seatalk_app),
+      chrome_path: normalizePathPatch(patch.chrome_path, existing.chrome_path),
+      sqlite_helper_path: normalizePathPatch(patch.sqlite_helper_path, existing.sqlite_helper_path),
+      poll_interval_ms: clampInteger(patch.poll_interval_ms ?? existing.poll_interval_ms, 15 * 60_000, 24 * 60 * 60_000),
+      import_existing: patch.import_existing ?? existing.import_existing,
+      allow_ref_only_leads: patch.allow_ref_only_leads ?? existing.allow_ref_only_leads
+    };
+
+    this.saveSeaTalkLaterConfig(next, new Date().toISOString());
+    return this.getSeaTalkLaterIntegrationConfig();
+  }
+
+  updateSeaTalkLaterSyncState(patch: {
+    initialized_at?: string;
+    last_sync_at?: string;
+    last_success_at?: string;
+    last_error?: string;
+    last_warning?: string;
+    last_duration_ms?: number;
+    last_refs_count?: number;
+    last_created_count?: number;
+    consecutive_failures?: number;
+    last_source_fingerprint?: string;
+  }): SeaTalkLaterIntegrationPublicConfig {
+    const config = this.getSeaTalkLaterIntegrationInternalConfig();
+    this.saveSeaTalkLaterConfig(
+      {
+        ...config,
+        initialized_at: patch.initialized_at ?? config.initialized_at,
+        last_sync_at: patch.last_sync_at ?? config.last_sync_at,
+        last_success_at: patch.last_success_at ?? config.last_success_at,
+        last_error: patch.last_error,
+        last_warning: patch.last_warning,
+        last_duration_ms: patch.last_duration_ms ?? config.last_duration_ms,
+        last_refs_count: patch.last_refs_count ?? config.last_refs_count,
+        last_created_count: patch.last_created_count ?? config.last_created_count,
+        consecutive_failures: patch.consecutive_failures ?? config.consecutive_failures,
+        last_source_fingerprint: patch.last_source_fingerprint ?? config.last_source_fingerprint
+      },
+      new Date().toISOString()
+    );
+    return this.getSeaTalkLaterIntegrationConfig();
+  }
+
+  getSeaTalkLaterItem(dedupeKey: string): SeaTalkLaterStoredItem | undefined {
+    const row = this.db.prepare("SELECT * FROM seatalk_later_items WHERE dedupe_key = ?").get(dedupeKey) as SeaTalkLaterItemRow | undefined;
+    if (!row) return undefined;
+    return {
+      dedupe_key: row.dedupe_key,
+      lead_id: row.lead_id ?? undefined,
+      status: row.status,
+      first_seen_at: row.first_seen_at,
+      last_seen_at: row.last_seen_at
+    };
+  }
+
+  upsertSeaTalkLaterItem(input: {
+    dedupe_key: string;
+    user_id?: string;
+    chat_type?: string;
+    chat_id?: string;
+    message_id?: string;
+    later_version?: string;
+    sequence?: string;
+    lead_id?: string;
+    status: string;
+  }): SeaTalkLaterStoredItem {
+    const now = new Date().toISOString();
+    this.db
+      .prepare(
+        `INSERT INTO seatalk_later_items (
+          dedupe_key, created_at, updated_at, user_id, chat_type, chat_id, message_id,
+          later_version, sequence, lead_id, status, first_seen_at, last_seen_at
+        ) VALUES (
+          @dedupe_key, @created_at, @updated_at, @user_id, @chat_type, @chat_id, @message_id,
+          @later_version, @sequence, @lead_id, @status, @first_seen_at, @last_seen_at
+        )
+        ON CONFLICT(dedupe_key) DO UPDATE SET
+          updated_at = excluded.updated_at,
+          user_id = COALESCE(excluded.user_id, seatalk_later_items.user_id),
+          chat_type = COALESCE(excluded.chat_type, seatalk_later_items.chat_type),
+          chat_id = COALESCE(excluded.chat_id, seatalk_later_items.chat_id),
+          message_id = COALESCE(excluded.message_id, seatalk_later_items.message_id),
+          later_version = COALESCE(excluded.later_version, seatalk_later_items.later_version),
+          sequence = COALESCE(excluded.sequence, seatalk_later_items.sequence),
+          lead_id = COALESCE(excluded.lead_id, seatalk_later_items.lead_id),
+          status = excluded.status,
+          last_seen_at = excluded.last_seen_at`
+      )
+      .run({
+        ...input,
+        created_at: now,
+        updated_at: now,
+        user_id: input.user_id ?? null,
+        chat_type: input.chat_type ?? null,
+        chat_id: input.chat_id ?? null,
+        message_id: input.message_id ?? null,
+        later_version: input.later_version ?? null,
+        sequence: input.sequence ?? null,
+        lead_id: input.lead_id ?? null,
+        first_seen_at: now,
+        last_seen_at: now
+      });
+    return this.getSeaTalkLaterItem(input.dedupe_key) as SeaTalkLaterStoredItem;
   }
 
   getBrainConfig(): BrainConfigResponse {
@@ -1981,6 +2310,65 @@ export class MemoryStore {
         UNIQUE(chat_id, message_id)
       );
 
+      CREATE TABLE IF NOT EXISTS seatalk_later_config (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        seatalk_dir TEXT NOT NULL DEFAULT '',
+        seatalk_app TEXT NOT NULL DEFAULT '',
+        chrome_path TEXT NOT NULL DEFAULT '',
+        sqlite_helper_path TEXT NOT NULL DEFAULT '',
+        poll_interval_ms INTEGER NOT NULL DEFAULT 3600000,
+        import_existing INTEGER NOT NULL DEFAULT 0,
+        allow_ref_only_leads INTEGER NOT NULL DEFAULT 0,
+        initialized_at TEXT,
+        last_sync_at TEXT,
+        last_success_at TEXT,
+        last_error TEXT,
+        last_warning TEXT,
+        last_duration_ms INTEGER,
+        last_refs_count INTEGER,
+        last_created_count INTEGER,
+        consecutive_failures INTEGER NOT NULL DEFAULT 0,
+        last_source_fingerprint TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS seatalk_later_items (
+        dedupe_key TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        user_id TEXT,
+        chat_type TEXT,
+        chat_id TEXT,
+        message_id TEXT,
+        later_version TEXT,
+        sequence TEXT,
+        lead_id TEXT REFERENCES leads(id) ON DELETE SET NULL,
+        status TEXT NOT NULL,
+        first_seen_at TEXT NOT NULL,
+        last_seen_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS task_jobs (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        type TEXT NOT NULL,
+        status TEXT NOT NULL,
+        priority INTEGER NOT NULL DEFAULT 0,
+        trigger_source TEXT NOT NULL DEFAULT 'manual',
+        payload_json TEXT NOT NULL DEFAULT '{}',
+        progress_json TEXT NOT NULL DEFAULT '{}',
+        result_json TEXT,
+        error TEXT,
+        run_after TEXT,
+        started_at TEXT,
+        completed_at TEXT,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        max_attempts INTEGER NOT NULL DEFAULT 1
+      );
+
       CREATE INDEX IF NOT EXISTS idx_entries_created_at ON entries(created_at);
       CREATE INDEX IF NOT EXISTS idx_entries_project ON entries(project);
       CREATE INDEX IF NOT EXISTS idx_entries_status ON entries(status);
@@ -2027,6 +2415,12 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_whiteboards_updated_at ON whiteboards(updated_at);
       CREATE INDEX IF NOT EXISTS idx_telegram_paired_chats_enabled ON telegram_paired_chats(enabled);
       CREATE INDEX IF NOT EXISTS idx_telegram_processed_updates_message ON telegram_processed_updates(chat_id, message_id);
+      CREATE INDEX IF NOT EXISTS idx_seatalk_later_items_status ON seatalk_later_items(status);
+      CREATE INDEX IF NOT EXISTS idx_seatalk_later_items_lead ON seatalk_later_items(lead_id);
+      CREATE INDEX IF NOT EXISTS idx_task_jobs_status ON task_jobs(status);
+      CREATE INDEX IF NOT EXISTS idx_task_jobs_type ON task_jobs(type);
+      CREATE INDEX IF NOT EXISTS idx_task_jobs_run_after ON task_jobs(run_after);
+      CREATE INDEX IF NOT EXISTS idx_task_jobs_created_at ON task_jobs(created_at);
     `);
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_projects_kind ON projects(kind)");
     this.migrateLegacyInboxProjectOnce();
@@ -2106,6 +2500,70 @@ export class MemoryStore {
         last_received_at: config.last_received_at ?? null,
         last_error: config.last_error ?? null,
         webhook_url: config.webhook_url ?? null
+      });
+  }
+
+  private saveSeaTalkLaterConfig(config: SeaTalkLaterIntegrationConfig, updatedAt: string): void {
+    const createdAt = this.db
+      .prepare("SELECT created_at FROM seatalk_later_config WHERE id = 'default'")
+      .get() as { created_at: string } | undefined;
+    this.db
+      .prepare(
+        `INSERT INTO seatalk_later_config (
+          id, created_at, updated_at, enabled, seatalk_dir, seatalk_app, chrome_path,
+          sqlite_helper_path, poll_interval_ms, import_existing, allow_ref_only_leads,
+          initialized_at, last_sync_at, last_success_at, last_error, last_warning,
+          last_duration_ms, last_refs_count, last_created_count, consecutive_failures,
+          last_source_fingerprint
+        ) VALUES (
+          'default', @created_at, @updated_at, @enabled, @seatalk_dir, @seatalk_app, @chrome_path,
+          @sqlite_helper_path, @poll_interval_ms, @import_existing, @allow_ref_only_leads,
+          @initialized_at, @last_sync_at, @last_success_at, @last_error, @last_warning,
+          @last_duration_ms, @last_refs_count, @last_created_count, @consecutive_failures,
+          @last_source_fingerprint
+        )
+        ON CONFLICT(id) DO UPDATE SET
+          updated_at = excluded.updated_at,
+          enabled = excluded.enabled,
+          seatalk_dir = excluded.seatalk_dir,
+          seatalk_app = excluded.seatalk_app,
+          chrome_path = excluded.chrome_path,
+          sqlite_helper_path = excluded.sqlite_helper_path,
+          poll_interval_ms = excluded.poll_interval_ms,
+          import_existing = excluded.import_existing,
+          allow_ref_only_leads = excluded.allow_ref_only_leads,
+          initialized_at = excluded.initialized_at,
+          last_sync_at = excluded.last_sync_at,
+          last_success_at = excluded.last_success_at,
+          last_error = excluded.last_error,
+          last_warning = excluded.last_warning,
+          last_duration_ms = excluded.last_duration_ms,
+          last_refs_count = excluded.last_refs_count,
+          last_created_count = excluded.last_created_count,
+          consecutive_failures = excluded.consecutive_failures,
+          last_source_fingerprint = excluded.last_source_fingerprint`
+      )
+      .run({
+        created_at: createdAt?.created_at ?? updatedAt,
+        updated_at: updatedAt,
+        enabled: config.enabled ? 1 : 0,
+        seatalk_dir: config.seatalk_dir,
+        seatalk_app: config.seatalk_app,
+        chrome_path: config.chrome_path,
+        sqlite_helper_path: config.sqlite_helper_path,
+        poll_interval_ms: config.poll_interval_ms,
+        import_existing: config.import_existing ? 1 : 0,
+        allow_ref_only_leads: config.allow_ref_only_leads ? 1 : 0,
+        initialized_at: config.initialized_at ?? null,
+        last_sync_at: config.last_sync_at ?? null,
+        last_success_at: config.last_success_at ?? null,
+        last_error: config.last_error ?? null,
+        last_warning: config.last_warning ?? null,
+        last_duration_ms: config.last_duration_ms ?? null,
+        last_refs_count: config.last_refs_count ?? null,
+        last_created_count: config.last_created_count ?? null,
+        consecutive_failures: config.consecutive_failures,
+        last_source_fingerprint: config.last_source_fingerprint ?? null
       });
   }
 
@@ -2464,6 +2922,28 @@ export class MemoryStore {
     this.db.prepare("DELETE FROM projects WHERE lower(trim(name)) = 'inbox'").run();
   }
 
+  getProductSettings(): ProductSettings {
+    const raw = this.readStoreMeta("product_settings");
+    if (!raw) return { auto_compile_new_leads: false };
+    try {
+      const value = JSON.parse(raw) as Partial<ProductSettings>;
+      return {
+        auto_compile_new_leads: Boolean(value.auto_compile_new_leads)
+      };
+    } catch {
+      return { auto_compile_new_leads: false };
+    }
+  }
+
+  updateProductSettings(patch: ProductSettingsPatch): ProductSettings {
+    const next: ProductSettings = {
+      ...this.getProductSettings(),
+      ...patch
+    };
+    this.writeStoreMeta("product_settings", JSON.stringify(next));
+    return next;
+  }
+
   private readStoreMeta(key: string): string | undefined {
     const row = this.db.prepare("SELECT value FROM store_meta WHERE key = ?").get(key) as { value: string } | undefined;
     return row?.value;
@@ -2642,7 +3122,7 @@ function normalizeWhiteboardSource(value: unknown): Whiteboard["canvas"]["cards"
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const input = value as Record<string, unknown>;
   const kind = normalizeString(input.kind);
-  if (kind !== "memory" && kind !== "lead" && kind !== "thread" && kind !== "weekly_report") return undefined;
+  if (!kind) return undefined;
   const id = normalizeString(input.id);
   if (!id) return undefined;
   return {
@@ -2650,12 +3130,15 @@ function normalizeWhiteboardSource(value: unknown): Whiteboard["canvas"]["cards"
     id,
     title: normalizeString(input.title) || "Source",
     excerpt: normalizeString(input.excerpt),
-    project: normalizeString(input.project) || undefined
+    project: normalizeString(input.project) || undefined,
+    module: normalizeString(input.module) || undefined,
+    ref_type: normalizeString(input.ref_type) || undefined
   };
 }
 
 function normalizeWhiteboardCardType(value: unknown): WhiteboardCard["type"] {
-  return value === "knowledge_ref" ||
+  return value === "source_ref" ||
+    value === "knowledge_ref" ||
     value === "lead_ref" ||
     value === "thread_ref" ||
     value === "report_ref" ||
@@ -2922,9 +3405,75 @@ function normalizeSecretPatch(input: string | undefined, existingSecret: string)
   return value;
 }
 
+function normalizePathPatch(input: string | undefined, existingPath: string): string {
+  const value = input?.trim();
+  return value === undefined ? existingPath : expandHomePath(value);
+}
+
+function expandHomePath(value: string): string {
+  if (value === "~") return os.homedir();
+  if (value.startsWith("~/")) return path.join(os.homedir(), value.slice(2));
+  return value;
+}
+
 function clampInteger(value: number, min: number, max: number): number {
   const normalized = Number.isFinite(value) ? Math.trunc(value) : min;
   return Math.min(Math.max(normalized, min), max);
+}
+
+function hydrateTaskJob(row: TaskJobRow): TaskJob {
+  const { payload_json, progress_json, result_json, error, run_after, started_at, completed_at, ...rest } = row;
+  return {
+    ...rest,
+    status: normalizeTaskJobStatus(row.status),
+    trigger_source: normalizeTaskTriggerSource(row.trigger_source),
+    priority: clampInteger(row.priority, -100, 100),
+    payload: parseJsonObject(payload_json),
+    progress: parseJsonObject(progress_json),
+    result: result_json ? parseJsonObject(result_json) : undefined,
+    error: error ?? undefined,
+    run_after: run_after ?? undefined,
+    started_at: started_at ?? undefined,
+    completed_at: completed_at ?? undefined,
+    attempts: clampInteger(row.attempts, 0, 1000),
+    max_attempts: clampInteger(row.max_attempts, 1, 10)
+  };
+}
+
+function normalizeTaskJobStatus(value?: string): TaskJobStatus {
+  return taskJobStatuses.includes(value as TaskJobStatus) ? (value as TaskJobStatus) : "queued";
+}
+
+function normalizeTaskTriggerSource(value?: string): TaskTriggerSource {
+  return taskTriggerSources.includes(value as TaskTriggerSource) ? (value as TaskTriggerSource) : "manual";
+}
+
+function normalizeOptionalIso(value?: string): string | undefined {
+  const normalized = value?.trim();
+  return normalized || undefined;
+}
+
+function hydrateSeaTalkLaterConfig(row: SeaTalkLaterConfigRow | undefined): SeaTalkLaterIntegrationConfig {
+  return {
+    enabled: Boolean(row?.enabled),
+    seatalk_dir: row?.seatalk_dir || DEFAULT_SEATALK_DIR,
+    seatalk_app: row?.seatalk_app || DEFAULT_SEATALK_APP,
+    chrome_path: row?.chrome_path || DEFAULT_SEATALK_CHROME,
+    sqlite_helper_path: row?.sqlite_helper_path || DEFAULT_SEATALK_SQLITE_HELPER,
+    poll_interval_ms: clampInteger(row?.poll_interval_ms ?? 60 * 60_000, 15 * 60_000, 24 * 60 * 60_000),
+    import_existing: row?.import_existing === undefined ? false : Boolean(row.import_existing),
+    allow_ref_only_leads: row?.allow_ref_only_leads === undefined ? false : Boolean(row.allow_ref_only_leads),
+    initialized_at: row?.initialized_at ?? undefined,
+    last_sync_at: row?.last_sync_at ?? undefined,
+    last_success_at: row?.last_success_at ?? undefined,
+    last_error: row?.last_error ?? undefined,
+    last_warning: row?.last_warning ?? undefined,
+    last_duration_ms: row?.last_duration_ms ?? undefined,
+    last_refs_count: row?.last_refs_count ?? undefined,
+    last_created_count: row?.last_created_count ?? undefined,
+    consecutive_failures: row?.consecutive_failures ?? 0,
+    last_source_fingerprint: row?.last_source_fingerprint ?? undefined
+  };
 }
 
 function hydrateTelegramConfig(row: TelegramConfigRow | undefined, pairedChats: TelegramPairedChat[]): TelegramIntegrationConfig {
@@ -2972,8 +3521,10 @@ function hydrateBrainPrompt(row: BrainPromptRow): BrainPromptConfig {
 interface ThreadProposal {
   type: ThreadType;
   title: string;
+  description?: string;
   problem: string;
   question: string;
+  answer?: string;
   reason: string;
 }
 
@@ -2981,37 +3532,146 @@ function inferThreadProposals(lead: Lead): ThreadProposal[] {
   const content = lead.raw_content.trim();
   const tagSet = new Set(lead.knowledge_tags.map((tag) => tag.toLocaleLowerCase()));
   const proposals: ThreadProposal[] = [];
+  const requestedTargetType = readRequestedTargetType(lead.meta);
+  const distributionCompile = readLeadDistributionCompile(lead.meta);
+
+  if (requestedTargetType && requestedTargetType !== "lead") {
+    const targetType = requestedTargetType === "verification" && lead.classification_tags.length === 0 ? "idea" : requestedTargetType;
+    return [
+      {
+        type: targetType,
+        title: distributionCompile?.title || lead.summary || summarizeLead(content),
+        description: distributionCompile?.description || content,
+        problem:
+          distributionCompile?.problem ??
+          (targetType === "follow_up" || targetType === "verification" ? "" : inferProblemText(content)),
+        question:
+          distributionCompile?.question ??
+          (targetType === "verification" ? inferVerificationQuestionText(content) : targetType === "follow_up" ? inferQuestionText(content) : ""),
+        answer: distributionCompile?.answer,
+        reason: targetType === requestedTargetType ? "lead_requested_target_type" : "verification_missing_topic_fallback"
+      }
+    ];
+  }
 
   const looksLikeGap =
     tagSet.has("gap") ||
     /gap|知识缺口|不清楚|待确认|需要澄清|unknown|open question|\?|？|是否|如何|怎么|为什么|有没有|能不能/i.test(content);
+  const looksLikeBadcase =
+    tagSet.has("badcase") ||
+    /badcase|bad case|失败|故障|问题|投诉|卡住|异常|错误|bug|回退|负向|痛点|不符合预期|事故|失败案例/i.test(content);
+  const looksLikeGoodcase =
+    tagSet.has("goodcase") ||
+    /goodcase|good case|成功|正向|有效|复用|增长|改善|提升|亮点|最佳实践|值得推广|成功案例/i.test(content);
+  const looksLikeVerification =
+    tagSet.has("verification") ||
+    /verification|验证|实验|experiment|hypothesis|假设|指标|成功标准|AB|A\/B|测试方案|验证条件/i.test(content);
   const looksLikeIdea =
     tagSet.has("idea") ||
     /idea|想法|灵感|可以尝试|建议|proposal|maybe|我觉得|应该|不应该|不需要|没必要|可以优化|优化|影响.*(?:留存|转化|体验)|用户.*(?:留存|体验)/i.test(
       content
     );
 
+  if (looksLikeVerification && lead.classification_tags.length > 0) {
+    proposals.push({
+      type: "verification",
+      title: lead.summary || summarizeLead(content),
+      description: content,
+      problem: inferProblemText(content),
+      question: inferVerificationQuestionText(content),
+      reason: "lead_matches_verification_signal"
+    });
+  }
+
+  if (looksLikeBadcase) {
+    proposals.push({
+      type: "badcase",
+      title: lead.summary || summarizeLead(content),
+      description: content,
+      problem: inferProblemText(content),
+      question: "",
+      reason: "lead_matches_badcase_signal"
+    });
+  }
+
+  if (looksLikeGoodcase) {
+    proposals.push({
+      type: "goodcase",
+      title: lead.summary || summarizeLead(content),
+      description: content,
+      problem: inferProblemText(content),
+      question: "",
+      reason: "lead_matches_goodcase_signal"
+    });
+  }
+
   if (looksLikeIdea) {
     proposals.push({
       type: "idea",
       title: lead.summary || summarizeLead(content),
+      description: content,
       problem: inferProblemText(content),
       question: "",
       reason: "lead_matches_idea_signal"
     });
   }
 
-  if (looksLikeGap && !looksLikeIdea) {
+  if (looksLikeGap && proposals.length === 0) {
     proposals.push({
       type: "gap",
       title: lead.summary || summarizeLead(content),
+      description: content,
       problem: "",
       question: inferQuestionText(content),
       reason: "lead_matches_gap_signal"
     });
   }
 
-  return proposals;
+  return proposals.length > 0
+    ? proposals
+    : [
+        {
+          type: "follow_up",
+          title: lead.summary || summarizeLead(content),
+          description: content,
+          problem: "",
+          question: inferQuestionText(content),
+          reason: "lead_fallback_follow_up"
+        }
+      ];
+}
+
+function readRequestedTargetType(meta: Record<string, unknown>): ThreadType | "lead" | undefined {
+  const value = meta.requested_target_type;
+  if (typeof value !== "string") return undefined;
+  if (!leadCompileTargetTypes.includes(value as (typeof leadCompileTargetTypes)[number])) return undefined;
+  if (value === "lead") return "lead";
+  return value as ThreadType;
+}
+
+function readLeadDistributionCompile(meta: Record<string, unknown>):
+  | {
+      title?: string;
+      description?: string;
+      problem?: string;
+      question?: string;
+      answer?: string;
+    }
+  | undefined {
+  const value = meta.lead_distribution_compile;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  return {
+    title: readCompileString(record.title),
+    description: readCompileString(record.description),
+    problem: readCompileString(record.problem),
+    question: readCompileString(record.question),
+    answer: readCompileString(record.answer)
+  };
+}
+
+function readCompileString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
 function summarizeLead(content: string): string {
@@ -3029,6 +3689,13 @@ function inferQuestionText(content: string): string {
     return content.split(/\n/).find((line) => /[?？]/.test(line))?.trim() ?? "这里需要补充哪些关键信息？";
   }
   return "这里需要 human 补充哪些事实、边界或决策信息？";
+}
+
+function inferVerificationQuestionText(content: string): string {
+  const topicHint = content.match(/topic[:：]\s*([^\n,，]+)/i)?.[1]?.trim();
+  return topicHint
+    ? `围绕 ${topicHint}，这个验证需要明确哪些指标、样本和成功标准？`
+    : "这个验证需要挂到哪个 Topic，并用什么指标判断假设成立？";
 }
 
 function buildEvidenceTopics(lead: Lead): string[] {

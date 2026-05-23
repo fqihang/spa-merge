@@ -1,6 +1,6 @@
 # SPA Product Requirements
 
-Last updated: 2026-05-20
+Last updated: 2026-05-23
 
 ## Product Summary
 
@@ -31,6 +31,106 @@ Direction updates from the latest product framing:
 - Feedback is part of SPA's canonical thread model. Portal comments, upward-merge actions, and later upper-level comments should all be pullable back into local SPA inbox/thread context with author identity and provenance.
 
 The product should feel like an always-present desktop companion rather than a standalone web page. It has a macOS Dock app, menu bar entry, quick capture entry point, local HTTP API, CLI, MCP server, and external integrations so the user, IM channels, skills, and coding agents can write into or talk through the same memory base.
+
+## 2026-05-23 Capture Integration Architecture
+
+SPA's expanding capture surface must be kept decoupled from the main product shell. Telegram, SeaTalk, clipboard, browser, Codex/Claude agent routes, webhooks, future mobile IMs, feedback pull, report generation, and scheduled AI work should not each hard-code their own product routing, loop, config UI, and persistence shape.
+
+See `prd/capture-integration-architecture-2026-05-23.md` for the detailed architecture proposal.
+
+Required architecture direction:
+
+- Introduce a stable `Capture Protocol` for external/local sources to emit normalized `CaptureEvent`, `ContextDigestRun`, `DigestItem`, `CaptureSourceRef`, and route metadata. Main product logic should depend on this protocol instead of provider-specific payloads.
+- Introduce a `CaptureIngestionService` that owns dedupe, `InboundMessage` creation/reuse, route-to-Lead behavior, provenance preservation, and optional auto AI Compile. Connector workers and HTTP endpoints should call this service instead of directly stitching together DB + Lead + AI logic.
+- Introduce a `ConnectorRegistry` so connectors expose config/status/actions through a common interface. Provider-specific adapters can remain separate modules, but `server.ts` and renderer Integrations should not need bespoke hard-coded flows for every new connector forever.
+- Introduce a general `TaskManager` for manual runs, scheduled runs, retries, cancellation, backoff, progress, resource budgets, health alerts, and persistent job history. Telegram polling, SeaTalk Later sync, SeaTalk Group Tracking, feedback pull, report generation, and background AI Compile are all task/job variants.
+- Manual and scheduled triggers are task-management concerns. They must enqueue the same job type and execution path; a scheduled task must not use broader reads or a different connector implementation than a manual task.
+- Capture/read connectors that touch local high-volume data must implement a `ReadPlan` step. Configuration such as Later, tracked group id, cursor, time window, pinned messages, mentions, search query, limits, and requested columns must be compiled into a bounded source/table/index-specific query before reading data.
+- Main product modules should consume Leads, DigestItems, and Artifacts. They should not import SeaTalk/Telegram/browser-specific readers.
+- Connector adapters must report actual bytes/messages/duration and health status back to TaskManager so performance problems are visible and actionable.
+- 2026-05-23 implementation slice: `CaptureIngestionService` and `TaskManager` now exist in the TypeScript backend, `task_jobs` persist job state/history, Office IM intake uses the shared capture path, and SeaTalk Later manual plus scheduled runs use the same `seatalk.later.sync` task type. The next slice should generalize connector registration and add task/resource-budget UI.
+- This architecture must remain compatible with a future Wails + Go backend. React UI should depend on stable JSON-compatible capture/task/connector contracts, not on TypeScript-only backend internals. Do not migrate to Wails before extracting `CaptureIngestionService`, `TaskManager`, and connector/read-plan boundaries; otherwise the migration would simply port current coupling into Go.
+
+## 2026-05-22 Product Spine Confirmation
+
+The confirmed SPA x Merge Portal golden path is:
+
+```txt
+Capture
+  -> AI Compile
+      -> Human Review
+          -> Match Existing Topic
+              -> Push as Signal or Report Material
+                  -> Merge Portal Feedback
+                      -> Feedback returns to the source SPA thread
+```
+
+This path should guide product, prompt, API, and architecture decisions until the first end-to-end loop is proven.
+
+Confirmed product decisions:
+
+- `AI Compile` is the preferred user-facing name for SPA's AI processing work. Internal implementation may still use pipeline/run records for auditability, but UI, prompts, and product copy should describe the user-visible behavior as AI Compile rather than generic pipeline execution.
+- Topic workspace priority is knowledge browsing first and reporting second. A normal Topic page should feel roughly 60% like browsing and refining the Topic's follow-ups, badcases, goodcases, ideas, verification tests, and decisions, and roughly 40% like report/merge readiness. Reporting should feel like a natural outcome of accumulated Topic knowledge, not the only reason to use the Topic every day.
+- An idea starts as a fragment. AI Compile should first understand the source input, especially when the source is an image or screenshot, then transform the fragment into readable structured idea data. It should also help the user see the idea's relationship to an existing Topic and provide critique, suggestions, and affirmations.
+- Matching a Topic happens against existing configured Topics only. AI Compile may recommend the best existing Topic or ask the user to choose, but must not create a Topic or treat Topic as a free-form tag.
+- Merge Portal V0 should focus on one closed collaboration loop: SPA pushes selected signals or report material, PIC or peers comment/merge in Portal, and feedback is pulled back into the source SPA thread. V0 also needs enough Topic/subtopic management, route-key setup, and future login placeholders to make that loop realistic.
+- Topic and subtopic should be product language. L1/L2/L3 may remain implementation or admin hierarchy language, but member-facing and PIC-facing flows should explain that subtopics can contribute like member sources into a parent Topic.
+- SPA should avoid making every daily workflow report-shaped. Report material should accumulate from ordinary knowledge browsing, idea review, badcase analysis, and feedback handling.
+- 2026-05-22 Topic layout correction: Topic and Topic Group management pages must follow the unified `list -> detail -> back to list` interaction pattern. The default Topic page is a full-width scannable list; selecting or creating a Topic opens a dedicated detail page. Do not use a persistent left-list/right-detail split for these surfaces.
+
+## 2026-05-22 Thread Artifact Model And AI Compile Routing
+
+SPA should treat `Thread` as the conceptual base class for ongoing work artifacts. Existing Lead storage/API can remain for compatibility, but product behavior should converge toward:
+
+```txt
+Lead in Inbox
+  -> AI Compile routing
+      -> Follow-up Note | Badcase | Goodcase | Idea | Verification Test
+          -> Human review / correction
+              -> Topic knowledge / report material / optional Merge Portal push
+```
+
+Confirmed type model:
+
+- `lead`: raw intake object that lands in Inbox from API, office IM, Codex agent, Claude agent, clipboard, browser capture, skill routes, or future scheduled listeners.
+- `follow_up`: the successor to the generic Note module. It covers follow-up notes, lightweight knowledge points, ordinary todo-like messages, and fallback cases when AI cannot confidently classify into a more specific type. Future due date and reminder settings should be reserved here.
+- `badcase`: a first-class negative case study, because reports and Topic learning need problem cases, analysis, root causes/hypotheses, solutions, and lessons.
+- `goodcase`: a first-class positive case study, because reports and Topic learning need reusable successful patterns, why they worked, constraints, and evidence.
+- `idea`: a proposal, opportunity, product/technical thinking, or solution idea that needs refinement.
+- `verification`: an advanced validation artifact containing idea, hypothesis, validation method, conditions, and success/failure criteria. Verification must be attached to an existing Topic; without Topic context it has no product meaning.
+
+Lead AI Compile routing:
+
+- External APIs, office IM, Codex agent, Claude agent, browser capture, skill routes, and future listeners should write incoming data as Leads into Inbox first.
+- Add a product configuration toggle for whether newly created Leads automatically run AI Compile routing. The default is `off`; manual AI Compile from Inbox remains the reliable default.
+- AI Compile routing is not simple classification. If SPA decides or is instructed to produce a `badcase`, `goodcase`, `idea`, `verification`, or `follow_up`, it must transform the raw Lead into that target type's structured draft fields.
+- The Lead compile prompt must receive raw source data, source metadata, existing configured Topics, optional user requested target type, target schemas, prompt/rule/persona context, and provenance ids.
+- AI may propose exactly one primary target artifact draft plus optional secondary suggestions, but the user must be able to review before saving.
+- AI must not create new Topics during routing. It can only match existing configured Topics or ask the user to select/create a Topic manually.
+
+Clipboard update:
+
+- Confirmed clipboard capture still saves into Inbox as a Lead.
+- The clipboard confirmation UI should include an optional target dropdown: Lead/default, Follow-up, Badcase, Goodcase, Idea, Verification.
+- This target dropdown stores user intent on the Lead, such as `requested_target_type`; it does not bypass Inbox or directly create the target artifact.
+- When the user later triggers AI Compile, the requested target type is passed as an instruction so AI formats the output toward that structure.
+
+Manual creation and correction:
+
+- Badcase, goodcase, idea, follow-up, and verification can be created directly from their own tabs.
+- Each supported tab uses the same list/detail pattern: open tab -> list sorted newest first -> click row -> detail page -> back to list.
+- 2026-05-22 implementation guardrail: artifact tabs must not use a split/narrow-list layout with a permanent empty detail region. The engineering surface should be a shared artifact harness so Follow-up, Badcase, Goodcase, Idea, Verification, and any future artifact type inherit the same full-width list, detail, create, modal-create, and type-correction behavior.
+- Each type has a create surface. Creating from the type's own tab opens a full create page; creating from another type's detail page can open a modal. Both launch shapes must use the same form logic, validation, save/cancel behavior, and API contract.
+- If AI classifies or compiles into the wrong type, the detail page must support human correction through a `Convert to...` or `Recompile as...` action.
+- Correcting from type A to type B should open type B's create form initialized by AI using the original raw Lead, current artifact content, user instruction to convert to B, existing configured Topics, and type B's schema.
+- The original artifact should not be silently overwritten. Saving the converted artifact creates or updates according to explicit user action and preserves provenance.
+
+Verification test:
+
+- Verification can be created directly from the Verification tab.
+- Verification can be created from badcase, goodcase, or idea detail pages with AI help, effectively asking AI to design a validation experiment that the human reviews and edits.
+- Verification requires an existing Topic. The UI/API must block save or ask for Topic selection when missing.
+- Topic pages should show related badcases, goodcases, ideas, verification tests, and follow-ups so Topic knowledge browsing includes case studies and validation work.
 
 ## 2026-05-16 Merged Product Direction
 
@@ -117,6 +217,8 @@ Key needs:
 - Group action synthesis: a future cloud group portal should help a group PIC synthesize member ideas, weekly reports, merge proposals, and open gaps into coordinated action proposals.
 - Distributed-personal plus centralized-merge architecture: personal SPA instances should do capture, compile, and review locally, while Merge Portal should do topic aggregation, PIC merge, routing, and upward synthesis centrally.
 - Configured-topic boundary: Topic is a workflow/routing object, not a loose summarization tag. AI compile, local classifiers, skill/API intake, and pipeline processing must not create new Topics or Project/Topic workspaces from inferred text. They may only match and attach to Topics that already exist in the user's configured SPA Topic list or configured Project/Topic keys. Topic creation, rename, and deletion must be initiated by the human user through the SPA UI or explicit management API.
+- AI Compile as the common execution language: lead triage, clipboard judgment, idea compile, report draft, feedback compile, and future merge preparation should be treated as variants of AI Compile. Desktop UI, HTTP API, CLI, MCP, and skills may expose different entry points, but they must converge on the same compile behavior, provenance, prompt versioning, and review semantics.
+- Topic daily value before report pressure: Topic pages should optimize for ongoing knowledge browsing, idea refinement, badcase/goodcase learning, verification thinking, and follow-up tracking. Report readiness should be visible and actionable, but should not dominate the default Topic experience or make the product feel like a weekly-report machine.
 
 ## Product Model
 
@@ -125,7 +227,7 @@ SPA separates product surfaces, domain data, and workflow states.
 Product surfaces:
 
 - `Inbox`: lead processing queue and workbench. Inbox is a feature, not a project and not a data entity.
-- `Artifacts` or knowledge views: confirmed memory, Notes, threads, decisions, PRD updates, and reports.
+- `Artifacts` or knowledge views: confirmed memory, follow-ups, badcases, goodcases, ideas, verification tests, decisions, PRD updates, and reports.
 - `Whiteboard`: standalone visual knowledge workspace for arranging SPA knowledge cards, relationships, groups, and agent-generated thinking on an infinite canvas.
 - `Projects`: real business projects, topics, or areas, presented as workspaces for leads, knowledge, threads, reports, agent runs, and access. Projects aggregate artifacts and produce weekly/project reports.
 - `Topic`: a durable direction, problem space, or operating area. A Topic may look like a Project in local SPA, but it explicitly supports uncertainty, ongoing idea production, badcase analysis, and roll-up reporting/merge behavior.
@@ -135,10 +237,11 @@ Product surfaces:
 
 Domain data:
 
-- `Lead`: raw business signal that starts processing.
+- `Lead`: raw business signal that starts processing and appears in Inbox. Conceptually this is the raw intake subtype of the broader Thread/artifact model, although existing storage/API may keep a separate Lead table during migration.
 - `IntegrationConnector`: configured external channel such as Telegram, future office IMs, webhooks, or skill message routes.
 - `InboundMessage`: normalized external message/event before it becomes chat context, a Lead, or an agent action.
 - `PipelineRun`: one execution of an AI/agent processing flow for a lead or artifact.
+- `AICompileRun`: the user-facing execution concept for AI work that turns raw or semi-structured input into useful structure. It may map internally to `PipelineRun`/`AgentStep`, but product surfaces should call it AI Compile and keep input, output, prompt version, model/provider, source ids, confidence, and human review state traceable.
 - `AgentStep`: one agent's work inside a pipeline run.
 - `AssistantPersona`: configurable characterization of SPA as a high-knowledge personal assistant, including expertise areas, tone, working style, boundaries, and default judgment posture.
 - `AssistantRule`: user-authored or system-provided behavior rule with scope, priority, enabled state, and source. Rules govern how SPA responds, suggests, escalates, delegates to tools, and protects privacy.
@@ -152,8 +255,12 @@ Domain data:
 - `ProvenanceLink`: relationship from an artifact back to source leads, knowledge, pipeline runs, prompts, or human review events.
 - `Project`: true business ownership or classification context.
 - `ProjectTopicKey`: local user-configured recognition key for a Project or Topic. It can add classification/topic hints during capture and optionally mark a fragment as a future merge-up candidate mapped to a cloud Topic Group key.
-- `MemoryEntry`: confirmed reusable knowledge, not raw input. User-facing neutral evidence/case/source material should be presented as `Notes`; legacy internal entry types such as `evidence`, `badcase`, and `goodcase` can remain implementation details until a data migration is warranted.
-- `Thread`: ongoing idea, gap, research, or decision line.
+- `MemoryEntry`: confirmed reusable knowledge, not raw input. It remains useful for durable knowledge/export, but active product tabs should increasingly use thread-derived artifacts such as follow-ups, badcases, goodcases, ideas, and verification tests.
+- `Thread`: canonical base work object for ongoing knowledge artifacts. Supported product-facing thread types are `lead`, `follow_up`, `badcase`, `goodcase`, `idea`, and `verification`; existing `gap` can remain during migration but should converge into follow-up, idea, or verification behavior based on user need.
+- `FollowUp`: generic follow-up note, lightweight knowledge point, ordinary todo-like message, or fallback artifact when AI cannot confidently classify into a more specific type. Future due date and reminder fields belong here.
+- `Badcase`: first-class negative case study with problem, impact, analysis, root cause/hypothesis, solution attempt, lesson, and evidence/source.
+- `Goodcase`: first-class positive case study with success context, why it worked, reusable pattern, constraints, impact, and evidence/source.
+- `VerificationTest`: advanced Topic-scoped validation artifact with idea, hypothesis, validation method, validation conditions, success/failure criteria, evidence/metric, and status.
 - `Group`: future cloud collaboration space composed of members and approved shared artifacts.
 - `TopicGroup`: cloud group routing and synthesis unit with a stable unique key, L1/L2/L3 hierarchy, PIC owner, member list, and merge-up target. Members use the key to find where weekly reports, badcases, and ideas should be pushed.
 - `TopicReportPush`: a generalized pushed report artifact for a Topic cadence, such as ad hoc, every 3 days, weekly, biweekly, or monthly. `MemberReportPush` in V0 can remain the first concrete implementation shape.
@@ -179,10 +286,11 @@ Information architecture taxonomy, 2026-05-15 update:
 - Time lenses: `Today`, `Week`, date ranges, and calendar selections. These are filters, date controls, or Project report scopes, not durable data objects and not primary left-nav modules.
 - Feature surfaces: `Inbox`, `Artifacts`, `Whiteboard`, `Projects`, `Agent`, and `Archive`. These are user workflows, not stored ownership values.
 - Domain objects: `Lead`, `Project`, `MemoryEntry`, `Thread`, `WeeklyReport`, `WeeklyTemplate`, `PipelineRun`, `AgentStep`, and `Artifact`.
-- Artifact or thread type lenses: `Notes`, `Ideas`, `Gaps`, decisions, reports, and similar views. These may be cross-project retrieval views or Project-scoped tabs, but they must be visually distinguished from feature surfaces and time lenses.
+- Artifact or thread type lenses: `Follow-up`, `Badcase`, `Goodcase`, `Ideas`, `Verification`, decisions, reports, and similar views. These may be cross-project retrieval views or Topic-scoped tabs, but they must be visually distinguished from feature surfaces and time lenses.
 - 2026-05-16 update: the primary left navigation must tell the data story in order: `Inbox` receives Leads, `Artifacts` exposes reviewed outputs/lenses, `Whiteboard` visually arranges knowledge and relationships, `Projects` gathers artifacts into business context and produces reports, and `Agent` provides advanced conversation and processing capability.
 - Primary navigation excludes standalone time modules. Today/Week can remain only as local date shortcuts inside filters or report controls.
 - 2026-05-16 rename: the user-facing lens formerly called `Evidence` is now `Notes`. Notes means fragment knowledge such as screenshots, webpage links, text snippets, document references, observations, proof points, and positive/negative examples. Legacy internal entry types may remain `evidence`, `goodcase`, and `badcase` until a data migration is worth doing, but UI copy should avoid presenting "evidence" as the product module name.
+- 2026-05-22 superseding update: `badcase` and `goodcase` are now product-facing first-class tabs and Topic artifact types because case studies and the underlying problem/solution analysis are central to reports and Topic learning. The generic Note direction should become `follow_up` for fallback notes, ordinary knowledge points, and todo-like messages.
 - Metrics and badges must state or imply a clear scope and object type. A UI row must not place time lenses, feature surfaces, and artifact/data types beside each other as equivalent concepts.
 - A count shown in the UI must map to a named data source and scope: for example "Project Leads", "Open Project Gaps", "Reports This Week", or "Inbox Leads Needing Review".
 - If a concept is only a workflow or lens, it should be rendered as navigation, a tab, a filter, or a calendar control rather than as a peer object metric.
@@ -263,15 +371,13 @@ Acceptance criteria:
 
 Supported entry types:
 
-- `progress`
-- `risk`
-- `idea`
+- `lead`
+- `follow_up`
 - `badcase`
 - `goodcase`
-- `decision`
-- `todo`
-- `gap`
-- `note`
+- `idea`
+- `verification`
+- `decision` (future or secondary artifact)
 
 Supported entry statuses:
 
@@ -285,6 +391,7 @@ Requirements:
 
 - The user can capture project updates, ideas, notes/source material, risks, todos, decisions, and knowledge gaps as leads.
 - New capture should default to creating a Lead that appears in the Inbox feature.
+- 2026-05-22 thread artifact update: Leads are raw intake. AI Compile or direct create can produce follow-up, badcase, goodcase, idea, or verification artifacts. Badcase and goodcase are first-class because weekly/report work often needs case study material and the underlying problem/solution analysis.
 - 2026-05-13 update: core/API capture semantics must default to Lead creation across the default capture path; confirmed MemoryEntry creation remains available through explicit memory-entry APIs for reviewed knowledge.
 - 2026-05-16 update: Personal fragment capture should explicitly cover office IM conversations, coding-agent discussions and badcases, meeting concepts/gaps, webpages for later reading or assistant reading, local file references, and mobile IM messages.
 - 2026-05-16 update: Capture surfaces should prefer lightweight "lead first, clarify later" interactions over demanding full note organization at capture time.
@@ -292,13 +399,19 @@ Requirements:
 - 2026-05-16 update: Inbox should accept multiple Note-bound input modalities: text fragments, screenshots/images, webpage links from the browser extension, selected text, and document/file references. Each item enters as a Lead first, then may become a Note, idea, gap, decision, todo, or report source through the pipeline.
 - 2026-05-16 document-reference update: local documents should enter Inbox as references, not copied document bodies or duplicated files. A document Lead should preserve filename, local path, capture source, and reference type in metadata so the local assistant can open/read the source later when explicitly needed.
 - 2026-05-16 clipboard update: when the desktop app opens or gains focus and the clipboard contains a screenshot/image, meaningful text/link, or document reference, SPA may show an independent modal dialog asking whether to save it to Inbox. The app must not silently place the prompt inside the Inbox page and must not save clipboard content automatically; insertion requires explicit user confirmation, should preserve source metadata, and should remember dismissed clipboard signatures to avoid repeated automatic prompts.
-- 2026-05-16 paste-trigger update: the user can press `Ctrl+V` or `Cmd+V` at any time in the desktop app to manually re-check the clipboard. If a supported clipboard candidate exists, SPA should open the same modal confirmation flow even if the candidate had previously been ignored automatically.
+- 2026-05-22 clipboard target-hint update: the clipboard confirmation modal should include an optional target dropdown (`Lead/default`, `Follow-up`, `Badcase`, `Goodcase`, `Idea`, `Verification`). Confirming still saves to Inbox as a Lead. The dropdown stores the user's requested target type on the Lead so AI Compile can later use it as an instruction for structured conversion.
+- 2026-05-23 paste-boundary correction: `Ctrl+V` / `Cmd+V` inside SPA must remain native paste for normal editing and must not read the clipboard, prevent default paste behavior, or open the clipboard capture modal. Automatic clipboard sensing is limited to app open/foreground transitions. During normal in-app use, clipboard-to-Inbox capture must require an explicit SPA action such as the visible Inbox Clipboard button.
 - 2026-05-16 clipboard judge update: when the user confirms saving clipboard content, SPA can call a configurable Brain/LLM `clipboard_judge` step before creating the Inbox Lead. The judge should generate a specific title and tags from the clipboard content; AI-generated titles use the display format `clipboard:<specific title>(from AI)`. If the Brain provider is unavailable or cannot judge the content, SPA should fall back to a conservative local `clipboard:<preview>` title and still preserve the user-confirmed capture.
 - 2026-05-15 update: Chrome capture should support three web Lead sources: current webpage URL/bookmark, selected webpage text, and a specific image.
 - Webpage URL Leads should preserve page URL, page title, frame URL when present, capture source, and capture time in metadata.
 - Selected text Leads should preserve the selected text as raw content and store page URL/title plus selection length in metadata.
 - Image Lead assets should be stored as durable local files under the SPA application-support asset area, initially `~/Library/Application Support/SPA/lead-assets/images/YYYY/MM/DD/`.
 - Image Leads must preserve provenance in metadata, including source channel, original URL or filename, local stored path, mime type, byte size, hash, and capture time.
+- Add a product configuration switch `auto_compile_new_leads` or equivalent. Default is `off`. When enabled, new Leads may automatically run AI Compile routing after creation; when disabled, users trigger AI Compile manually from Inbox.
+- Auto AI Compile must be reviewable and reversible. It may create a draft artifact or compile proposal, but it must not silently push externally, create Topics, or overwrite human-reviewed artifacts.
+- 2026-05-22 implementation guardrail: API/office-IM routed Leads should also respect the same auto-compile switch. When AI Compile selects a target type, the created artifact must receive the structured fields returned by Lead Distribution Compile, not only a type label.
+- 2026-05-22 agent API update: Codex/Claude/MCP-style capture routes may pass `requested_target_type`; SPA stores it on the Lead as user intent and does not skip the Inbox/review path.
+- 2026-05-22 verification guardrail: Verification artifacts must be attached to an existing configured Topic before save. If a Lead looks like verification material but no existing Topic is matched or selected, AI Compile should fall back to an idea/follow-up draft or ask for human Topic selection rather than creating an unscoped verification.
 - Chrome web capture should be implemented through a Chrome Extension because Chrome does not reliably expose image context-menu objects to macOS Services. The extension should add context-menu items for `Save page to SPA`, `Save selected text to SPA`, and `Send image to SPA`, and call the local SPA API with source provenance.
 - macOS Services/Quick Actions should remain a fallback path for Finder image files and selected image URLs. The first version may use Automator/Services workflows that call the SPA CLI/API; a future packaged version can replace this with a native AppKit service provider if needed.
 - MemoryEntry represents confirmed reusable knowledge. It should be created after triage, review, or explicit user confirmation.
@@ -347,6 +460,48 @@ Acceptance criteria:
 - 2026-05-17 office IM API update: SPA should reserve a provider-neutral local intake endpoint for SeaTalk-like company office IMs. `POST /integrations/office-im/messages` accepts normalized provider, workspace, conversation, sender, message, attachment, route, project/topic hint, raw payload, and dedupe fields, then stores an `InboundMessage` and optionally routes it into a Lead.
 - Office IM intake should produce Lead sources in the form `im:<provider>`, for example `im:seatalk`, while preserving provider-specific payloads inside metadata so future connector-specific signature, OAuth, reply, and setup flows can be added without changing the core capture contract.
 
+2026-05-22 SeaTalk Explorer research update:
+
+- SPA should evaluate a local-only `SeaTalk Explorer` connector as a second office IM mode alongside pushed/relayed `office-im` intake. The pushed endpoint remains for explicit incoming messages; SeaTalk Explorer is for user-initiated read-only search, catch-up, mention review, pinned-message lookup, activity analysis, and selective capture from the SeaTalk data already present on the user's Mac.
+- SeaTalk Explorer must be read-only. It must not send messages, mark messages read, alter pins, sync to SeaTalk, delete messages, mutate SeaTalk databases, or run a background crawler.
+- SeaTalk Explorer should be discoverable from Integrations when local SeaTalk data exists, but the first actual query must be consent-gated and explain the local-only read scope. This is intentionally stricter than a silent default-on connector because office IM history is high-sensitivity enterprise data.
+- Query results should be ephemeral by default. SPA may store connector settings, health state, and user-approved captures, but it must not mirror the full SeaTalk message database.
+- User-approved SeaTalk captures should enter Inbox as Leads with source `im:seatalk-local` or an equivalent local-source value, preserving conversation name, sender, message timestamp, message/pin/mention type, local provenance ids, and capture query metadata.
+- SeaTalk Explorer should expose high-level capabilities before raw SQL: conversation search, message full-text search, mention query, pinned-message query, conversation catch-up, and conversation activity. A read-only SQL escape hatch may exist only for trusted local debugging and should be disabled by default.
+- Technical spike evidence from 2026-05-22: local SeaTalk Mac data includes `main_<local_user_id>.sqlite` and `search_<local_user_id>.sqlite` style files plus IndexedDB/LevelDB stores, but the sqlite files are not plain `sqlite3` databases and the app bundle includes `better-sqlite3-multiple-ciphers`. Direct read access therefore requires a feasibility spike and must not assume unencrypted SQLite.
+- If direct local database access is blocked by encryption, policy, or schema drift, SPA should fall back to the existing office IM relay endpoint, user-approved export/import, or other authorized connector modes rather than bypassing SeaTalk protections.
+- 2026-05-22 Later watcher update: SPA should prioritize `SeaTalk Later Inbox Sync` as the first productized SeaTalk slice. Later items are user-curated signals, so they can be synced to Inbox more safely than broad message history when the connector is enabled.
+- SeaTalk Later sync should default to hourly polling. The minimum configurable interval should be no lower than 15 minutes for dogfood/debug, and repeated failures should trigger exponential backoff.
+- On first enable, existing Later items should be seeded as already seen by default to avoid flooding Inbox. A separate explicit import/backfill action may import existing Later items.
+- Each new Later item should create or reuse an `InboundMessage` with source `im:seatalk-later` and then route to a Lead. Dedupe should include user id, chat type, chat id, message id, and Later version rather than message id alone.
+- Later Lead metadata should preserve chat type/name/id, sender id/name, sent time, message id, root message id, sequence, Later version, quote/root/thread context when available, links, detected time, and connector version.
+- The Later connector should be split into reference discovery and message hydration. If discovery succeeds but hydration fails, SPA should report connector health clearly and avoid creating low-quality Leads unless the user explicitly requests diagnostic import.
+- 2026-05-22 hydration update: when a SeaTalk SQLite helper path is configured and verified, manual historical sync should revisit existing routed Later refs and replace placeholder/ref-only Lead content with full message body plus structured message metadata. This prevents stale "message text was not hydrated yet" Leads after the helper becomes available.
+- 2026-05-23 safety update: launching `/Applications/SeaTalk.app/Contents/MacOS/SeaTalk` with `ELECTRON_RUN_AS_NODE=1` to hydrate SQLite content is an experimental spike path only and must not be enabled by default. Dogfood showed it may trigger SeaTalk session/logout protection. Production SeaTalk hydration should prefer supported SeaTalk/bot/relay APIs or an independent read-only SQLite cipher reader over copied database snapshots that does not start the SeaTalk application binary. Current implementation keeps this helper disabled by default and requires `SPA_ENABLE_EXPERIMENTAL_SEATALK_APP_HELPER=1` for local developer-only use.
+- 2026-05-23 performance review: do not copy the full SeaTalk chat SQLite database as part of routine sync. Local evidence shows the SeaTalk application-support folder can be multi-GB, with main chat databases around GB scale while the Later IndexedDB profile is much smaller. Copying small IndexedDB/metadata stores may be acceptable; copying `main_<user>.sqlite` or `search_<user>.sqlite` per sync is not acceptable for default behavior.
+- Independent local readers should prefer short-lived read-only queries against bounded group/time/message-id ranges, with `query_only` semantics and no checkpoint/vacuum/write pragmas. If a consistent snapshot is required, use an explicit, user-visible diagnostic/export mode or an OS-level copy-on-write/SQLite-backup strategy only after measuring cost; never silently clone GB-scale chat files on every sync.
+- Performance monitoring is a product requirement for SeaTalk Later sync. SPA should record scan duration, copied profile size, refs scanned, Leads created, child-process timeouts, consecutive failures, and last successful sync time.
+- Performance alerts should surface in Integrations when a scan exceeds 30 seconds, fails twice consecutively, creates more than 50 Leads in one scan, has no successful sync for more than 24 hours, or leaves Chrome/SeaTalk helper child processes past timeout. Critical thresholds should disable or back off auto-sync until the user reviews the connector.
+
+2026-05-23 SeaTalk Group Tracking update:
+
+- SPA should add an explicit opt-in `SeaTalk Group Tracking` mode for high-value discussion groups. This is different from SeaTalk Later: Later captures user-marked individual messages, while Group Tracking lets the user choose a group and manually sync a bounded conversation window for AI context organization.
+- Group Tracking trigger mode is orthogonal to sync performance. Manual sync, scheduled sync, and future watch rules must all enqueue the same bounded sync job and use the same high-performance reader, cursor, resource budgets, cancellation, and health reporting. Manual trigger may be the first UI entry for consent and dogfood clarity, but it must not be treated as the performance solution.
+- Scheduling belongs to SPA's task management module. Each tracked group can later define a disabled-by-default schedule, but the scheduler must only decide when to run the shared sync job; it must not use a different data path, copy strategy, or unbounded scan.
+- Group Tracking implementation must avoid mechanisms that can perturb the live SeaTalk login session. Do not launch a second SeaTalk app runtime for routine sync. Prefer one of these ingestion paths in order: official SeaTalk/bot relay when available, trusted local relay from another approved client, independent read-only local DB snapshot reader, and only then a clearly labeled experimental helper.
+- SeaTalk sync configuration must be compiled into a read plan before touching SeaTalk data. The plan decides which source to read, such as Later metadata, a specific group conversation, pinned messages, mentions, or search index; which ids and cursors constrain the query; which columns are needed; and what limits apply. The engine must not perform broad reads and then filter in SPA memory when a narrower source/table/index query is available.
+- Later sync is a specialized read plan: read the small Later metadata store to obtain user-curated message refs, then hydrate only those specific message ids. Group Tracking is a separate read plan: read only configured group ids and bounded cursor/time windows. These plans should share scheduling/health infrastructure but not force the same data scan shape.
+- Group Tracking must be incremental and bounded. Store a per-group cursor such as last message timestamp/id/sequence and query only messages after that cursor or within the selected time window. First sync must require a user-selected window and hard message cap rather than scanning the full group history.
+- A tracked group configuration should include readable group name, stable SeaTalk group id, optional Topic binding to an existing configured Topic, default sync window, last synced message cursor or timestamp, max messages per sync, capture policy, and AI prompt profile.
+- The first useful output of a group sync is a `SeaTalk Context Digest`, not raw message mirroring. The digest should identify decisions/conclusions, follow-up items, blockers, open questions, useful knowledge snippets, links/files mentioned, and possible Codex/AI continuation questions.
+- The user should be able to review a digest and selectively save items into Inbox as Leads or directly draft follow-up artifacts. Default behavior should not auto-create many Leads from a noisy group unless the user enables an explicit rule.
+- Group sync should preserve provenance for generated items: group name/id, message time range, sender names, source message ids, sync run id, prompt version, and whether the item came from a decision, follow-up, open question, or knowledge snippet.
+- Group Tracking should support a continuation workflow: a conclusion or open question from the digest can become a Codex/AI prompt with the relevant bounded SeaTalk context attached, so the user can continue reasoning with an agent without manually copying chat history.
+- Raw message storage should be minimized. SPA may keep small source snippets needed for provenance and review, but should not maintain a full SeaTalk group mirror unless a future explicit archival mode is designed.
+- Performance limits should be stricter than Later: each group sync should cap message count, context tokens, helper query duration, and AI compile duration; large groups should ask the user to narrow the time window or keyword scope before processing.
+- V0 performance defaults should be conservative regardless of trigger source: one SeaTalk reader job at a time by default, queued group syncs in SPA task management, default window 24 hours, default max 200 messages, hard cap 500 messages, no routine DB copy over 50 MB, warning above 10 seconds, hard timeout around 30 seconds, and visible cancellation/backoff in the UI.
+- Health and performance alerts should surface per tracked group, including slow DB read, excessive message volume, hydration failures, prompt/context overflow, repeated sync failures, and no successful sync since the last requested run.
+
 Acceptance criteria:
 
 - Sending a text message to a configured IM bot creates one Lead in Inbox with source `im:<channel>`.
@@ -356,6 +511,12 @@ Acceptance criteria:
 - SPA can run the existing lead processing pipeline on IM-created leads without a separate workflow.
 - If the IM connector is disconnected or credentials are incomplete, SPA shows a clear setup or sync error and does not silently drop messages.
 - A trusted local office IM relay can post a normalized SeaTalk/Feishu/Slack-style message to `POST /integrations/office-im/messages`; capture-mode messages create exactly one Inbox Lead, while `auto_route: false` stores the inbound message for later routing.
+- If SeaTalk Explorer is enabled and readable, a user can ask for bounded local SeaTalk context such as unread important conversations, @me mentions, pinned messages, group catch-up, or message search without copy-pasting from SeaTalk.
+- SeaTalk Explorer results can be explicitly saved into Inbox as Leads and then processed by the same AI Compile flow as other capture sources.
+- With SeaTalk Later sync enabled, SPA checks for new Later items roughly once per hour, creates no duplicates across repeated scans, and shows last sync time, scanned count, created count, duration, and any warning in Integrations.
+- If a Later scan is slow, repeatedly failing, stale, or unexpectedly large, SPA surfaces a visible performance/health alert instead of silently continuing.
+- A user can add a SeaTalk group to Group Tracking, manually trigger a bounded sync, review a context digest, and save selected follow-up items or conclusions into Inbox/Artifacts with source provenance.
+- Group Tracking does not silently store or summarize all messages from all groups; it only processes explicitly tracked groups and bounded sync windows.
 
 ### Telegram Bot Lead Capture
 
@@ -369,18 +530,22 @@ Acceptance criteria:
 - Bot token must be stored as a secret and masked in public API/UI responses. It must never be written into Lead metadata, logs, or chat replies.
 - The setup UI should support testing the bot token, generating a one-time pairing code, and binding the first Telegram private chat that sends `/start <pairing_code>`.
 - Default access policy should accept messages only from paired private chats. Group chat capture should be disabled by default and, if enabled later, should require explicit allowlisting and either `/lead` command usage or bot mention.
-- Telegram is a chat-default connector. Ordinary paired private-chat messages should call SPA Chat/Brain and reply in Telegram. Explicit `/lead <text>` messages create Leads with source `im:telegram`.
+- 2026-05-14 direction: Telegram should eventually become a chat-default connector. Ordinary paired private-chat messages should call SPA Chat/Brain and reply in Telegram, while explicit `/lead <text>` messages create Leads with source `im:telegram`.
+- 2026-05-22 readiness update: current Telegram V0 is capture-first so the phone-to-Inbox loop is useful immediately. Ordinary paired private-chat text creates an Inbox Lead. Targeted commands `/lead`, `/idea`, `/badcase`, `/goodcase`, `/followup`, and `/verification` create Leads with `requested_target_type` metadata for AI Compile. Chat-default Telegram replies remain a later mode, not part of the current ready path.
 - The connector should support basic commands:
   - `/start <pairing_code>` to pair the chat.
   - `/help` to explain capture behavior.
   - `/status` to confirm whether SPA is connected.
-  - `/chat <text>` or ordinary private-chat text to ask SPA Chat.
   - `/lead <text>` as an explicit capture form.
+  - `/idea <text>`, `/badcase <text>`, `/goodcase <text>`, `/followup <text>`, and `/verification <text>` as explicit compile-target capture forms.
+  - Future mode: `/chat <text>` or ordinary private-chat text to ask SPA Chat when Telegram chat-default behavior is implemented.
 - Lead metadata for Telegram messages should include update id, message id, message date, chat id, chat type, sender id, sender username or display name when available, command used, media type, caption presence, and connector version.
+- Lead metadata should include `requested_target_type` when the sender uses a targeted command so the Inbox AI Compile step can transform the raw Lead into the correct artifact structure.
+- When product settings enable automatic Lead AI processing, Telegram-created Leads should go through the same AI Compile path as UI, API, MCP, clipboard, and other inbound Leads.
 - Telegram events must be deduplicated by `update_id` and by chat id plus message id before creating a Lead.
 - The connector should persist the last processed `update_id` so restarts continue from the correct offset.
 - SPA should send a short acknowledgement via `sendMessage` after successful capture when auto-acknowledgement is enabled.
-- If a Telegram webhook is already configured for the bot, SPA should detect this during setup and explain that long polling cannot run until the webhook is cleared or a different bot token is used.
+- If a Telegram webhook is already configured for the bot, SPA should detect this during setup and explain the long-polling conflict. A user-initiated manual Sync may clear Telegram's webhook without dropping pending updates, then retry long polling; background polling must not silently clear webhooks.
 - If SPA has been offline long enough that Telegram may no longer retain updates, the UI should show a stale-sync warning rather than implying all mobile messages were captured.
 
 Acceptance criteria:
@@ -388,8 +553,11 @@ Acceptance criteria:
 - User can open Brain > Integrations > Telegram, paste a BotFather token, test it, pair a private chat, and enable capture.
 - 2026-05-14 update: user can open Agent > Integrations > Telegram, paste a BotFather token, test it, pair a private chat, choose interaction defaults, and enable the connector.
 - Sending a Telegram direct message to the paired bot creates exactly one Inbox Lead with source `im:telegram`.
-- 2026-05-14 update: sending a Telegram direct message to the paired bot returns a SPA Chat response by default; `/lead <text>` creates exactly one Inbox Lead with source `im:telegram`.
+- 2026-05-14 future update: sending a Telegram direct message to the paired bot should return a SPA Chat response by default after Telegram chat-default mode exists; `/lead <text>` creates exactly one Inbox Lead with source `im:telegram`.
+- 2026-05-22 V0 acceptance: sending a Telegram direct message to the paired bot creates exactly one Inbox Lead and, if auto Lead AI processing is enabled, routes it into AI Compile automatically.
 - Sending `/lead follow up with buyer about renewal risk` creates a Lead whose raw content is `follow up with buyer about renewal risk`, not the command wrapper.
+- Sending `/idea improve topic merge review` creates a Lead whose raw content is `improve topic merge review` and whose metadata includes `requested_target_type: "idea"`.
+- Sending `/badcase`, `/goodcase`, `/followup`, or `/verification` follows the same raw-content and requested-target behavior.
 - Acknowledgement message confirms capture without exposing internal IDs unless the UI design intentionally includes a short trace id.
 - Duplicate Telegram update delivery does not create duplicate Leads.
 - Disabling the Telegram connector stops polling without deleting existing Leads or pairing configuration.
@@ -461,23 +629,37 @@ Acceptance criteria:
 
 Requirements:
 
-- Leads can be processed into typed threads.
-- Initial thread types are `idea` and `gap`.
+- Leads can be processed into typed thread-derived artifacts.
+- Thread-derived product types are `lead`, `follow_up`, `badcase`, `goodcase`, `idea`, and `verification`.
 - Thread statuses are `open`, `in_review`, `merged`, and `archived`.
+- `follow_up` replaces the generic Note direction for fallback notes, lightweight knowledge points, ordinary todo-like messages, and later reminder-oriented follow-up work. It should reserve optional fields for due date, reminder state, owner, and next action even if reminders are deferred.
+- `badcase` should preserve situation/context, observed problem, impact, analysis, root cause or hypothesis, attempted/possible solution, lesson, and evidence/source.
+- `goodcase` should preserve situation/context, what worked, why it worked, impact, reusable practice, constraints, and evidence/source.
 - Idea threads should preserve title, source material, matched Topic, compile output, lead source, and next-step context.
 - Idea detail pages should not duplicate title as both page heading and form field. The bold heading is the editable title; status should be a compact control in the header rather than a dominant first form row.
 - Idea detail pages should first show the original source material: raw user text for text leads, and the captured image/screenshot for image leads.
 - Idea Topic assignment should be visible and editable as a dropdown over configured Topics only. Changing Topic updates the thread's classification/matched Topic tags; it must not create a new Topic.
 - Idea detail pages should include a SPA Compile block. For image-origin ideas, Brain should first summarize what the image is about. For all ideas, the `idea_compile` skill should produce structured reading, polished wording, critique, suggestions, and affirmations.
-- Gap threads should preserve the question, optional human answer, source, and tags.
+- 2026-05-22 update: Idea detail should present AI Compile as a transformation of the source fragment into a clearer idea artifact. The page should show the source input first, then the readable idea structure extracted or refined from it, then the matched Topic and editable Topic dropdown, then the AI Compile interpretation and advice. For screenshots/images, the source-understanding step should explain what the image appears to contain before producing idea structure.
+- The default action after idea compile is human review and refinement, not automatic push. SPA may recommend next actions such as improve wording, validate an assumption, attach to another existing Topic, include as report material, or prepare a merge push, but any external push or report inclusion requires explicit user confirmation.
+- `verification` threads must preserve Topic, idea, hypothesis, validation method, validation conditions, success criteria, failure criteria, evidence/metric, status, and source. Verification cannot be saved without an existing Topic.
+- Badcase, goodcase, and idea detail pages should be able to start a verification create flow with AI-suggested experiment content. The user reviews and edits before save.
+- If a generated or manually edited artifact is in the wrong type, the detail page should support `Convert to...` or `Recompile as...`. The target create form should initialize from the original raw Lead, current artifact content, user instruction, target schema, and existing configured Topics.
 - Threads must remain editable after generation.
 
 Acceptance criteria:
 
-- `POST /leads/:id/process` turns a lead into zero or more threads.
+- `POST /leads/:id/process` or its AI Compile successor turns a lead into a reviewable follow-up, badcase, goodcase, idea, or verification draft.
 - `GET /threads` supports type, status, lead id, project, and text filters.
 - `PATCH /threads/:id` updates title, description, problem, question, answer, status, tags, and metadata.
 - `POST /threads/:id/compile` runs the `idea_compile` Brain skill for idea threads, stores the result in thread metadata, and may update the thread title when the current title is generic or the user explicitly recompiles.
+- Idea compile output contains at minimum source understanding when needed, structured reading, polished wording, Topic relationship, critique, suggestions, affirmations, and recommended next actions.
+- Compiling an idea through UI, HTTP, MCP, CLI, or skill-originated flows must use the same AI Compile behavior and must not create new Topics.
+- Follow-up, badcase, goodcase, idea, and verification tabs each provide list -> detail -> back-to-list behavior sorted newest first.
+- Each type supports direct create from its own tab using a full create page.
+- Creating a related artifact from another type's detail page may use a modal, but modal and full-page create share the same internal form logic and save/cancel behavior.
+- Verification save fails clearly when Topic is missing.
+- Converting type A to type B opens a type B create flow instead of silently mutating the original artifact.
 
 ### Provenance And Durable Artifacts
 
@@ -518,6 +700,8 @@ Requirements:
 - Project descriptions should store scope, keywords, goals, related teams, and examples.
 - Project descriptions are future classification context for Brain and local heuristics.
 - Projects should become first-class workspaces, not only metadata rows.
+- 2026-05-22 Topic workspace priority: the Topic page should be a knowledge-browsing and refinement workspace first, with report/merge readiness as a secondary but persistent layer. The default view should help the user scan Topic knowledge, follow-ups, badcases, goodcases, ideas, verification tests, decisions, and recent feedback; a report readiness area should summarize whether those materials can naturally become report content.
+- Topic pages should expose the Topic's follow-ups, badcases, goodcases, ideas, and verification tests. Verification tests must always be Topic-scoped; other artifact types can be unassigned temporarily but become more useful when attached to a Topic.
 - 2026-05-15 correction: Project workspace navigation must be based on user-facing jobs, not internal data tables. The preferred visible structure is a small set of understandable areas such as `Knowledge`, `Weekly Reports`, `Leads`, and `Settings/Access`. Internal concepts such as `Thread`, `AgentRun`, `PipelineRun`, and default `active` status should not appear as top-level tabs or badges until they are productized into clear user concepts.
 - Project workspace is the preferred context for reviewing confirmed knowledge, unresolved gaps, generated reports, and access tokens.
 - 2026-05-15 update: Project daily workspace should prioritize daily operations such as reviewing knowledge, processing leads/threads, and writing weekly reports. Project metadata editing, such as name, status, kind, and description, is a low-frequency settings task and must not occupy the default Project Overview.
@@ -544,6 +728,8 @@ Acceptance criteria:
 - `DELETE /projects/:id` removes the project and preserves associated entries without assigning them to Inbox.
 - A Project page shows project-scoped leads, knowledge, weekly reports, and settings/access without forcing the user to jump through unrelated global pages.
 - The Topic page header should expose visible management actions such as delete, while keeping lower-frequency route keys and access tokens in settings/access.
+- A Topic default page should not open into report generation alone. It should provide a knowledge-browse first layout with a lighter report-readiness module that shows ready material, missing evidence, unresolved gaps, and suggested next compile/review actions.
+- A Topic page can filter or tab through follow-ups, badcases, goodcases, ideas, and verification tests without showing metric strips or decorative counts.
 - Internal thread/agent run details are available through contextual trace, proposal, or automation-history surfaces only after the UI gives them a clear user-facing meaning.
 - A Project report shows which source knowledge and leads contributed to it.
 - A Project lets the user create, list, update, enable/disable, and delete routing keys from its settings/access area.
@@ -565,17 +751,20 @@ Requirements:
 - Dashboard-style summaries should not appear in the current app. They may return later only when page-local, semantically owned by Inbox, Artifacts, Topics, or Agent surfaces, and cheap enough not to slow the main workflow.
 - 2026-05-15 update: Project headers must show only user-understandable Project-scoped context and primary actions. They must not show global Today, Week, or Inbox counts. They should not show internal object counts such as Threads or Agent Runs as peer concepts unless those concepts are renamed and productized for the user.
 - 2026-05-16 update: Ideas, Gaps, and Notes should be treated as artifact/thread lenses or views, not as peer concepts beside Today, Week, or Inbox. Notes replaces the previous user-facing `Evidence` label because it better explains fragment knowledge to the user.
+- 2026-05-22 superseding UI update: the current product-facing artifact tabs should be Follow-up, Badcase, Goodcase, Idea, and Verification. Gaps and generic Notes can remain compatibility/internal concepts, but user-facing fallback knowledge should move toward Follow-up.
 - 2026-05-16 list-first interaction update: Inbox, Notes, Ideas, and Gaps should share one consistent browse pattern. The first screen is a full-width list optimized for scanning many items; clicking an item navigates into a dedicated detail page; the detail page has a clear top return-to-list action; and the detail page layout reserves room for type-specific modules such as source preview, pipeline trace, suggested actions, relationships, follow-up questions, or custom editors. Do not keep a permanent right-side detail pane in these default list views.
+- 2026-05-22 list/detail generalization: Inbox, Follow-up, Badcase, Goodcase, Idea, and Verification tabs must all use the same list -> detail -> back-to-list interaction pattern. Lists sort newest first. Each tab has a create action. Direct create from the tab opens a full create page; create from another detail page may open a modal using the same form and save/cancel logic.
+- 2026-05-23 module independence update: Lead-derived product tabs should be implemented as independent modules, not only as `thread.type` filters inside one shared component. The shared harness may own navigation shape, list/detail/create shell, persistence calls, and provenance plumbing, but each module such as Follow-up, Badcase, Goodcase, Idea, and Verification should own its user-facing schema, labels, validation rules, compile prompt key, compile output renderer, detail sections, default actions, and correction/convert behavior. Topic workspaces and Inbox should consume these modules through a registry or adapter contract instead of hard-coding every artifact type.
 
 Page requirements:
 
 - Inbox: lead queue and processing workbench with lead statuses, pipeline/agent summaries, and human checkpoint actions. The default Inbox page is list-first and full-width. New capture enters through a top-bar `New lead / note` action that opens a dedicated creation page; the capture form and pipeline summary must not be permanently visible above the queue. Selecting a lead opens a dedicated detail page with a top back action instead of showing a permanent right-side detail panel. Header count/stat panels are intentionally absent until a specific review workflow needs them.
-- Artifacts or Knowledge: confirmed memory, Notes, decisions, threads, PRD updates, and reports. Search is appropriate here because retrieval is the core task. Notes, Ideas, and Gaps may be filters or subviews here if they are represented as type lenses over real artifacts/threads. Notes, Ideas, and Gaps should follow the same list-first interaction: default to a scannable full-width list, open detail pages only after item selection, show a top back action in detail, and leave room for later type-specific custom detail modules.
-- Whiteboard: standalone visual knowledge canvas for named whiteboards organized in a directory tree, with top tab-style whiteboard switching, double-click inline tab rename, and editable note cards created through explicit controls or double-clicking true blank canvas space. Single-clicking or dragging should select, pan, or move instead of creating accidental cards. New cards should appear near the visible canvas center, and empty transient notes should not disappear while the user is dragging or otherwise interacting with the card. It is a canvas-first thinking workspace inspired by Obsidian Canvas, not a generic drawing tool, CRUD page, or list/detail browser. Notes may later be considered by SPA pipeline for knowledge compilation, but MVP does not auto-ingest them. See `prd/whiteboard.md` for the dedicated module PRD.
+- Artifacts or Knowledge: confirmed memory, follow-ups, badcases, goodcases, ideas, verification tests, decisions, PRD updates, and reports. Search is appropriate here because retrieval is the core task. Follow-up, Badcase, Goodcase, Idea, and Verification may be filters or subviews here if they are represented as type lenses over real artifacts/threads. These views should follow the same list-first interaction: default to a scannable full-width list, open detail pages only after item selection, show a top back action in detail, and leave room for later type-specific custom detail modules.
+- Whiteboard: standalone visual knowledge canvas for named whiteboards organized in a directory tree, with top tab-style whiteboard switching, double-click inline tab rename, and editable note cards created through explicit controls or double-clicking true blank canvas space. Single-clicking or dragging should select, pan, or move instead of creating accidental cards. New cards should appear near the visible canvas center, and empty transient notes should not disappear while the user is dragging or otherwise interacting with the card. It is a canvas-first thinking workspace inspired by Obsidian Canvas, not a generic drawing tool, CRUD page, or list/detail browser. Notes may later be considered by SPA pipeline for knowledge compilation, but MVP does not auto-ingest them. 2026-05-23 update: Whiteboard must remain a clean independent product module. It should not directly own Leads, Threads, Memory Entries, or Topic artifact schemas; any exchange with SPA knowledge/artifacts should happen through explicit source adapters, generic source references, or future compile/push actions. See `prd/whiteboard.md` for the dedicated module PRD.
 - Projects: real project/topic/area workspaces for daily operations: reviewing knowledge, handling incoming leads, and producing weekly reports. No Inbox project, no large capture box, and no global metric strip. Project index should show project cards/list and creation affordance; a selected Project should show a compact Project workspace header and a few user-facing areas, not every backend object as a tab.
 - 2026-05-15 update: when a user selects a concrete Project from the left navigation, the page is already in that Project context. Do not show a second center Project list or duplicate project picker; the Project workspace should occupy the content area directly. The Project list belongs only to the top-level Projects index.
 - 2026-05-15 update: selected Project Overview should behave as a daily work hub. It should foreground recent knowledge and recent/project weekly report actions, while low-frequency project metadata management belongs under Access/settings rather than the Overview.
-- 2026-05-15 correction: `Threads` and `Agent Runs` are not yet clear TOC-facing concepts. `Threads` may later become user-facing as `Ideas & Questions`, `Open Questions`, or another productized lens. `Agent Runs` should usually be hidden under trace/automation history and shown only when it helps explain what AI did, why an artifact exists, or why no artifact was produced.
+- 2026-05-15 correction: `Threads` and `Agent Runs` are not yet clear TOC-facing concepts. `Threads` should be exposed through productized artifact tabs such as Follow-up, Badcase, Goodcase, Idea, and Verification rather than as a raw backend concept. `Agent Runs` should usually be hidden under trace/automation history and shown only when it helps explain what AI did, why an artifact exists, or why no artifact was produced.
 - Project Reports: report builder inside a concrete Project, with week/window selection, source quality, unconfirmed lead warnings, draft editing, import/export, AI review, and save actions. Calendar/week controls are local time lenses inside Projects, not global navigation modules.
 - Agent: advanced conversation and processing workspace backed by Brain model configuration, Integrations, Agent API, and recent local knowledge. It should not be a generic object editor, object browser, or split list/detail page.
 - Agent: 2026-05-16 update, Agent is a sibling workbench entry inside the lower assistant/agent section. It should not contain Chat, Brain, Integrations, Suggestions, or hidden run-history concepts as child navigation.
@@ -598,12 +787,13 @@ Current frontend IA implementation decision, 2026-05-13:
 Acceptance criteria:
 
 - Inbox is the first/default product surface and is the only page with the large New Lead capture form.
-- Inbox must expose a visible desktop action to read the current clipboard and save text, links, screenshots, or local document references into Inbox; relying only on focus detection or keyboard paste is not enough.
+- Inbox must expose a visible desktop action to read the current clipboard and save text, links, screenshots, or local document references into Inbox; relying only on foreground focus detection is not enough, and keyboard paste must stay reserved for normal editing.
 - Standalone time/report orchestration pages are absent from primary navigation and renderer page branches.
 - Project weekly reports remain available inside Project context.
 - Search/filter controls are page-specific and labeled according to the object they filter.
 - Inbox remains understandable as a feature while its data model remains lead-based.
-- Inbox, Notes, Ideas, and Gaps default to full-width list pages for fast scanning; item details are opened as dedicated pages with top back-to-list controls, not as persistent right-side panes.
+- Inbox, Follow-up, Badcase, Goodcase, Idea, and Verification default to full-width list pages for fast scanning; item details are opened as dedicated pages with top back-to-list controls, not as persistent right-side panes.
+- Topic and Topic Group management also follows the same list-first rule: default to the list/tree list, open create/edit/settings as a dedicated detail surface, and provide a visible back-to-list action.
 - The Inbox default page keeps `New lead / note` as a top-bar entry into a dedicated creation page; the lead capture form is not permanently mounted above the Inbox list.
 - 2026-05-16 update: the left navigation should expose Chat, Settings, Suggestions, and Agent as primary entries in the lower assistant/agent section. Settings groups Brain, Rules, Integrations, and Agent API.
 - Runs should not be shown as a current left-nav entry. Run history can remain a future trace/automation concept, but it should stay hidden until it has a clear user-facing job.
@@ -648,6 +838,7 @@ Acceptance criteria:
 - Suggestions and Agent are parallel navigation items; Agent is not an expandable container for Suggestions or settings-like surfaces.
 - Integrations lists Telegram as the first connector and leaves room for future office IM connectors.
 - Connector configuration includes credentials, pairing or authorization, allowed senders, default mode, command map, sync/polling status, last error, and enable/disable state.
+- Integration action busy states are scoped by action and connector. For example, clicking Telegram Sync should only make Telegram Sync look busy; it must not put Save Telegram, Save SeaTalk, SeaTalk Sync, or unrelated connector controls into loading UI unless that exact action is running.
 - Agent API can later add skill message routes without inventing a second capture model.
 - A message from Telegram or a future skill route can result in a chat response, a Lead, or both, depending on connector mode and command semantics.
 - Codex and Claude Code users can install the session-capture skill, ask the agent to send the current point to SPA, and see the resulting Lead enter the same local Inbox/pipeline as other Leads.
@@ -770,12 +961,14 @@ Acceptance criteria:
 - Group contracts should be mirrored into the assigned member's personal assistant so reminders and blockers happen locally, not only in group chat.
 - The group PIC workflow should synthesize member weekly reports, ideas, cases, badcases, and open gaps into coordinated action proposals with owner, rationale, source evidence, and unresolved questions.
 - SPA should evaluate agent ecosystem integration as a capture strategy. Initial official ecosystem scan: Codex supports local CLI/app/IDE workflows, AGENTS.md, and MCP; Claude Code supports MCP, slash commands, subagents, hooks, and memory/settings; Cursor supports MCP, rules, AGENTS.md, and CLI/IDE MCP reuse; GitHub Copilot CLI/agent supports custom instructions, skills, custom agents, MCP servers, hooks, and plugins.
+- See `prd/thread-artifact-workflow-2026-05-22.md` for the dedicated PRD covering thread-derived artifact types, AI Compile routing, clipboard target hints, direct create flows, manual correction/conversion, and verification tests.
 
 2026-05-16 Cloud Group Portal V0 preparation kickoff:
 
 - SPA should begin Cloud Group Portal V0 product and architecture preparation now, in parallel with local-first SPA work.
 - Preparation means defining the V0 object model, permission boundary, sync contract, PIC synthesis workflow, and test scenarios; it does not mean uploading personal artifacts or building cloud production sync yet.
 - Cloud V0 should consume only approved local merge outputs or simulated fixtures until local `MergeProposal`, `ProvenanceLink`, redaction, and user approval flows exist.
+- 2026-05-22 V0 scope confirmation: Merge Portal V0 should prove the closed loop of SPA push -> Portal comment/merge -> SPA feedback pullback. V0 can include Topic/subtopic management, route-key configuration, member keys, and login-ready placeholders, but should avoid expanding into a generic group knowledge base, social feed, realtime chat, or broad portal suite before this loop works.
 - Cloud Group Portal V0 is PIC-first. The MVP should optimize for the PIC because the PIC owns the merge responsibility and turns member signals into group-visible artifacts, feedback, contracts, and action proposals.
 - 2026-05-17 weekly system positioning: weekly reporting remains necessary and should be treated as the primary PIC adoption wedge for Merge Portal. The product should not remove the weekly system; it should avoid making weekly reporting an isolated manual editor. Weekly reports are the default management ritual and synthesis entry point, while SPA's differentiated value is preparing report-ready material from daily fragments before the weekly deadline.
 - 2026-05-19 reporting generalization: weekly reporting remains the first V0 wedge, but the product model and copy should generalize toward `reporting` as a cadence-flexible activity. A Topic may merge every 3 days, weekly, biweekly, monthly, or ad hoc; SPA and Merge Portal should not hard-code user understanding to Friday-only weekly behavior.
@@ -790,6 +983,7 @@ Acceptance criteria:
 - 2026-05-16 merge input decision: V0 has two primary merge lanes. Lane 1 is member weekly reports pushed into the group portal; the PIC can see who has pushed, who has not, and which reports need review. Lane 2 is default-shared group signals such as badcases, ideas, and similar PIC-managed items.
 - 2026-05-19 merge model clarification: topic report pushes and signal pushes should remain the two canonical merge lanes, but the report lane should be described as `member report` in product language whenever possible so the same model works across non-weekly cadences.
 - This two-lane model intentionally simplifies the V0 design: the portal should not start as a generic group knowledge base, generic collaboration workspace, or all-purpose artifact intake.
+- In product language, Lane 1 is `Reports` or `Member reports`, and Lane 2 is `Signals`. A signal can be an idea, badcase, analysis, solution hypothesis, open question, or other high-signal fragment that deserves Topic-level attention before or outside a formal report.
 - Weekly report pushes should track member, week, project/scope, push status, source summary, evidence quality, PIC review state, and whether the report produced feedback, group digest content, action proposals, or contracts.
 - 2026-05-16 weekly template merge update: the weekly report lane should be template-aware. It must not treat each weekly push only as a whole document; it should expose template-section coverage and merge by section, sub-topic, and direction.
 - Topic Group weekly synthesis should support these template sections: progress/metrics, this-week sub-topic progress, next-week plan/target, reusable positive/negative conclusions, key insights/thinking, findings/problem-solving rows, PIC thinking by owner/direction, and industry references with key points.

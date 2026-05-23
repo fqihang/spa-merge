@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { MemoryStore } from "../core/db";
 import { startOfLocalWeek, toDateInputValue } from "../core/date";
-import { entryStatuses, entryTypes, leadStatuses, threadStatuses, threadTypes } from "../shared/types";
+import { entryStatuses, entryTypes, leadCompileTargetTypes, leadStatuses, threadStatuses, threadTypes } from "../shared/types";
 
 async function main() {
   const store = new MemoryStore();
@@ -62,6 +62,7 @@ async function main() {
       classification_tags: z.array(z.string()).optional(),
       project: z.string().optional(),
       topics: z.array(z.string()).optional(),
+      requested_target_type: z.enum(leadCompileTargetTypes).optional(),
       meta: z.record(z.string(), z.unknown()).optional()
     }
   },
@@ -74,7 +75,10 @@ async function main() {
       classification_tags: input.classification_tags,
       project: input.project,
       topics: input.topics,
-      meta: input.meta
+      meta: {
+        ...(input.meta ?? {}),
+        requested_target_type: input.requested_target_type
+      }
     });
 
     return {

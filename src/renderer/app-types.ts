@@ -5,7 +5,11 @@ import type { ProactiveSuggestion } from "../shared/types";
 export type ViewKey =
   | "inbox"
   | "evidence"
+  | "followUps"
+  | "badcases"
+  | "goodcases"
   | "ideas"
+  | "verifications"
   | "gaps"
   | "archive"
   | "whiteboard"
@@ -30,7 +34,7 @@ export type ProjectWorkspaceTab =
   | "agent-runs"
   | "access";
 
-export type KnowledgeDetailView = Extract<ViewKey, "evidence" | "ideas" | "gaps">;
+export type KnowledgeDetailView = Extract<ViewKey, "evidence" | "followUps" | "badcases" | "goodcases" | "ideas" | "verifications" | "gaps">;
 
 export type SuggestionKind = ProactiveSuggestion["kind"];
 export type SuggestionTarget = ProactiveSuggestion["target"];

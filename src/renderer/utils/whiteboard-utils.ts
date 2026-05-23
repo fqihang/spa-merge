@@ -1,23 +1,11 @@
 import type {
-  Lead,
-  MemoryEntry,
-  Thread,
   Whiteboard,
   WhiteboardCard,
   WhiteboardCanvas,
-  WhiteboardExport,
-  WhiteboardSourceRef
+  WhiteboardExport
 } from "../../shared/types";
-import { entryTypeLabel, truncateText } from "./display";
 
 // ─── Local whiteboard types ────────────────────────────────────────────────────
-
-export type WhiteboardKnowledgeItem = {
-  key: string;
-  source: WhiteboardSourceRef;
-  cardType: WhiteboardCard["type"];
-  label: string;
-};
 
 export type WhiteboardDragState =
   | {
@@ -43,77 +31,7 @@ export type WhiteboardFolderNode = {
   children: WhiteboardFolderNode[];
 };
 
-// ─── Knowledge items for whiteboard ───────────────────────────────────────────
-
-export function buildWhiteboardKnowledgeItems(
-  entries: MemoryEntry[],
-  leads: Lead[],
-  threads: Thread[],
-  query: string
-): WhiteboardKnowledgeItem[] {
-  const text = query.trim().toLocaleLowerCase();
-  const items: WhiteboardKnowledgeItem[] = [
-    ...entries.slice(0, 120).map((entry) => ({
-      key: `memory:${entry.id}`,
-      cardType: "knowledge_ref" as const,
-      label: entryTypeLabel(entry.type),
-      source: {
-        kind: "memory" as const,
-        id: entry.id,
-        title: entry.summary || entry.raw_content.slice(0, 60) || "Knowledge",
-        excerpt: truncateText(entry.raw_content || entry.summary, 260),
-        project: entry.project || undefined
-      }
-    })),
-    ...leads.slice(0, 80).map((lead) => ({
-      key: `lead:${lead.id}`,
-      cardType: "lead_ref" as const,
-      label: "Lead",
-      source: {
-        kind: "lead" as const,
-        id: lead.id,
-        title: lead.summary || lead.raw_content.slice(0, 60) || "Lead",
-        excerpt: truncateText(lead.raw_content || lead.summary, 260),
-        project: lead.classification_tags[0]
-      }
-    })),
-    ...threads.slice(0, 80).map((thread) => ({
-      key: `thread:${thread.id}`,
-      cardType: "thread_ref" as const,
-      label: thread.type === "gap" ? "Gap" : "Idea",
-      source: {
-        kind: "thread" as const,
-        id: thread.id,
-        title: thread.title || thread.description || "Thread",
-        excerpt: truncateText(thread.problem || thread.question || thread.answer || thread.description, 260),
-        project: thread.classification_tags[0]
-      }
-    }))
-  ];
-
-  return items
-    .filter((item) => {
-      if (!text) return true;
-      return [item.label, item.source.title, item.source.excerpt, item.source.project ?? ""]
-        .join(" ")
-        .toLocaleLowerCase()
-        .includes(text);
-    })
-    .slice(0, 32);
-}
-
 // ─── Canvas geometry ───────────────────────────────────────────────────────────
-
-export function nextWhiteboardCardPosition(canvas: WhiteboardCanvas): { x: number; y: number } {
-  const index = canvas.cards.length;
-  const zoom = canvas.viewport.zoom || 1;
-  const visibleX = -canvas.viewport.x / zoom + 120;
-  const visibleY = -canvas.viewport.y / zoom + 120;
-  return {
-    x: Math.round(visibleX + (index % 3) * 340),
-    y: Math.round(visibleY + Math.floor(index / 3) * 230)
-  };
-}
 
 export function cardCenter(card: WhiteboardCard): { x: number; y: number } {
   return {

@@ -3,10 +3,25 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
+const workspaceReact = fileURLToPath(new URL("../node_modules/react/index.js", import.meta.url));
+const workspaceReactJsxRuntime = fileURLToPath(new URL("../node_modules/react/jsx-runtime.js", import.meta.url));
+const workspaceReactDom = fileURLToPath(new URL("../node_modules/react-dom/index.js", import.meta.url));
+const workspaceReactDomClient = fileURLToPath(new URL("../node_modules/react-dom/client.js", import.meta.url));
+const workspaceLucideReact = fileURLToPath(new URL("../node_modules/lucide-react/dist/esm/lucide-react.mjs", import.meta.url));
 
 export default defineConfig({
   root,
   plugins: [react()],
+  resolve: {
+    alias: [
+      { find: /^react$/, replacement: workspaceReact },
+      { find: /^react\/jsx-runtime$/, replacement: workspaceReactJsxRuntime },
+      { find: /^react-dom$/, replacement: workspaceReactDom },
+      { find: /^react-dom\/client$/, replacement: workspaceReactDomClient },
+      { find: /^lucide-react$/, replacement: workspaceLucideReact }
+    ],
+    dedupe: ["react", "react-dom"]
+  },
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],

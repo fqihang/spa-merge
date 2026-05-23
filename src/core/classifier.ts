@@ -95,7 +95,8 @@ function mergeTopics(...topicGroups: Array<string[] | undefined>): string[] {
     for (const topic of group ?? []) {
       const normalized = normalizeTopic(topic);
       if (normalized) {
-        topics.set(normalized.toLocaleLowerCase(), normalized);
+        const key = normalized.toLocaleLowerCase();
+        if (!topics.has(key)) topics.set(key, normalized);
       }
     }
   }

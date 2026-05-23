@@ -1611,6 +1611,8 @@ textarea {
 }
 
 .topic-admin {
+  display: grid;
+  gap: 14px;
   margin-top: 14px;
 }
 
@@ -1838,6 +1840,15 @@ textarea {
 
 .topic-tree-panel {
   min-height: calc(100vh - 166px);
+}
+
+.topic-list-page,
+.topic-detail-page {
+  width: 100%;
+}
+
+.topic-back-button {
+  margin-bottom: 12px;
 }
 
 .topic-panel-head,

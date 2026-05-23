@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   GitMerge,
@@ -681,6 +682,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
   const [selectedKey, setSelectedKey] = useState(initialSelectedKey ?? seedTopicGroups[0]?.key ?? "");
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => topicKeysWithChildren(seedTopicGroups));
   const [query, setQuery] = useState("");
+  const [detailOpen, setDetailOpen] = useState(false);
   const selectedGroup = groups.find((g) => g.key === selectedKey) ?? groups[0];
   const [draft, setDraft] = useState<TopicGroupDraft>(() =>
     selectedGroup ? toTopicGroupDraft(selectedGroup) : emptyTopicGroupDraft()
@@ -716,6 +718,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
     setGroups((current) => [...current, group]);
     setSelectedKey(group.key);
     setExpandedKeys((current) => new Set([...current, group.key]));
+    setDetailOpen(true);
     setNotice({ key: "admin.notice.addedRoot" });
   }
 
@@ -729,6 +732,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
     setGroups((current) => [...current, group]);
     setSelectedKey(group.key);
     setExpandedKeys((current) => new Set([...current, selectedGroup.key]));
+    setDetailOpen(true);
     setNotice({ key: "admin.notice.insertedChild", values: { level, parentKey: selectedGroup.key } });
   }
 
@@ -813,6 +817,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
     const fallback = parentGroup ?? remaining[0];
     setGroups(remaining);
     setSelectedKey(fallback?.key ?? "");
+    setDetailOpen(false);
     setNotice({ key: "admin.notice.deleted", values: { key: selectedGroup.key } });
   }
 
@@ -824,10 +829,15 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
     });
   }
 
+  function openTopicGroupDetail(key: string) {
+    setSelectedKey(key);
+    setDetailOpen(true);
+  }
+
   return (
     <section className="topic-admin" aria-label={t("admin.aria")}>
-      <div className="topic-group-layout">
-        <aside className="topic-tree-panel">
+      {!detailOpen ? (
+        <section className="topic-tree-panel topic-list-page">
           <div className="topic-panel-head">
             <div>
               <p className="eyebrow">{t("admin.routing.eyebrow")}</p>
@@ -847,6 +857,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
               value={query}
             />
           </label>
+          <div className="topic-notice">{t(notice.key, notice.values)}</div>
           <div className="topic-tree" role="tree" aria-label={t("admin.tree.aria")}>
             {rootGroups.map((group) => (
               <TopicTreeNode
@@ -855,7 +866,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
                 group={group}
                 groups={groups}
                 key={group.id}
-                onSelect={setSelectedKey}
+                onSelect={openTopicGroupDetail}
                 onToggle={toggleTopicGroup}
                 query={query}
                 selectedKey={selectedKey}
@@ -863,9 +874,14 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
               />
             ))}
           </div>
-        </aside>
+        </section>
+      ) : (
+        <section className="topic-settings-panel topic-detail-page">
+          <button className="secondary-button topic-back-button" onClick={() => setDetailOpen(false)} type="button">
+            <ArrowLeft size={15} />
+            {t("admin.backToList")}
+          </button>
 
-        <section className="topic-settings-panel">
           {selectedGroup ? (
             <>
               <div className="topic-settings-head">
@@ -994,7 +1010,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
             <div className="empty-state">{t("empty.noTopicGroupSelected")}</div>
           )}
         </section>
-      </div>
+      )}
     </section>
   );
 }

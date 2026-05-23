@@ -8,10 +8,5 @@ contextBridge.exposeInMainWorld("poa", {
     const listener = () => callback();
     ipcRenderer.on("focus-capture", listener);
     return () => ipcRenderer.removeListener("focus-capture", listener);
-  },
-  onClipboardCaptureShortcut: (callback) => {
-    const listener = () => callback();
-    ipcRenderer.on("clipboard-capture-shortcut", listener);
-    return () => ipcRenderer.removeListener("clipboard-capture-shortcut", listener);
   }
 });

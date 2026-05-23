@@ -9,6 +9,7 @@ This directory is the product requirements home for SPA.
 - `development-plan.md`: engineering milestones, build order, testing strategy, release slices, and open implementation decisions.
 - `weekly-reports.md`: Project Reports PRD for project-scoped weekly report artifacts, source review, templates, editing, review, import/export, and project access tokens.
 - `group-communication-ost.md`: opportunity solution tree for Personal Assistance mode group communication, including local SPA, cloud group portal, merge proposals, reminders, and agent ecosystem capture.
+- `seatalk-explorer-technical-proposal-2026-05-22.md`: solution brief and technical research proposal for absorbing Wingman-style local read-only SeaTalk Explorer capabilities into SPA.
 - `whiteboard.md`: dedicated Whiteboard module PRD for the Obsidian-like visual knowledge canvas.
 - `prd-reflection-2026-05-17.md`: five-round product reflection report comparing user scenarios, current requirements, implementation reality, and recommended next product slices.
 - `brain-prompts.md`: requirements derived from Brain prompts and prompt behavior.

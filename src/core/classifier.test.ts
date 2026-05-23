@@ -37,13 +37,13 @@ describe("classifier", () => {
     expect(classifyEntry({ content: "关于 退款 方向 有新想法" }).project).toBe("退款");
   });
 
-  it("infers hash and keyword topics with de-duplication and stable ordering", () => {
+  it("does not infer arbitrary topics from content keywords", () => {
     const result = classifyEntry({
       content: "#AI #ai #周报 MCP Codex 知识库 办公助手 产品体验"
     });
 
-    expect(result.topics).toEqual(["AI", "周报", "MCP", "Codex", "知识库", "办公助手", "产品体验"]);
-    expect(result.status).toBe("triaged");
+    expect(result.topics).toEqual([]);
+    expect(result.status).toBe("raw");
   });
 
   it.each<[EntryType, string]>([

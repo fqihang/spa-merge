@@ -788,6 +788,68 @@ h3 {
   gap: 8px;
 }
 
+.clipboard-target-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-right: auto;
+  color: #55645e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.clipboard-target-select select {
+  min-width: 128px;
+}
+
+.artifact-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 28px;
+  background: rgba(20, 27, 24, 0.28);
+}
+
+.artifact-modal {
+  width: min(920px, 100%);
+  max-height: calc(100vh - 56px);
+  overflow: auto;
+  background: #fffef9;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+  box-shadow: 0 18px 52px rgba(20, 27, 24, 0.18);
+}
+
+.thread-create-page {
+  background: #fffef9;
+}
+
+.artifact-create-form .form-helper {
+  max-width: 720px;
+  margin: 8px 0 0;
+  color: #64736c;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.artifact-correction-card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: #f8faf7;
+  border: 1px solid #e2e7dc;
+  border-radius: 8px;
+}
+
+.artifact-correction-controls {
+  display: grid;
+  grid-template-columns: minmax(140px, 190px) minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+
 input,
 select {
   min-width: 0;
@@ -822,6 +884,7 @@ select:focus {
 .content-grid.list-first-grid,
 .content-grid.inbox-list-grid,
 .content-grid.notes-list-grid,
+.content-grid.artifact-list-grid,
 .content-grid.ideas-list-grid,
 .content-grid.gaps-list-grid {
   grid-template-columns: minmax(0, 1fr);
@@ -832,6 +895,7 @@ select:focus {
 .content-grid.list-first-grid .detail-pane,
 .content-grid.inbox-list-grid .detail-pane,
 .content-grid.notes-list-grid .detail-pane,
+.content-grid.artifact-list-grid .detail-pane,
 .content-grid.ideas-list-grid .detail-pane,
 .content-grid.gaps-list-grid .detail-pane {
   display: none;
@@ -840,6 +904,7 @@ select:focus {
 .content-grid.list-first-grid .list-pane,
 .content-grid.inbox-list-grid .list-pane,
 .content-grid.notes-list-grid .list-pane,
+.content-grid.artifact-list-grid .list-pane,
 .content-grid.ideas-list-grid .list-pane,
 .content-grid.gaps-list-grid .list-pane,
 .list-first-pane {
@@ -853,6 +918,7 @@ select:focus {
 .content-grid.list-first-grid .pane-header,
 .content-grid.inbox-list-grid .pane-header,
 .content-grid.notes-list-grid .pane-header,
+.content-grid.artifact-list-grid .pane-header,
 .content-grid.ideas-list-grid .pane-header,
 .content-grid.gaps-list-grid .pane-header,
 .list-first-pane .pane-header {
@@ -862,14 +928,18 @@ select:focus {
 
 .content-grid.list-first-grid .entry-list,
 .content-grid.notes-list-grid .entry-list,
+.content-grid.artifact-list-grid .entry-list,
 .content-grid.ideas-list-grid .entry-list,
 .content-grid.gaps-list-grid .entry-list,
-.list-first-pane .entry-list {
+.list-first-pane .entry-list,
+.content-grid.list-first-grid .project-list {
   padding: 0;
 }
 
 .content-grid.list-first-grid .entry-row,
+.content-grid.list-first-grid .project-row,
 .content-grid.notes-list-grid .entry-row,
+.content-grid.artifact-list-grid .entry-row,
 .content-grid.ideas-list-grid .entry-row,
 .content-grid.gaps-list-grid .entry-row,
 .list-first-pane .entry-row {
@@ -886,10 +956,18 @@ select:focus {
   border-radius: 0;
 }
 
+.content-grid.list-first-grid .project-row {
+  grid-template-columns: minmax(132px, 0.22fr) minmax(0, 1fr);
+}
+
 .content-grid.list-first-grid .entry-row:hover,
 .content-grid.list-first-grid .entry-row.active,
+.content-grid.list-first-grid .project-row:hover,
+.content-grid.list-first-grid .project-row.active,
 .content-grid.notes-list-grid .entry-row:hover,
 .content-grid.notes-list-grid .entry-row.active,
+.content-grid.artifact-list-grid .entry-row:hover,
+.content-grid.artifact-list-grid .entry-row.active,
 .content-grid.ideas-list-grid .entry-row:hover,
 .content-grid.ideas-list-grid .entry-row.active,
 .content-grid.gaps-list-grid .entry-row:hover,
@@ -902,7 +980,9 @@ select:focus {
 }
 
 .content-grid.list-first-grid .entry-row.active,
+.content-grid.list-first-grid .project-row.active,
 .content-grid.notes-list-grid .entry-row.active,
+.content-grid.artifact-list-grid .entry-row.active,
 .content-grid.ideas-list-grid .entry-row.active,
 .content-grid.gaps-list-grid .entry-row.active,
 .list-first-pane .entry-row.active {
@@ -911,7 +991,9 @@ select:focus {
 }
 
 .content-grid.list-first-grid .entry-row-top,
+.content-grid.list-first-grid .project-row .entry-row-top,
 .content-grid.notes-list-grid .entry-row-top,
+.content-grid.artifact-list-grid .entry-row-top,
 .content-grid.ideas-list-grid .entry-row-top,
 .content-grid.gaps-list-grid .entry-row-top,
 .list-first-pane .entry-row-top {
@@ -922,7 +1004,9 @@ select:focus {
 }
 
 .content-grid.list-first-grid .entry-row strong,
+.content-grid.list-first-grid .project-row strong,
 .content-grid.notes-list-grid .entry-row strong,
+.content-grid.artifact-list-grid .entry-row strong,
 .content-grid.ideas-list-grid .entry-row strong,
 .content-grid.gaps-list-grid .entry-row strong,
 .list-first-pane .entry-row strong {
@@ -934,8 +1018,18 @@ select:focus {
   -webkit-line-clamp: 1;
 }
 
+.content-grid.list-first-grid .project-row p {
+  grid-column: 2;
+  grid-row: 2;
+  min-height: 0;
+  font-size: 13px;
+  line-height: 1.3;
+  -webkit-line-clamp: 1;
+}
+
 .content-grid.list-first-grid .row-description,
 .content-grid.notes-list-grid .row-description,
+.content-grid.artifact-list-grid .row-description,
 .content-grid.ideas-list-grid .row-description,
 .content-grid.gaps-list-grid .row-description,
 .list-first-pane .row-description {
@@ -949,6 +1043,7 @@ select:focus {
 
 .content-grid.list-first-grid .entry-row-bottom,
 .content-grid.notes-list-grid .entry-row-bottom,
+.content-grid.artifact-list-grid .entry-row-bottom,
 .content-grid.ideas-list-grid .entry-row-bottom,
 .content-grid.gaps-list-grid .entry-row-bottom,
 .list-first-pane .entry-row-bottom {
@@ -962,6 +1057,8 @@ select:focus {
 .content-grid.list-first-grid .entry-row-bottom span,
 .content-grid.notes-list-grid .entry-row-top time,
 .content-grid.notes-list-grid .entry-row-bottom span,
+.content-grid.artifact-list-grid .entry-row-top time,
+.content-grid.artifact-list-grid .entry-row-bottom span,
 .content-grid.ideas-list-grid .entry-row-top time,
 .content-grid.ideas-list-grid .entry-row-bottom span,
 .content-grid.gaps-list-grid .entry-row-top time,
@@ -1256,6 +1353,16 @@ select:focus {
 .type-gap {
   background: #e7e2fa;
   color: #42366f;
+}
+
+.type-follow_up {
+  background: #dbeaf1;
+  color: #234d63;
+}
+
+.type-verification {
+  background: #e6efe9;
+  color: #285548;
 }
 
 .type-decision,
@@ -1585,6 +1692,34 @@ select:focus {
   border-radius: 999px;
 }
 
+.settings-toggle-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+  padding: 14px;
+  background: #f8faf7;
+  border: 1px solid #e2e7dc;
+  border-radius: 8px;
+}
+
+.settings-toggle-row input {
+  width: 18px;
+  height: 18px;
+  margin-top: 3px;
+}
+
+.settings-toggle-row span {
+  display: grid;
+  gap: 4px;
+}
+
+.settings-toggle-row small {
+  color: #64736c;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
 .api-key-masked {
   color: #18211f;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
@@ -1753,6 +1888,32 @@ label span {
 .workspace-card-list {
   display: grid;
   gap: 8px;
+}
+
+.topic-artifact-groups {
+  display: grid;
+  gap: 10px;
+}
+
+.topic-artifact-group {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  background: #fffef9;
+  border: 1px solid #ebe6da;
+  border-radius: 8px;
+}
+
+.topic-artifact-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.topic-artifact-group-head strong {
+  color: #69746e;
+  font-size: 13px;
 }
 
 .workspace-card {
@@ -3653,6 +3814,14 @@ label span {
   max-width: 980px;
 }
 
+.section-subtitle {
+  max-width: 820px;
+  margin: 0;
+  color: #60716b;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
 .telegram-toggle-row {
   display: flex;
   align-items: center;
@@ -3703,6 +3872,56 @@ label span {
   color: #7c4520;
   background: #fff1d4;
   border-color: #ead3a3;
+}
+
+.telegram-setup-guide {
+  display: grid;
+  gap: 8px;
+  max-width: 980px;
+  padding: 12px;
+  color: #40534d;
+  background: #f7faf6;
+  border: 1px solid #dfe8df;
+  border-radius: 8px;
+}
+
+.telegram-setup-guide > div {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.telegram-setup-guide strong {
+  color: #18211f;
+  font-size: 13px;
+  font-weight: 900;
+}
+
+.telegram-setup-guide span {
+  color: #5f6d68;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.telegram-setup-guide code {
+  padding: 2px 5px;
+  color: #173f38;
+  background: #e8f1ec;
+  border: 1px solid #d4e2d9;
+  border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.telegram-setup-guide .setup-warning {
+  padding-top: 8px;
+  border-top: 1px solid #ead3a3;
+}
+
+.telegram-setup-guide .setup-warning strong {
+  color: #7c4520;
 }
 
 .pairing-code-panel {
@@ -3962,9 +4181,15 @@ label span {
     grid-template-columns: 1fr;
   }
 
+  .telegram-setup-guide > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
   .content-grid.list-first-grid,
   .content-grid.inbox-list-grid,
   .content-grid.notes-list-grid,
+  .content-grid.artifact-list-grid,
   .content-grid.ideas-list-grid,
   .content-grid.gaps-list-grid {
     grid-template-columns: 1fr;
@@ -3976,7 +4201,9 @@ label span {
   }
 
   .content-grid.list-first-grid .entry-row,
+  .content-grid.list-first-grid .project-row,
   .content-grid.notes-list-grid .entry-row,
+  .content-grid.artifact-list-grid .entry-row,
   .content-grid.ideas-list-grid .entry-row,
   .content-grid.gaps-list-grid .entry-row,
   .list-first-pane .entry-row,
@@ -3988,12 +4215,19 @@ label span {
 
   .content-grid.list-first-grid .entry-row-top,
   .content-grid.list-first-grid .entry-row strong,
+  .content-grid.list-first-grid .project-row .entry-row-top,
+  .content-grid.list-first-grid .project-row strong,
+  .content-grid.list-first-grid .project-row p,
   .content-grid.list-first-grid .row-description,
   .content-grid.list-first-grid .entry-row-bottom,
   .content-grid.notes-list-grid .entry-row-top,
   .content-grid.notes-list-grid .entry-row strong,
   .content-grid.notes-list-grid .row-description,
   .content-grid.notes-list-grid .entry-row-bottom,
+  .content-grid.artifact-list-grid .entry-row-top,
+  .content-grid.artifact-list-grid .entry-row strong,
+  .content-grid.artifact-list-grid .row-description,
+  .content-grid.artifact-list-grid .entry-row-bottom,
   .content-grid.ideas-list-grid .entry-row-top,
   .content-grid.ideas-list-grid .entry-row strong,
   .content-grid.ideas-list-grid .row-description,
@@ -4012,6 +4246,7 @@ label span {
 
   .content-grid.list-first-grid .entry-row-bottom,
   .content-grid.notes-list-grid .entry-row-bottom,
+  .content-grid.artifact-list-grid .entry-row-bottom,
   .content-grid.ideas-list-grid .entry-row-bottom,
   .content-grid.gaps-list-grid .entry-row-bottom,
   .list-first-pane .entry-row-bottom {
@@ -4051,7 +4286,7 @@ label span {
     flex-wrap: wrap;
   }
 
-	  .pipeline-strip,
+    .pipeline-strip,
   .action-grid,
   .project-workspace-head,
   .project-overview-grid,
@@ -4074,9 +4309,9 @@ label span {
   .project-key-create-row,
   .project-key-row,
   .token-create-row,
-	  .token-once {
-	    grid-template-columns: 1fr;
-	  }
+    .token-once {
+      grid-template-columns: 1fr;
+    }
 
   .brain-section-head,
   .prompt-skill-actions {

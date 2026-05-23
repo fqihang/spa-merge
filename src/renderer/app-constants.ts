@@ -4,6 +4,7 @@ import {
   BrainCircuit,
   CircleAlert,
   ClipboardList,
+  FlaskConical,
   Inbox,
   KeyRound,
   Lightbulb,
@@ -11,6 +12,9 @@ import {
   Network,
   Plug,
   Sparkles,
+  StickyNote,
+  ThumbsDown,
+  ThumbsUp,
   Wand2
 } from "lucide-react";
 import type {
@@ -96,7 +100,11 @@ export const navSections: Array<{ key: string; titleKey: TranslationKey; classNa
     titleKey: "nav.section.artifacts",
     items: [
       { key: "evidence", labelKey: "nav.evidence", icon: BookOpen },
+      { key: "followUps", labelKey: "nav.followUps", icon: StickyNote },
+      { key: "badcases", labelKey: "nav.badcases", icon: ThumbsDown },
+      { key: "goodcases", labelKey: "nav.goodcases", icon: ThumbsUp },
       { key: "ideas", labelKey: "nav.ideas", icon: Lightbulb },
+      { key: "verifications", labelKey: "nav.verifications", icon: FlaskConical },
       { key: "gaps", labelKey: "nav.gaps", icon: CircleAlert },
       { key: "archive", labelKey: "nav.archive", icon: Archive }
     ]
@@ -116,7 +124,11 @@ export const navSections: Array<{ key: string; titleKey: TranslationKey; classNa
 export const viewCopy: Record<ViewKey, { titleKey: TranslationKey; subtitleKey: TranslationKey }> = {
   inbox: { titleKey: "view.inbox.title", subtitleKey: "view.inbox.subtitle" },
   evidence: { titleKey: "view.evidence.title", subtitleKey: "view.evidence.subtitle" },
+  followUps: { titleKey: "view.followUps.title", subtitleKey: "view.followUps.subtitle" },
+  badcases: { titleKey: "view.badcases.title", subtitleKey: "view.badcases.subtitle" },
+  goodcases: { titleKey: "view.goodcases.title", subtitleKey: "view.goodcases.subtitle" },
   ideas: { titleKey: "view.ideas.title", subtitleKey: "view.ideas.subtitle" },
+  verifications: { titleKey: "view.verifications.title", subtitleKey: "view.verifications.subtitle" },
   gaps: { titleKey: "view.gaps.title", subtitleKey: "view.gaps.subtitle" },
   archive: { titleKey: "view.archive.title", subtitleKey: "view.archive.subtitle" },
   whiteboard: { titleKey: "view.whiteboard.title", subtitleKey: "view.whiteboard.subtitle" },
@@ -209,7 +221,11 @@ export const searchPlaceholderKeys: Partial<Record<ViewKey, TranslationKey>> = {
   inbox: "search.inbox",
   projects: "search.projects",
   evidence: "search.evidence",
+  followUps: "search.followUps",
+  badcases: "search.badcases",
+  goodcases: "search.goodcases",
   ideas: "search.ideas",
+  verifications: "search.verifications",
   gaps: "search.gaps",
   archive: "search.archive"
 };
@@ -220,9 +236,14 @@ export const brainFunctions: Array<{ key: BrainPromptKey; title: string; descrip
   { key: "chat_assistant", title: "Chat Assistant", description: "基于最近 30 天本地知识，支持知识搜索、总结、提示和发现。" },
   { key: "lead_triage", title: "Lead Triage", description: "给 Leads 打知识类型 tag 和归类 tag。" },
   { key: "clipboard_judge", title: "Clipboard Judge", description: "保存剪贴板前判断标题、知识标签和项目/主题标签。" },
+  { key: "lead_distribution_compile", title: "Lead Distribution Compile", description: "把 Inbox Lead 分流并转换为目标 Thread 结构。" },
   { key: "thread_proposal", title: "Thread Proposal", description: "从 Lead 中派生 idea/gap 等 thread。" },
   { key: "gap_question", title: "Gap Question", description: "把不完整信息转成 human-in-the-loop 问答。" },
+  { key: "follow_up_compile", title: "Follow-up Compile", description: "把普通知识点、待办或兜底信号整理为 follow-up。" },
+  { key: "badcase_compile", title: "Badcase Compile", description: "把负向案例整理为可复盘的问题分析。" },
+  { key: "goodcase_compile", title: "Goodcase Compile", description: "把正向案例整理为可复用经验。" },
   { key: "idea_compile", title: "Idea Compile", description: "结构化解读、润色、批判/建议/肯定一个想法。" },
+  { key: "verification_compile", title: "Verification Compile", description: "把 idea/case 转成假设、验证条件和最小实验。" },
   { key: "weekly_draft", title: "Weekly Draft", description: "按 topic/key projects 汇总周报初版。" },
   { key: "merge_knowledge", title: "Merge Knowledge", description: "把完善后的 thread 合并回知识库。" },
   { key: "suggestion_scan", title: "Suggestion Scan", description: "定期判断哪些主动建议真正值得展示。" }

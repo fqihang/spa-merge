@@ -1,6 +1,6 @@
 # SPA Development Plan
 
-Last updated: 2026-05-17
+Last updated: 2026-05-23
 
 ## Purpose
 
@@ -9,10 +9,10 @@ This plan turns the Obsidian-informed product redesign into an executable engine
 The goal is not to build an Obsidian clone. The goal is to make SPA's core product spine visible and reliable:
 
 ```txt
-Lead -> Pipeline Run -> Agent Steps -> Human Review -> Artifact
+Capture -> AI Compile -> Human Review -> Match Existing Topic -> Push / Report Material -> Feedback Return
 ```
 
-Development should prioritize user-visible workflow clarity before advanced graph visuals, plugin ecosystems, or two-way file sync.
+Development should prioritize this user-visible workflow before advanced graph visuals, plugin ecosystems, broad portal pages, or two-way file sync.
 
 ## Development Principles
 
@@ -23,6 +23,9 @@ Development should prioritize user-visible workflow clarity before advanced grap
 - Keep durable artifacts portable. Markdown/DOCX export and future folder mirror should be designed early.
 - Avoid page-level generic controls. Capture and search belong only where they match the task.
 - Ship in thin vertical slices. Each milestone should improve an end-to-end workflow, not only a backend model.
+- Use `AI Compile` as the shared execution language across UI, HTTP, MCP, CLI, and skill-originated flows. Internal pipeline records are still useful for traceability, but the product surface should not expose multiple competing AI-process concepts.
+- Keep Topic workspaces knowledge-first. The normal Topic experience should prioritize browsing and refining follow-ups, badcases, goodcases, ideas, verification tests, and feedback, with report/merge readiness as a secondary layer that emerges from that work.
+- Treat recurring product tabs as independent product modules behind a shared harness. A harness may own common list/detail/create layout, navigation state, persistence calls, and provenance plumbing, but each module owns its schema, validation, labels, compile prompt mapping, compile renderer, detail sections, correction targets, and future product roadmap.
 
 ## Current Baseline
 
@@ -48,6 +51,18 @@ Known gaps:
 - Artifact provenance exists in places, especially threads and weekly reports, but there is no generic `ProvenanceLink` table yet.
 - Agent API and Runs are still placeholders.
 - Durable Markdown mirror / Obsidian bridge is not designed.
+
+2026-05-22 updated gaps:
+
+- AI behavior is not yet unified behind one AI Compile service/contract. UI, HTTP, MCP, CLI, and skill paths can still drift if they call different processing functions.
+- Thread-derived artifact types are not yet complete. Badcase, goodcase, follow-up, and verification need first-class schemas, list/detail/create surfaces, and compile prompts.
+- Lead AI Compile currently risks being only classification. The next version must transform raw Leads into target artifact structures based on the selected schema and optional user target hint.
+- Clipboard capture does not yet support target-type hints that save to Inbox first and later guide AI Compile.
+- Topic workspace still needs the confirmed 60/40 balance: knowledge browsing and refinement first, report/merge readiness second.
+- Idea compile exists as a prompt and endpoint direction, but the full user flow still needs source understanding, structured idea fields, Topic relationship, critique/suggestions/affirmations, and recommended next actions in one coherent detail surface.
+- Merge Portal has product direction and prototype fixtures, but the SPA push -> Portal comment/merge -> SPA feedback pullback loop is not yet implemented as an executable contract.
+- Topic/subtopic management, route-key configuration, and login-ready placeholders are necessary for Portal V0 realism, but should not expand the first portal slice into a generic group workspace.
+- SeaTalk Explorer is a high-value capture/context opportunity, but local SeaTalk database access is not yet proven. The 2026-05-22 technical scan found local SeaTalk data and encrypted/non-default sqlite-shaped files, so implementation must begin with a read-only feasibility spike before productizing query tools.
 
 ## 2026-05-16 Planning Rebase
 
@@ -91,6 +106,80 @@ Recommended next build sequence:
    - Cloud V0 should receive approved merge proposals only when real sync is implemented.
    - PIC workflow should synthesize merged proposals and member reports into action proposals with owner, rationale, evidence, and unresolved questions.
    - Do not build realtime IM replacement features in V0.
+
+## 2026-05-22 Planning Update
+
+Confirmed product thesis:
+
+- SPA's first proof is not a knowledge vault. It is a personal AI compile loop that turns fragmented work input into reviewable Topic knowledge.
+- Topic workspace should make day-to-day knowledge browsing valuable on its own. Reports should feel like a natural outcome of accumulated Topic knowledge, not a separate weekly-report chore.
+- Merge Portal V0 should prove the smallest collaboration loop: approved SPA signal/report material enters a Topic, a PIC or peer gives feedback or merges it upward, and the original SPA receives that feedback under the source thread.
+
+Updated recommended build sequence:
+
+1. Establish the Thread artifact taxonomy.
+   - Define product-facing types: `lead`, `follow_up`, `badcase`, `goodcase`, `idea`, and `verification`.
+   - Preserve compatibility with existing Lead/Thread storage where needed, but make the domain adapter treat these as one artifact family.
+   - Add schemas and validation for each type, including required Topic on verification.
+   - Implement the taxonomy through an artifact module registry so adding a new Lead-derived tab means adding a module contract, not editing shell-level `thread.type` branches.
+
+2. Unify AI Compile execution and routing.
+   - Create one service/contract used by lead triage, clipboard judge, idea compile, report draft, feedback compile, UI actions, HTTP endpoints, MCP, CLI, and skills.
+   - Record source ids, input snapshot, prompt key/version, provider/model, output JSON, confidence, and human review state.
+   - Keep the user-facing language as AI Compile even if the internal persistence uses pipeline/run tables.
+   - Add product config `auto_compile_new_leads`, default off.
+   - Ensure Lead Compile routing transforms raw source into target schemas, not only labels.
+
+3. Add Lead intake target hints.
+   - External APIs, office IM, Codex/Claude agents, browser capture, skill routes, and future listeners create Leads in Inbox.
+   - Clipboard confirmation includes an optional target dropdown and stores `requested_target_type` on the Lead.
+   - AI Compile receives the requested type as user intent.
+
+4. Spike local SeaTalk Explorer feasibility.
+   - Detect SeaTalk app/data paths, version, user-scoped database candidates, search index candidates, IndexedDB/LevelDB stores, and connector health.
+   - Verify whether user-authorized read-only access can open SeaTalk's encrypted/non-default sqlite-shaped files without bypassing access controls.
+   - If readable, map a redacted schema contract for conversations, messages, mentions, pins, search, unread state, and activity.
+   - If not readable, document fallback connector modes: existing `POST /integrations/office-im/messages`, user-approved export/import, or authorized SeaTalk APIs/relays.
+   - Prioritize the smaller Later slice first: discover `For Later` refs from SeaTalk IndexedDB, hydrate message details through an authorized read-only helper, and sync new items into Inbox hourly.
+   - Add performance guards before dogfood: source mtime/fingerprint gating, child-process timeouts, scan-duration metrics, copied-profile-size metrics, consecutive-failure backoff, stale-sync alerts, and bulk-create warnings.
+
+5. Build shared list/detail/create flows.
+   - Inbox, Follow-up, Badcase, Goodcase, Idea, and Verification use list -> detail -> back-to-list.
+   - Each type supports direct create from its own tab.
+   - Related artifact creation from another detail page can use modal launch, but shares the same form/save logic.
+   - Shared flows consume artifact modules through a registry. Module-specific create fields, detail fields, compile sections, validation messages, default actions, and correction targets stay out of the app shell.
+
+6. Finish the idea compile artifact surface.
+   - Source material first: raw text for text leads, screenshot/image preview plus image understanding for image leads.
+   - Editable title is the page heading; no duplicate title field.
+   - Topic dropdown matches existing configured Topics only.
+   - Compile output shows source understanding, structured reading, polished wording, Topic relationship, critique, suggestions, affirmations, and recommended next actions.
+   - Default next action is human review/refinement; push/report inclusion requires explicit approval.
+
+7. Add badcase, goodcase, follow-up, and verification compile/create.
+   - Badcase/goodcase are case-study first-class types for report material and Topic learning.
+   - Follow-up replaces generic notes as fallback note/todo/knowledge-point surface with due-date fields reserved.
+   - Verification is Topic-required and can be AI-suggested from badcase, goodcase, or idea.
+   - Add manual `Convert to...` / `Recompile as...` flow for type correction.
+
+8. Rebuild Topic workspace around knowledge browsing plus readiness.
+   - Default Topic page prioritizes follow-ups, badcases, goodcases, ideas, verification tests, decisions, and recent feedback.
+   - Add a secondary readiness block for report material, missing evidence, unresolved gaps, and route status.
+   - Keep Topic creation/rename/delete human-managed; AI can only match existing Topics.
+
+9. Implement the SPA-to-Portal collaboration contract locally first.
+   - Define canonical push payloads for `SignalPush` and `ReportMaterialPush`.
+   - Define canonical feedback pull payloads with route identity, target local signal id, author identity, visibility, next step, cursor, and provenance.
+   - Attach returned feedback to the source local thread/artifact, with orphan recovery when target resolution fails.
+
+10. Build Merge Portal V0 around the closed loop.
+   - Pages/surfaces: Topic scope, Signals, Reports, feedback/comment context, Topic/subtopic management, route-key settings, and login-ready placeholder boundaries.
+   - Do not expand V0 into realtime chat, social feed, broad group homepage, or generic knowledge repository.
+
+11. Add report material as a natural output of Topic knowledge.
+   - Let users mark compiled ideas, follow-ups, badcases, goodcases, verification tests, and feedback as report material.
+   - Generate report drafts from accumulated Topic material and template/cadence.
+   - Preserve the 60/40 balance: reports are important, but ordinary Topic learning and browsing remains the daily center.
 
 ## Next Development Feature Details
 
@@ -511,14 +600,16 @@ Engineering notes:
 
 ## Recommended Build Order
 
-1. Unified `InboundMessage` and connector routing.
-2. Agent > Rules and `AssistantPersona` MVP.
-3. `ProactiveSuggestion` data/API/UI with manual generation.
-4. Project Reports source upgrade for Leads, Evidence, Threads, Gaps, and source-quality review.
-5. Generic `ProvenanceLink` and consistent Trace panels.
-6. Local `MergeProposal` review flow inside Project context.
-7. Project export/Markdown trust layer using provenance-backed artifacts.
-8. Cloud group portal V0 only after approved local merge proposals exist.
+1. Thread-derived artifact taxonomy and schemas: lead, follow-up, badcase, goodcase, idea, verification.
+2. Unified `AI Compile` service/contract across UI, HTTP, MCP, CLI, and skill paths, with Lead Distribution Compile as the routing entry point.
+3. Lead intake updates: external APIs/IM/agents/listeners land in Inbox, auto-compile toggle defaults off, clipboard target hint stores requested target type.
+4. Shared list/detail/create framework for Inbox, Follow-up, Badcase, Goodcase, Idea, and Verification.
+5. Target-specific compile and manual correction: badcase/goodcase/follow-up/idea/verification prompts plus `Convert to...` / `Recompile as...`.
+6. Topic workspace 60/40 layout showing follow-ups, badcases, goodcases, ideas, verification tests, and report readiness.
+7. Generic provenance/compile-run tracking so every compiled artifact can explain source, prompt, model, and human review state.
+8. Local push readiness and approved push payloads for signals and report material.
+9. Merge Portal V0 closed loop: Topic/subtopic management, route keys, report/signal lanes, comment/feedback, feedback pullback.
+10. Report material, cadence-flexible report drafting, export, and broader group features after the closed loop is proven.
 
 ## Testing Strategy
 
@@ -547,45 +638,56 @@ Regression scenarios:
 
 Recommended release slices:
 
-### Slice A: Routing Foundation
+### Slice A: Thread Artifact Foundation
 
-- `InboundMessage` schema and API.
-- Telegram/Chrome/API/MCP source adapters.
-- Agent > Integrations recent inbound messages and route status.
-- Inbox lead detail source/route display.
+- Product-facing artifact types: follow-up, badcase, goodcase, idea, verification.
+- Shared schema definitions, status model, and compatibility adapter over existing Lead/Thread storage.
+- Verification requires Topic.
+- Follow-up reserves due-date/reminder fields without full reminder scheduling.
 
-### Slice B: Assistant Conduct Layer
+### Slice B: Lead Distribution Compile
 
-- Agent > Rules tab.
-- `AssistantPersona` and `AssistantRule` persistence.
-- Rules applied to Chat and Proactive Advisor prompts.
-- No automatic external action.
+- Shared AI Compile routing service.
+- Lead Distribution Compile prompt and JSON output.
+- Auto-compile-new-leads setting, default off.
+- Clipboard target dropdown stored as Lead requested target type.
+- UI/API/MCP/CLI paths use the same compile behavior for supported targets.
 
-### Slice C: Proactive Suggestion Loop
+### Slice C: List / Detail / Create Surfaces
 
-- `ProactiveSuggestion` schema/API/UI.
-- Manual suggestion generation from local Project/Report/Lead/Gaps context.
-- Accept, dismiss, snooze, and done states.
-- Local action output such as copyable prompt, task artifact, gap, or merge candidate seed.
+- Inbox, Follow-up, Badcase, Goodcase, Idea, and Verification tabs.
+- Newest-first lists.
+- Dedicated detail pages with back-to-list.
+- Full-page create from own tab.
+- Modal create from related artifact detail using same form logic.
 
-### Slice D: Report Recall Upgrade
+### Slice D: Target Compile And Correction
 
-- Project Reports source candidate review.
-- Include Leads, Evidence, Threads, and unresolved Gaps.
-- Source-quality warnings.
-- Source references persisted through metadata or `ProvenanceLink`.
+- Badcase, goodcase, follow-up, idea, and verification compile prompts.
+- Detail-page `Convert to...` / `Recompile as...` flow.
+- Conversion prompts use raw Lead, current artifact, user instruction, target schema, and configured Topics.
+- Original artifact is not silently overwritten.
 
-### Slice E: Provenance And Local Merge
+### Slice E: Topic Knowledge Workspace
 
-- Generic `ProvenanceLink`.
-- Trace panel consistency across reports, evidence, threads, and suggestions.
-- Local `MergeProposal` generation, review, approval, rejection, and redaction.
+- Topic pages show follow-ups, badcases, goodcases, ideas, and verification tests.
+- Knowledge browsing/refinement first, report readiness second.
+- Report material selection from all supported artifact types.
+- No metric strips or decorative counts.
 
-### Slice F: Export And Group Portal Preparation
+### Slice F: Provenance, Push Readiness, And Portal Loop
 
-- Project Markdown export from provenance-backed artifacts.
-- Approved merge proposal export/sync contract.
-- Cloud group portal V0 design after local flow validation.
+- Compile/provenance trace consistency across all supported artifacts.
+- Route-key parsing and readiness for configured Topics.
+- Local signal/report-material push payload preview with redaction and approval.
+- Portal report/signal lanes, comment/feedback, feedback pullback.
+
+### Slice G: Report Material And Export
+
+- Mark compiled Topic knowledge as report material.
+- Generate cadence-flexible report drafts from Topic material.
+- Export provenance-backed report and Topic bundles.
+- Broader group portal pages, login implementation, contracts, and actions after the loop is stable.
 
 ## Open Engineering Decisions
 
@@ -594,3 +696,8 @@ Recommended release slices:
 - Should Proactive Suggestions run only on manual request in v1, or should there be a local scheduled scan with conservative notification rules?
 - Should accepted tool recommendations only create copyable prompts at first, or can approved local CLI/MCP invocations be triggered from SPA?
 - Which artifact should be the first Markdown mirror target after Project Reports: approved merge proposals, confirmed knowledge, or evidence?
+- Should AI Compile run records become a new `AICompileRun` table, or should they be implemented as a user-facing layer over existing `PipelineRun`/`AgentStep` records?
+- What is the smallest feedback-pull implementation that can prove the SPA -> Portal -> SPA loop before login and production cloud sync are fully implemented?
+- Should Lead become a true Thread subtype in storage now, or remain separate behind a unified domain adapter for the next slice?
+- Should Lead Distribution Compile create one primary artifact only, or support multiple artifact drafts from one source Lead?
+- Which status values should be shared across follow-up, badcase, goodcase, idea, and verification?

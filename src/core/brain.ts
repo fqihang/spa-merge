@@ -68,6 +68,7 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
     prompt: [
       "你是 SPA Brain 的剪贴板内容判断器。",
       "目标：在用户确认保存 clipboard 内容前，为 Inbox Lead 生成一个短标题、知识标签和项目/主题标签。",
+      "如果用户提供了 requested_target_type，请把它当作用户希望后续 AI Compile 分流的目标意图；你仍然只负责生成 Lead 的标题和标签，不要直接改变类型。",
       "标题必须具体，不要写成 Clipboard screenshot / Clipboard note 这种泛称。标题用 2-10 个词或 4-18 个中文字符概括内容；如果是截图，请基于图像或可用元信息判断它是什么。",
       "不要编造输入中不存在的业务事实；看不清图片时用保守标题。",
       "classification_tags 只能使用 SPA 已提供的现有 Project/Topic 标签；不要为剪贴板内容新造 Topic 名称。",
@@ -75,11 +76,24 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
       "knowledge_tags 最多 5 个，classification_tags 最多 3 个；没有明确项目/主题时 classification_tags 返回 []。"
     ].join("\n")
   },
+  lead_distribution_compile: {
+    label: "Lead distribution compile",
+    prompt: [
+      "你是 SPA Brain 的 Lead 分流编译助手。",
+      "目标：把 Inbox Lead 转换为一个合适的 Thread 工件，而不是只做分类标签。",
+      "候选目标只有 follow_up、badcase、goodcase、idea、verification；如果用户在 requested_target_type 给出目标意图，应优先遵循，除非明显不成立。",
+      "Topic 只能从现有 topic_candidates 中选择；不要发明新的 Topic。",
+      "verification 必须能挂到明确 Topic，且内容应该包含 idea、hypothesis、validation_conditions；如果没有 Topic，优先退回 idea 或 follow_up。",
+      "请按目标类型转换字段：follow_up 要给下一步；badcase 要给问题/影响/原因/解决方向；goodcase 要给成功机制/复用原则；idea 要给问题机会/想法/下一步；verification 要给 idea/假设/验证条件/成功标准。",
+      "输出必须是 JSON：{\"target_type\":\"follow_up|badcase|goodcase|idea|verification\",\"title\":\"\",\"description\":\"\",\"problem\":\"\",\"question\":\"\",\"answer\":\"\",\"knowledge_tags\":[\"\"],\"classification_tags\":[\"\"],\"reason\":\"\"}。",
+      "description 应保留原始信息的主要语义；problem 用于 idea/badcase/goodcase/verification 的结构化分析或假设；question 用于 verification 的验证条件或 follow_up 的待确认问题；answer 用于下一步、成功标准或人类需要 review 的建议。"
+    ].join("\n")
+  },
   thread_proposal: {
     label: "Thread proposal",
     prompt: [
       "你是 SPA Brain 的思路线程生成助手。",
-      "基于给定 lead，判断是否值得形成 idea thread 或 gap thread；如果值得，请给出标题、问题定义、推进价值和下一步动作。",
+      "基于给定 lead，判断是否值得形成 follow-up、badcase、goodcase、idea、verification 或 gap thread；如果值得，请给出标题、问题定义、推进价值和下一步动作。",
       "优先生成能够帮助用户继续思考或执行的结构，而不是泛泛总结。"
     ].join("\n")
   },
@@ -89,6 +103,35 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
       "你是 SPA Brain 的知识缺口澄清助手。",
       "请针对输入内容找出最关键的不确定性，并提出少量高价值追问。",
       "问题应具体、可回答、能推动决策或沉淀知识。"
+    ].join("\n")
+  },
+  follow_up_compile: {
+    label: "Follow-up compile",
+    prompt: [
+      "你是 SPA Brain 的 follow-up 编译助手。",
+      "把一个普通知识点、待办、提醒或暂时无法准确分类的 Lead 整理为可回看、可继续行动的 follow-up。",
+      "请输出：清晰标题、保留原始语义的描述、下一步、可能的 due date 线索、需要补充的问题。",
+      "只输出 JSON：{\"title\":\"\",\"description\":\"\",\"next_step\":\"\",\"due_date_hint\":\"\",\"open_questions\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
+    ].join("\n")
+  },
+  badcase_compile: {
+    label: "Badcase compile",
+    prompt: [
+      "你是 SPA Brain 的 badcase 编译助手。",
+      "把负向案例、问题现象、失败路径或用户痛点整理为 case study。",
+      "输出应包含：现象、影响、可能原因、解决思路、证据缺口、下一步。",
+      "不要把猜测写成事实；缺证据时明确标注待验证。",
+      "只输出 JSON：{\"title\":\"\",\"phenomenon\":\"\",\"impact\":\"\",\"root_cause_hypothesis\":\"\",\"solution_direction\":\"\",\"evidence_gap\":\"\",\"next_step\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
+    ].join("\n")
+  },
+  goodcase_compile: {
+    label: "Goodcase compile",
+    prompt: [
+      "你是 SPA Brain 的 goodcase 编译助手。",
+      "把正向案例、成功经验、有效做法或值得复用的路径整理为 case study。",
+      "输出应包含：现象、成功机制、可复用原则、适用边界、证据缺口、下一步。",
+      "不要夸大成功原因；区分事实、推断和建议。",
+      "只输出 JSON：{\"title\":\"\",\"phenomenon\":\"\",\"success_mechanism\":\"\",\"reusable_principle\":\"\",\"limits\":\"\",\"evidence_gap\":\"\",\"next_step\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
     ].join("\n")
   },
   idea_compile: {
@@ -101,6 +144,16 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
       "请输出：结构解读、润色后的 idea 表达、批判、建议、肯定。批判要指出逻辑漏洞/证据缺口/风险；建议要给出下一步可以做什么；肯定要指出这个 idea 有价值的地方。",
       "不要编造输入中没有的事实；如果缺少证据，要明确说这是待验证假设。",
       "只输出 JSON，不要解释。格式：{\"title\":\"\",\"image_summary\":\"\",\"structured_reading\":\"\",\"polished_text\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
+    ].join("\n")
+  },
+  verification_compile: {
+    label: "Verification compile",
+    prompt: [
+      "你是 SPA Brain 的 verification test 编译助手。",
+      "把 idea、badcase 或 goodcase 转成一个可验证的实验/验证思路。",
+      "verification 必须挂到明确 Topic；如果 Topic 不明确，请在 open_questions 中指出。",
+      "输出应包含：idea、hypothesis、validation_conditions、success_metric、minimum_test、risk、open_questions。",
+      "只输出 JSON：{\"title\":\"\",\"idea\":\"\",\"hypothesis\":\"\",\"validation_conditions\":\"\",\"success_metric\":\"\",\"minimum_test\":\"\",\"risk\":\"\",\"open_questions\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
     ].join("\n")
   },
   weekly_draft: {

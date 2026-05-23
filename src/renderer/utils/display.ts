@@ -11,6 +11,10 @@ import type {
 import type { Translator, TranslationKey, LanguageCode } from "../i18n";
 import type { KnowledgeDetailView, ViewKey } from "../app-types";
 import {
+  artifactViewToThreadType,
+  threadTypeToArtifactView
+} from "../features/artifacts/artifact-modules";
+import {
   fallbackT,
   typeLabelKeys,
   statusLabelKeys,
@@ -38,6 +42,24 @@ export function threadStatusLabel(status: Thread["status"], t: Translator = fall
   return t(threadStatusLabelKeys[status]);
 }
 
+export function threadTypeLabel(type: Thread["type"], t: Translator = fallbackT): string {
+  switch (type) {
+    case "follow_up":
+      return t("type.followUp");
+    case "badcase":
+      return t("type.badcase");
+    case "goodcase":
+      return t("type.goodcase");
+    case "idea":
+      return t("type.idea");
+    case "verification":
+      return t("type.verification");
+    case "gap":
+    default:
+      return t("type.gap");
+  }
+}
+
 export function projectStatusLabel(status: Project["status"], t: Translator = fallbackT): string {
   return t(projectStatusLabelKeys[status]);
 }
@@ -57,7 +79,7 @@ export function languageLabelKey(language: LanguageCode): TranslationKey {
 export function listLabel(view: ViewKey, t: Translator = fallbackT): string {
   if (view === "projects") return t("list.projects");
   if (view === "inbox") return t("list.leads");
-  if (view === "ideas" || view === "gaps") return t("list.threads");
+  if (viewToThreadType(view)) return t("list.threads");
   if (view === "evidence") return t("list.notes");
   return t("list.entries");
 }
@@ -65,19 +87,31 @@ export function listLabel(view: ViewKey, t: Translator = fallbackT): string {
 export function listFirstGridClass(view: ViewKey): string {
   if (view === "inbox") return "content-grid inbox-list-grid";
   if (view === "evidence") return "content-grid notes-list-grid";
-  if (view === "ideas") return "content-grid ideas-list-grid";
-  if (view === "gaps") return "content-grid gaps-list-grid";
+  if (view === "projects") return "content-grid list-first-grid";
+  if (viewToThreadType(view)) return "content-grid artifact-list-grid";
   return "content-grid";
 }
 
 export function isKnowledgeDetailView(view: ViewKey): view is KnowledgeDetailView {
-  return view === "evidence" || view === "ideas" || view === "gaps";
+  return view === "evidence" || Boolean(viewToThreadType(view));
 }
 
 export function knowledgeDetailTitle(view: KnowledgeDetailView, t: Translator = fallbackT): string {
   if (view === "evidence") return t("view.noteDetail.title");
+  if (view === "followUps") return t("view.followUpDetail.title");
+  if (view === "badcases") return t("view.badcaseDetail.title");
+  if (view === "goodcases") return t("view.goodcaseDetail.title");
   if (view === "ideas") return t("view.ideaDetail.title");
+  if (view === "verifications") return t("view.verificationDetail.title");
   return t("view.gapDetail.title");
+}
+
+export function viewToThreadType(view: ViewKey): Thread["type"] | undefined {
+  return artifactViewToThreadType(view);
+}
+
+export function threadTypeToView(type: Thread["type"]): ViewKey {
+  return threadTypeToArtifactView(type);
 }
 
 // ─── Chat ──────────────────────────────────────────────────────────────────────

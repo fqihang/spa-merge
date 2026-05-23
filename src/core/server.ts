@@ -1,7 +1,6 @@
 import cors from "cors";
 import express from "express";
 import mammoth from "mammoth";
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -10,20 +9,22 @@ import type {
   BrainPromptKey,
   BrainPromptPatch,
   BrainProvider,
+  CaptureEventInput,
   ClipboardJudgeInput,
   ClipboardJudgeResponse,
   ChatKnowledgeSource,
   ChatMessageInput,
   ChatMode,
-  InboundMessageInput,
-  InboundRouteInput,
   Lead,
   MemoryEntry,
   ProactiveSuggestion,
   ProactiveSuggestionConfidence,
   Project,
+  SeaTalkLaterIntegrationPatch,
+  SeaTalkLaterSyncResult,
   SuggestionScanResponse,
   Thread,
+  ThreadType,
   WhiteboardCanvas,
   WeeklyTemplateSpaFormat
 } from "../shared/types";
@@ -31,6 +32,10 @@ import { runOpenAICompatibleChatCompletion } from "./brain";
 import type { OpenAICompatibleChatMessage } from "./brain";
 import { MemoryStore, resolveDbPath } from "./db";
 import { captureImageLead, resolveLeadImageDir } from "./lead-assets";
+import { SeaTalkLaterIntegrationWorker } from "./seatalk-later";
+import { ArtifactService } from "./services/artifact-service";
+import { CaptureIngestionService } from "./services/capture-ingestion-service";
+import { TaskManager } from "./services/task-manager";
 import { TelegramIntegrationWorker } from "./telegram";
 import {
   brainPromptKeys,
@@ -40,6 +45,7 @@ import {
   entryTypes,
   inboundMessageStatuses,
   inboundRouteModes,
+  leadCompileTargetTypes,
   leadStatuses,
   proactiveSuggestionConfidences,
   projectAccessTokenScopes,
@@ -52,9 +58,13 @@ import {
   weeklyTemplateParseStatuses,
   weeklyTemplateSourceTypes,
   weeklyTemplateStatuses,
+  taskJobStatuses,
+  taskTriggerSources,
   threadStatuses,
   threadTypes
 } from "../shared/types";
+
+const SEATALK_LATER_SYNC_TASK_TYPE = "seatalk.later.sync";
 
 const captureSchema = z.object({
   content: z.string().min(1),
@@ -316,7 +326,8 @@ const routeInboundMessageSchema = z
   .object({
     route_mode: z.enum(inboundRouteModes).optional(),
     project: z.string().nullable().optional(),
-    topics: z.array(z.string()).optional()
+    topics: z.array(z.string()).optional(),
+    requested_target_type: z.enum(leadCompileTargetTypes).optional()
   })
   .strict()
   .optional();
@@ -370,6 +381,9 @@ const officeImMessageIntakeSchema = z
     attachments: z.array(inboundAttachmentSchema).optional(),
     route_mode: z.enum(inboundRouteModes).optional(),
     auto_route: z.boolean().optional(),
+    requested_target_type: z.enum(leadCompileTargetTypes).optional(),
+    auto_compile: z.boolean().optional(),
+    review_policy: z.enum(["inbox_first", "auto_route", "digest_review"]).optional(),
     project: z.string().nullable().optional(),
     topics: z.array(z.string()).optional(),
     raw_payload: z.record(z.string(), z.unknown()).optional(),
@@ -416,6 +430,19 @@ const listThreadsSchema = z.object({
 
 const updateThreadSchema = createThreadSchema.omit({ lead_id: true, type: true }).partial();
 
+const threadConversionDraftSchema = z
+  .object({
+    target_type: z.enum(threadTypes),
+    instruction: z.string().optional()
+  })
+  .strict();
+
+const productSettingsPatchSchema = z
+  .object({
+    auto_compile_new_leads: z.boolean().optional()
+  })
+  .strict();
+
 const brainProviderPatchSchema = z
   .object({
     base_url: z.string().optional(),
@@ -459,9 +486,14 @@ const brainPromptMapPatchSchema = z
     chat_assistant: brainPromptPatchValueSchema.optional(),
     lead_triage: brainPromptPatchValueSchema.optional(),
     clipboard_judge: brainPromptPatchValueSchema.optional(),
+    lead_distribution_compile: brainPromptPatchValueSchema.optional(),
     thread_proposal: brainPromptPatchValueSchema.optional(),
     gap_question: brainPromptPatchValueSchema.optional(),
+    follow_up_compile: brainPromptPatchValueSchema.optional(),
+    badcase_compile: brainPromptPatchValueSchema.optional(),
+    goodcase_compile: brainPromptPatchValueSchema.optional(),
     idea_compile: brainPromptPatchValueSchema.optional(),
+    verification_compile: brainPromptPatchValueSchema.optional(),
     weekly_draft: brainPromptPatchValueSchema.optional(),
     merge_knowledge: brainPromptPatchValueSchema.optional(),
     suggestion_scan: brainPromptPatchValueSchema.optional()
@@ -495,7 +527,8 @@ const clipboardJudgeSchema = z
     data_url: z.string().optional(),
     mime_type: z.string().optional(),
     filename: z.string().optional(),
-    path: z.string().optional()
+    path: z.string().optional(),
+    requested_target_type: z.enum(leadCompileTargetTypes).optional()
   })
   .strict();
 
@@ -538,9 +571,67 @@ const telegramTestSchema = z
   .strict()
   .optional();
 
+const seatalkLaterConfigPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    seatalk_dir: z.string().optional(),
+    seatalk_app: z.string().optional(),
+    chrome_path: z.string().optional(),
+    sqlite_helper_path: z.string().optional(),
+    poll_interval_ms: z.coerce.number().int().min(15 * 60_000).max(24 * 60 * 60_000).optional(),
+    import_existing: z.boolean().optional(),
+    allow_ref_only_leads: z.boolean().optional()
+  })
+  .strict();
+
+const seatalkLaterSyncSchema = z
+  .object({
+    include_existing: z.boolean().optional()
+  })
+  .strict()
+  .optional();
+
+const listTaskJobsSchema = z.object({
+  type: z.string().optional(),
+  status: z.enum(taskJobStatuses).optional(),
+  limit: z.coerce.number().int().positive().max(500).optional()
+});
+
+const createTaskJobSchema = z
+  .object({
+    type: z.string().min(1),
+    trigger_source: z.enum(taskTriggerSources).optional(),
+    payload: z.record(z.string(), z.unknown()).optional(),
+    priority: z.coerce.number().int().min(-100).max(100).optional(),
+    run_after: z.string().optional(),
+    max_attempts: z.coerce.number().int().min(1).max(10).optional(),
+    run_now: z.boolean().optional()
+  })
+  .strict();
+
 export function createServer(store = new MemoryStore()) {
   const app = express();
-  const telegram = new TelegramIntegrationWorker(store);
+  const artifacts = new ArtifactService(store);
+  const capture = new CaptureIngestionService(store, artifacts);
+  const tasks = new TaskManager(store);
+  const telegram = new TelegramIntegrationWorker(store, {
+    processLead: (lead) => artifacts.autoProcessLeadIfEnabled(lead)
+  });
+  const seatalkLater = new SeaTalkLaterIntegrationWorker(store, {
+    capture,
+    runSyncJob: async (options) => {
+      const run = await tasks.runNow<SeaTalkLaterSyncResult>({
+        type: SEATALK_LATER_SYNC_TASK_TYPE,
+        trigger_source: "schedule",
+        payload: {
+          force: options.force ?? false,
+          include_existing: options.includeExisting ?? false
+        }
+      });
+      return run.result ?? failedSeaTalkTaskResult(run.job);
+    }
+  });
+  tasks.register(SEATALK_LATER_SYNC_TASK_TYPE, async (job) => seatalkLater.syncOnce(readSeaTalkSyncTaskPayload(job.payload)));
 
   app.use(cors({ origin: true }));
   app.use(express.json({ limit: "15mb" }));
@@ -561,6 +652,18 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = brainConfigPatchSchema.parse(request.body);
       response.json(store.updateBrainConfig(normalizeBrainConfigPatch(input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/settings/product", (_request, response) => {
+    response.json(store.getProductSettings());
+  });
+
+  app.patch("/settings/product", (request, response, next) => {
+    try {
+      response.json(store.updateProductSettings(productSettingsPatchSchema.parse(request.body)));
     } catch (error) {
       next(error);
     }
@@ -613,7 +716,95 @@ export function createServer(store = new MemoryStore()) {
 
   app.post("/integrations/telegram/sync", async (_request, response, next) => {
     try {
-      response.json(await telegram.syncOnce());
+      response.json(await telegram.syncOnce({ clearWebhookOnConflict: true }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/integrations/seatalk-later/config", (_request, response) => {
+    response.json(store.getSeaTalkLaterIntegrationConfig());
+  });
+
+  app.patch("/integrations/seatalk-later/config", (request, response, next) => {
+    try {
+      const input: SeaTalkLaterIntegrationPatch = seatalkLaterConfigPatchSchema.parse(request.body);
+      const config = store.updateSeaTalkLaterIntegrationConfig(input);
+      seatalkLater.refresh();
+      response.json(config);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/integrations/seatalk-later/status", (_request, response) => {
+    response.json(seatalkLater.getStatus());
+  });
+
+  app.post("/integrations/seatalk-later/sync", async (request, response, next) => {
+    try {
+      const input = seatalkLaterSyncSchema.parse(request.body) ?? {};
+      const run = await tasks.runNow<SeaTalkLaterSyncResult>({
+        type: SEATALK_LATER_SYNC_TASK_TYPE,
+        trigger_source: "manual",
+        payload: {
+          force: true,
+          include_existing: input.include_existing ?? false
+        }
+      });
+      response.json({ ...(run.result ?? failedSeaTalkTaskResult(run.job)), task: run.job });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/tasks", (request, response, next) => {
+    try {
+      response.json(tasks.list(listTaskJobsSchema.parse(request.query)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/tasks", async (request, response, next) => {
+    try {
+      const input = createTaskJobSchema.parse(request.body);
+      const { run_now: runNow, ...jobInput } = input;
+      if (runNow) {
+        const run = await tasks.runNow(jobInput);
+        response.status(201).json(run.job);
+        return;
+      }
+      response.status(201).json(tasks.enqueue(jobInput));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/tasks/:id", (request, response, next) => {
+    try {
+      const job = tasks.get(request.params.id);
+      if (!job) {
+        response.status(404).json({ error: "task_not_found" });
+        return;
+      }
+      response.json(job);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/tasks/:id/run", async (request, response, next) => {
+    try {
+      response.json((await tasks.runJob(request.params.id)).job);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/tasks/:id/cancel", (request, response, next) => {
+    try {
+      response.json(tasks.cancel(request.params.id));
     } catch (error) {
       next(error);
     }
@@ -832,28 +1023,20 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
-  app.post("/inbound/messages/:id/route", (request, response, next) => {
+  app.post("/inbound/messages/:id/route", async (request, response, next) => {
     try {
       const input = routeInboundMessageSchema.parse(request.body) ?? {};
-      response.json(store.routeInboundMessage(request.params.id, input));
+      response.json(await capture.routeInboundMessage(request.params.id, input));
     } catch (error) {
       next(error);
     }
   });
 
-  app.post("/integrations/office-im/messages", (request, response, next) => {
+  app.post("/integrations/office-im/messages", async (request, response, next) => {
     try {
       const input = officeImMessageIntakeSchema.parse(request.body);
-      const normalized = normalizeOfficeImMessageIntake(input);
-      const existing = normalized.inbound.dedupe_key ? store.getInboundMessageByDedupeKey(normalized.inbound.dedupe_key) : undefined;
-      const inbound = store.createInboundMessage(normalized.inbound);
-
-      if (normalized.auto_route) {
-        response.status(existing ? 200 : 201).json(store.routeInboundMessage(inbound.id, normalized.route));
-        return;
-      }
-
-      response.status(existing ? 200 : 201).json({ inbound });
+      const result = await capture.ingestEvent(normalizeOfficeImMessageIntake(input));
+      response.status(result.created ? 201 : 200).json(result);
     } catch (error) {
       next(error);
     }
@@ -868,10 +1051,11 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
-  app.post("/leads", (request, response, next) => {
+  app.post("/leads", async (request, response, next) => {
     try {
       const input = createLeadSchema.parse(request.body);
-      response.status(201).json(store.createLead(input));
+      const lead = store.createLead(input);
+      response.status(201).json(await artifacts.autoProcessLeadIfEnabled(lead));
     } catch (error) {
       next(error);
     }
@@ -880,7 +1064,8 @@ export function createServer(store = new MemoryStore()) {
   app.post("/leads/image", async (request, response, next) => {
     try {
       const input = createImageLeadSchema.parse(request.body);
-      response.status(201).json(await captureImageLead(store, input));
+      const lead = await captureImageLead(store, input);
+      response.status(201).json(await artifacts.autoProcessLeadIfEnabled(lead));
     } catch (error) {
       next(error);
     }
@@ -897,16 +1082,7 @@ export function createServer(store = new MemoryStore()) {
 
   app.post("/leads/:id/process", async (request, response, next) => {
     try {
-      const result = store.processLead(request.params.id);
-      const enrichedThreads: Thread[] = [];
-      for (const thread of result.threads) {
-        if (thread.type !== "idea") {
-          enrichedThreads.push(thread);
-          continue;
-        }
-        enrichedThreads.push(await compileIdeaThread(store, thread.id, { updateTitle: isImageLead(result.lead) || isGenericThreadTitle(thread.title) }));
-      }
-      response.json({ ...result, threads: enrichedThreads });
+      response.json(await artifacts.processLead(request.params.id));
     } catch (error) {
       next(error);
     }
@@ -941,7 +1117,16 @@ export function createServer(store = new MemoryStore()) {
 
   app.post("/threads/:id/compile", async (request, response, next) => {
     try {
-      response.json(await compileIdeaThread(store, request.params.id, { updateTitle: true, force: true }));
+      response.json(await artifacts.compileArtifact(request.params.id, { updateTitle: true, force: true }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/threads/:id/conversion-draft", async (request, response, next) => {
+    try {
+      const input = threadConversionDraftSchema.parse(request.body);
+      response.json(await artifacts.buildConversionDraft(request.params.id, input.target_type, input.instruction ?? ""));
     } catch (error) {
       next(error);
     }
@@ -1243,14 +1428,29 @@ export function createServer(store = new MemoryStore()) {
   });
 
   telegram.refresh();
-  return { app, store, telegram };
+  seatalkLater.refresh();
+  return { app, store, telegram, seatalkLater, capture, tasks };
 }
 
-function normalizeOfficeImMessageIntake(input: z.infer<typeof officeImMessageIntakeSchema>): {
-  inbound: InboundMessageInput;
-  route: InboundRouteInput;
-  auto_route: boolean;
-} {
+function readSeaTalkSyncTaskPayload(payload: Record<string, unknown>): { force?: boolean; includeExisting?: boolean } {
+  return {
+    force: payload.force === true,
+    includeExisting: payload.include_existing === true || payload.includeExisting === true
+  };
+}
+
+function failedSeaTalkTaskResult(job: { error?: string }): SeaTalkLaterSyncResult {
+  return {
+    ok: false,
+    refs_seen: 0,
+    leads_created: 0,
+    skipped: 0,
+    duration_ms: 0,
+    error: job.error ?? "seatalk_later_task_failed"
+  };
+}
+
+function normalizeOfficeImMessageIntake(input: z.infer<typeof officeImMessageIntakeSchema>): CaptureEventInput {
   const provider = normalizeOfficeImProvider(input.provider);
   const messageId = input.message?.id?.trim() || input.source_id?.trim();
   const conversationId = input.conversation?.id?.trim();
@@ -1261,39 +1461,53 @@ function normalizeOfficeImMessageIntake(input: z.infer<typeof officeImMessageInt
     (messageId ? ["office-im", provider, conversationId || input.workspace_id?.trim() || input.tenant_id?.trim() || "direct", messageId].join(":") : undefined);
   const sourceId = messageId ?? input.message?.thread_id?.trim() ?? conversationId ?? input.workspace_id?.trim();
   const receivedAt = input.received_at?.trim() || input.message?.timestamp?.trim();
+  const reviewPolicy = input.auto_route === false ? "inbox_first" : input.review_policy;
 
   return {
-    auto_route: input.auto_route ?? true,
+    source_type: `im:${provider}`,
+    source_id: sourceId,
+    sender: formatOfficeImSender(input.sender, input.sender_name),
+    received_at: receivedAt,
+    body,
+    attachments: input.attachments ?? [],
+    dedupe_key: dedupeKey,
+    source_ref: {
+      provider,
+      workspace_id: input.workspace_id ?? input.tenant_id,
+      conversation_id: conversationId,
+      conversation_name: input.conversation?.name,
+      sender_id: input.sender?.id,
+      sender_name: input.sender_name ?? input.sender?.display_name ?? input.sender?.name,
+      message_id: messageId,
+      timestamp: receivedAt,
+      url: input.message?.url ?? input.conversation?.url
+    },
     route: {
       route_mode: routeMode,
       project: input.project,
-      topics: input.topics
+      topics: input.topics,
+      requested_target_type: input.requested_target_type,
+      auto_compile: input.auto_compile,
+      review_policy: reviewPolicy
     },
-    inbound: {
-      received_at: receivedAt,
-      source_type: `im:${provider}`,
-      source_id: sourceId,
-      sender: formatOfficeImSender(input.sender, input.sender_name),
+    raw_payload: {
+      provider,
+      original_provider: input.provider,
+      workspace_id: input.workspace_id,
+      tenant_id: input.tenant_id,
+      conversation: input.conversation,
+      sender: input.sender,
+      message: input.message,
+      message_url: input.message?.url,
       route_mode: routeMode,
-      body,
-      attachments: input.attachments ?? [],
-      raw_payload: {
-        provider,
-        original_provider: input.provider,
-        workspace_id: input.workspace_id,
-        tenant_id: input.tenant_id,
-        conversation: input.conversation,
-        sender: input.sender,
-        message: input.message,
-        message_url: input.message?.url,
-        route_mode: routeMode,
-        auto_route: input.auto_route ?? true,
-        project: input.project,
-        topics: input.topics,
-        office_im_connector_version: "office-im-v1",
-        raw_payload: input.raw_payload ?? {}
-      },
-      dedupe_key: dedupeKey
+      auto_route: input.auto_route ?? true,
+      review_policy: reviewPolicy,
+      requested_target_type: input.requested_target_type,
+      auto_compile: input.auto_compile,
+      project: input.project,
+      topics: input.topics,
+      office_im_connector_version: "office-im-v1",
+      raw_payload: input.raw_payload ?? {}
     }
   };
 }
@@ -1361,233 +1575,6 @@ function selectChatProvider(store: MemoryStore): { provider: BrainProvider; conf
   return { provider, configured: true };
 }
 
-interface IdeaCompilePayload {
-  title: string;
-  image_summary: string;
-  structured_reading: string;
-  polished_text: string;
-  critique: string;
-  suggestions: string;
-  affirmations: string;
-  source: "llm" | "fallback";
-  generated_at: string;
-  provider?: BrainProvider;
-  model?: string;
-  reason?: string;
-  raw_response?: string;
-}
-
-async function compileIdeaThread(
-  store: MemoryStore,
-  threadId: string,
-  options: { updateTitle?: boolean; force?: boolean } = {}
-): Promise<Thread> {
-  const thread = store.getThread(threadId);
-  if (!thread) {
-    throw new Error(`thread not found: ${threadId}`);
-  }
-  if (thread.type !== "idea") {
-    return thread;
-  }
-  if (!options.force && readMetaObject(thread.meta, "idea_compile")) {
-    return thread;
-  }
-
-  const sourceLead = thread.lead_id ? store.getLead(thread.lead_id) : undefined;
-  const selected = selectChatProvider(store);
-  let compile = buildIdeaCompileFallback(thread, sourceLead, selected.provider, selected.reason);
-
-  if (selected.configured) {
-    const config = store.getBrainProviderConfig(selected.provider);
-    const prompts = store.getBrainPrompts();
-    try {
-      const result = await runOpenAICompatibleChatCompletion(
-        config,
-        [
-          { role: "system", content: prompts.prompts.idea_compile.prompt },
-          buildIdeaCompileUserMessage(thread, sourceLead)
-        ],
-        { timeoutMs: 35_000 }
-      );
-      compile = applyIdeaCompileResult(thread, sourceLead, result.content, config.provider, result.model);
-    } catch (error) {
-      compile = buildIdeaCompileFallback(
-        thread,
-        sourceLead,
-        selected.provider,
-        error instanceof Error ? error.message : "idea_compile_failed"
-      );
-    }
-  }
-
-  const nextTitle = options.updateTitle && compile.title ? compile.title : thread.title;
-  return store.updateThread(thread.id, {
-    title: nextTitle,
-    meta: {
-      ...thread.meta,
-      idea_compile: compile
-    }
-  });
-}
-
-function buildIdeaCompileUserMessage(thread: Thread, sourceLead?: Lead): OpenAICompatibleChatMessage {
-  const sourceText = sourceLead?.raw_content || thread.description;
-  const text = [
-    "请编译这个 idea。请严格输出 JSON。",
-    `current_title: ${thread.title}`,
-    `topic_candidates: ${thread.classification_tags.join(", ") || "unassigned"}`,
-    `problem: ${thread.problem || ""}`,
-    `description: ${thread.description || ""}`,
-    sourceLead ? `source: ${sourceLead.source}` : "",
-    sourceLead ? `source_summary: ${sourceLead.summary}` : "",
-    `source_content: ${truncateForPrompt(sourceText, 3_000)}`
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  const imageDataUrl = sourceLead ? readLeadImageDataUrl(sourceLead) : undefined;
-  if (!imageDataUrl) {
-    return { role: "user", content: text };
-  }
-
-  return {
-    role: "user",
-    content: [
-      { type: "text", text },
-      { type: "image_url", image_url: { url: imageDataUrl } }
-    ]
-  };
-}
-
-function applyIdeaCompileResult(
-  thread: Thread,
-  sourceLead: Lead | undefined,
-  content: string,
-  provider: BrainProvider,
-  model: string
-): IdeaCompilePayload {
-  const parsed = parseIdeaCompileResult(content);
-  if (!parsed) {
-    return buildIdeaCompileFallback(thread, sourceLead, provider, "invalid_llm_json", content);
-  }
-
-  const fallback = buildIdeaCompileFallback(thread, sourceLead, provider);
-  return {
-    title: sanitizeIdeaCompileText(parsed.title, 120) || fallback.title,
-    image_summary: sanitizeIdeaCompileText(parsed.image_summary, 900),
-    structured_reading: sanitizeIdeaCompileText(parsed.structured_reading, 1_400) || fallback.structured_reading,
-    polished_text: sanitizeIdeaCompileText(parsed.polished_text, 1_400) || fallback.polished_text,
-    critique: sanitizeIdeaCompileText(parsed.critique, 1_200) || fallback.critique,
-    suggestions: sanitizeIdeaCompileText(parsed.suggestions, 1_200) || fallback.suggestions,
-    affirmations: sanitizeIdeaCompileText(parsed.affirmations, 1_200) || fallback.affirmations,
-    source: "llm",
-    generated_at: new Date().toISOString(),
-    provider,
-    model,
-    raw_response: content
-  };
-}
-
-function buildIdeaCompileFallback(
-  thread: Thread,
-  sourceLead: Lead | undefined,
-  provider?: BrainProvider,
-  reason?: string,
-  rawResponse?: string
-): IdeaCompilePayload {
-  const sourceText = sourceLead?.raw_content || thread.description || thread.problem || thread.title;
-  const imageSummary = isImageLead(sourceLead) ? sourceLead?.summary || "Image content needs an enabled vision-capable Brain provider to summarize." : "";
-  return {
-    title: sanitizeGeneratedIdeaTitle(thread.title || sourceLead?.summary || summarizeForTitle(sourceText)),
-    image_summary: imageSummary,
-    structured_reading: `This idea is based on: ${truncateForPrompt(sourceText, 520)}`,
-    polished_text: thread.description || sourceText,
-    critique: "Evidence and impact still need human review before this becomes a decision.",
-    suggestions: "Clarify target user, expected impact, evidence needed, and the smallest next validation step.",
-    affirmations: "The idea is worth preserving because it captures a concrete observation that can be refined into a testable direction.",
-    source: "fallback",
-    generated_at: new Date().toISOString(),
-    provider,
-    reason,
-    raw_response: rawResponse
-  };
-}
-
-function parseIdeaCompileResult(content: string):
-  | {
-      title?: unknown;
-      image_summary?: unknown;
-      structured_reading?: unknown;
-      polished_text?: unknown;
-      critique?: unknown;
-      suggestions?: unknown;
-      affirmations?: unknown;
-    }
-  | undefined {
-  const jsonText = extractFirstJsonObject(content);
-  if (!jsonText) return undefined;
-  try {
-    const value = JSON.parse(jsonText) as unknown;
-    return value && typeof value === "object"
-      ? (value as {
-          title?: unknown;
-          image_summary?: unknown;
-          structured_reading?: unknown;
-          polished_text?: unknown;
-          critique?: unknown;
-          suggestions?: unknown;
-          affirmations?: unknown;
-        })
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function sanitizeIdeaCompileText(value: unknown, maxLength: number): string {
-  return typeof value === "string" && value.trim() ? truncateForPrompt(value, maxLength) : "";
-}
-
-function sanitizeGeneratedIdeaTitle(value: string): string {
-  const title = value
-    .replace(/^clipboard:/i, "")
-    .replace(/\(from AI\)$/i, "")
-    .replace(/^Image lead:\s*/i, "")
-    .trim();
-  if (!title || /^(Clipboard screenshot|Image lead)$/i.test(title)) return "Untitled idea";
-  return truncateForPrompt(title, 120);
-}
-
-function readMetaObject(meta: Record<string, unknown>, key: string): Record<string, unknown> | undefined {
-  const value = meta[key];
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-}
-
-function isGenericThreadTitle(title: string): boolean {
-  return /^(clipboard:)?(Clipboard screenshot|Image lead|Untitled idea)/i.test(title.trim());
-}
-
-function isImageLead(lead?: Lead): boolean {
-  return readLeadAsset(lead)?.kind === "image" || lead?.meta.modality === "image";
-}
-
-function readLeadAsset(lead?: Lead): Record<string, unknown> | undefined {
-  const asset = lead?.meta.asset;
-  return asset && typeof asset === "object" && !Array.isArray(asset) ? (asset as Record<string, unknown>) : undefined;
-}
-
-function readLeadImageDataUrl(lead: Lead): string | undefined {
-  const asset = readLeadAsset(lead);
-  if (!asset || asset.kind !== "image" || typeof asset.path !== "string") return undefined;
-  const mimeType = typeof asset.mime_type === "string" ? asset.mime_type : "image/png";
-  try {
-    const bytes = fs.readFileSync(asset.path);
-    return `data:${mimeType};base64,${bytes.toString("base64")}`;
-  } catch {
-    return undefined;
-  }
-}
-
 function buildClipboardJudgeUserMessage(input: ClipboardJudgeInput): OpenAICompatibleChatMessage {
   const text = [
     "请判断这份 clipboard 候选内容，生成短标题、知识标签和项目/主题标签。",
@@ -1595,6 +1582,7 @@ function buildClipboardJudgeUserMessage(input: ClipboardJudgeInput): OpenAICompa
     input.mime_type ? `mime_type: ${input.mime_type}` : "",
     input.filename ? `filename: ${input.filename}` : "",
     input.path ? `path: ${input.path}` : "",
+    input.requested_target_type ? `requested_target_type: ${input.requested_target_type}` : "",
     input.preview ? `preview: ${truncateForPrompt(input.preview, 600)}` : "",
     input.text ? `text: ${truncateForPrompt(input.text, 1_600)}` : "",
     "只输出 JSON。"
@@ -1635,6 +1623,7 @@ function applyClipboardJudgeResult(
     classification_tags: normalizeClipboardJudgeTags(parsed.classification_tags).slice(0, 3),
     confidence: normalizeClipboardJudgeConfidence(parsed.confidence),
     source: "llm",
+    requested_target_type: input.requested_target_type,
     provider,
     model,
     raw_response: content
@@ -1681,6 +1670,7 @@ function buildClipboardJudgeFallback(
     classification_tags: [],
     confidence: "low",
     source: "fallback",
+    requested_target_type: input.requested_target_type,
     provider,
     reason
   };
@@ -2173,7 +2163,7 @@ function readArg(name: string): string | undefined {
 if (path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1] ?? "")) {
   const port = Number(readArg("--port") ?? process.env.SPA_API_PORT ?? process.env.POA_API_PORT ?? 37621);
   const host = process.env.SPA_API_HOST ?? process.env.POA_API_HOST ?? "127.0.0.1";
-  const { app, store, telegram } = createServer();
+  const { app, store, telegram, seatalkLater } = createServer();
   const server = app.listen(port, host, () => {
     console.log(`SPA core listening on http://${host}:${port}`);
     console.log(`SQLite: ${resolveDbPath()}`);
@@ -2181,6 +2171,7 @@ if (path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1
 
   const shutdown = () => {
     telegram.stop();
+    seatalkLater.stop();
     server.close(() => {
       store.close();
       process.exit(0);

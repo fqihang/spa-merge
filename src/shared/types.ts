@@ -27,7 +27,9 @@ export const projectTopicKeyMatchTypes = ["contains", "exact"] as const;
 
 export const leadStatuses = ["inbox", "triaged", "threaded", "merged", "archived"] as const;
 
-export const threadTypes = ["idea", "gap"] as const;
+export const threadTypes = ["follow_up", "badcase", "goodcase", "idea", "verification", "gap"] as const;
+
+export const leadCompileTargetTypes = ["lead", "follow_up", "badcase", "goodcase", "idea", "verification"] as const;
 
 export const threadStatuses = ["open", "in_review", "merged", "archived"] as const;
 
@@ -45,7 +47,7 @@ export const projectAccessTokenScopes = ["knowledge:read", "weekly:read"] as con
 
 export const whiteboardStatuses = ["active", "archived"] as const;
 
-export const whiteboardCardTypes = ["text", "knowledge_ref", "lead_ref", "thread_ref", "report_ref", "question"] as const;
+export const whiteboardCardTypes = ["text", "source_ref", "knowledge_ref", "lead_ref", "thread_ref", "report_ref", "question"] as const;
 
 export const inboundRouteModes = ["chat", "capture", "command_only", "agent_action"] as const;
 
@@ -60,6 +62,10 @@ export const inboundRouteOutcomes = [
   "agent_action_requested"
 ] as const;
 
+export const taskJobStatuses = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
+
+export const taskTriggerSources = ["manual", "schedule", "retry", "startup", "connector_event"] as const;
+
 export const proactiveSuggestionKinds = ["follow_up", "knowledge_gap", "report_review", "tool", "knowledge_map", "merge_candidate"] as const;
 
 export const proactiveSuggestionApprovals = ["local", "approval_required", "external_approval"] as const;
@@ -73,6 +79,7 @@ export type ProjectTopicKeyKind = (typeof projectTopicKeyKinds)[number];
 export type ProjectTopicKeyMatchType = (typeof projectTopicKeyMatchTypes)[number];
 export type LeadStatus = (typeof leadStatuses)[number];
 export type ThreadType = (typeof threadTypes)[number];
+export type LeadCompileTargetType = (typeof leadCompileTargetTypes)[number];
 export type ThreadStatus = (typeof threadStatuses)[number];
 export type WeeklyReportStatus = (typeof weeklyReportStatuses)[number];
 export type WeeklyTemplateStatus = (typeof weeklyTemplateStatuses)[number];
@@ -85,6 +92,8 @@ export type WhiteboardCardType = (typeof whiteboardCardTypes)[number];
 export type InboundRouteMode = (typeof inboundRouteModes)[number];
 export type InboundMessageStatus = (typeof inboundMessageStatuses)[number];
 export type InboundRouteOutcome = (typeof inboundRouteOutcomes)[number];
+export type TaskJobStatus = (typeof taskJobStatuses)[number];
+export type TaskTriggerSource = (typeof taskTriggerSources)[number];
 export type ProactiveSuggestionKind = (typeof proactiveSuggestionKinds)[number];
 export type ProactiveSuggestionApproval = (typeof proactiveSuggestionApprovals)[number];
 export type ProactiveSuggestionConfidence = (typeof proactiveSuggestionConfidences)[number];
@@ -151,6 +160,12 @@ export interface Project {
   kind: ProjectKind;
   status: "active" | "paused" | "archived";
 }
+
+export interface ProductSettings {
+  auto_compile_new_leads: boolean;
+}
+
+export type ProductSettingsPatch = Partial<ProductSettings>;
 
 export interface ProjectInput {
   name: string;
@@ -316,6 +331,91 @@ export interface InboundRouteInput {
 export interface InboundRouteResult {
   inbound: InboundMessage;
   lead?: Lead;
+}
+
+export interface CaptureSourceRef {
+  provider: string;
+  workspace_id?: string;
+  conversation_id?: string;
+  conversation_name?: string;
+  sender_id?: string;
+  sender_name?: string;
+  message_id?: string;
+  timestamp?: string;
+  url?: string;
+  local_path?: string;
+  raw_ids?: Record<string, string>;
+}
+
+export interface CaptureRouteRequest extends InboundRouteInput {
+  requested_target_type?: LeadCompileTargetType;
+  auto_compile?: boolean;
+  review_policy?: "inbox_first" | "auto_route" | "digest_review";
+}
+
+export interface CaptureEventInput {
+  source_type: string;
+  source_id?: string;
+  source_ref?: CaptureSourceRef;
+  received_at?: string;
+  sender?: string;
+  body?: string;
+  attachments?: InboundAttachment[];
+  raw_payload?: Record<string, unknown>;
+  dedupe_key?: string;
+  route?: CaptureRouteRequest;
+}
+
+export interface CaptureEventResult {
+  inbound: InboundMessage;
+  lead?: Lead;
+  created: boolean;
+  routed: boolean;
+}
+
+export interface TaskJob {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  type: string;
+  status: TaskJobStatus;
+  priority: number;
+  trigger_source: TaskTriggerSource;
+  payload: Record<string, unknown>;
+  progress: Record<string, unknown>;
+  result?: Record<string, unknown>;
+  error?: string;
+  run_after?: string;
+  started_at?: string;
+  completed_at?: string;
+  attempts: number;
+  max_attempts: number;
+}
+
+export interface TaskJobInput {
+  type: string;
+  trigger_source?: TaskTriggerSource;
+  payload?: Record<string, unknown>;
+  priority?: number;
+  run_after?: string;
+  max_attempts?: number;
+}
+
+export interface TaskJobPatch {
+  status?: TaskJobStatus;
+  progress?: Record<string, unknown>;
+  result?: Record<string, unknown>;
+  error?: string;
+  run_after?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  attempts?: number;
+}
+
+export interface TaskJobFilters {
+  type?: string;
+  status?: TaskJobStatus;
+  limit?: number;
 }
 
 export interface ThreadInput {
@@ -527,11 +627,13 @@ export interface ProjectAccessGrant {
 }
 
 export interface WhiteboardSourceRef {
-  kind: "memory" | "lead" | "thread" | "weekly_report";
+  kind: string;
   id: string;
   title: string;
   excerpt: string;
   project?: string;
+  module?: string;
+  ref_type?: string;
 }
 
 export interface WhiteboardCard {
@@ -708,6 +810,78 @@ export interface TelegramSyncResult {
   leads_created: number;
   paired_chats: number;
   last_update_id?: number;
+  webhook_cleared?: boolean;
+  error?: string;
+}
+
+export interface SeaTalkLaterIntegrationConfig {
+  enabled: boolean;
+  seatalk_dir: string;
+  seatalk_app: string;
+  chrome_path: string;
+  sqlite_helper_path: string;
+  poll_interval_ms: number;
+  import_existing: boolean;
+  allow_ref_only_leads: boolean;
+  initialized_at?: string;
+  last_sync_at?: string;
+  last_success_at?: string;
+  last_error?: string;
+  last_warning?: string;
+  last_duration_ms?: number;
+  last_refs_count?: number;
+  last_created_count?: number;
+  consecutive_failures: number;
+  last_source_fingerprint?: string;
+}
+
+export interface SeaTalkLaterIntegrationPublicConfig extends SeaTalkLaterIntegrationConfig {
+  configured: boolean;
+}
+
+export interface SeaTalkLaterIntegrationPatch {
+  enabled?: boolean;
+  seatalk_dir?: string;
+  seatalk_app?: string;
+  chrome_path?: string;
+  sqlite_helper_path?: string;
+  poll_interval_ms?: number;
+  import_existing?: boolean;
+  allow_ref_only_leads?: boolean;
+}
+
+export interface SeaTalkLaterIntegrationStatus {
+  enabled: boolean;
+  configured: boolean;
+  running: boolean;
+  polling: boolean;
+  detected: boolean;
+  source_path?: string;
+  helper_detected: boolean;
+  seatalk_app_detected: boolean;
+  chrome_detected: boolean;
+  poll_interval_ms: number;
+  initialized_at?: string;
+  last_sync_at?: string;
+  last_success_at?: string;
+  last_error?: string;
+  last_warning?: string;
+  last_duration_ms?: number;
+  last_refs_count?: number;
+  last_created_count?: number;
+  consecutive_failures: number;
+  stale: boolean;
+}
+
+export interface SeaTalkLaterSyncResult {
+  ok: boolean;
+  refs_seen: number;
+  leads_created: number;
+  leads_updated?: number;
+  skipped: number;
+  duration_ms: number;
+  seeded?: boolean;
+  warning?: string;
   error?: string;
 }
 
@@ -717,9 +891,14 @@ export const brainPromptKeys = [
   "chat_assistant",
   "lead_triage",
   "clipboard_judge",
+  "lead_distribution_compile",
   "thread_proposal",
   "gap_question",
+  "follow_up_compile",
+  "badcase_compile",
+  "goodcase_compile",
   "idea_compile",
+  "verification_compile",
   "weekly_draft",
   "merge_knowledge",
   "suggestion_scan"
@@ -793,6 +972,7 @@ export interface ClipboardJudgeInput {
   mime_type?: string;
   filename?: string;
   path?: string;
+  requested_target_type?: LeadCompileTargetType;
 }
 
 export interface ClipboardJudgeResponse {
@@ -802,6 +982,7 @@ export interface ClipboardJudgeResponse {
   classification_tags: string[];
   confidence: "high" | "medium" | "low";
   source: "llm" | "fallback";
+  requested_target_type?: LeadCompileTargetType;
   provider?: BrainProvider;
   model?: string;
   reason?: string;

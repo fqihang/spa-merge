@@ -50,15 +50,6 @@ async function createMainWindow() {
     }
   });
 
-  mainWindow.webContents.on("before-input-event", (event, input) => {
-    const key = String(input.key || "").toLowerCase();
-    if (key !== "v") return;
-    if (!input.control && !input.meta) return;
-    if (input.alt || input.shift) return;
-    event.preventDefault();
-    mainWindow?.webContents.send("clipboard-capture-shortcut");
-  });
-
   if (isDev) {
     await mainWindow.loadURL(`http://127.0.0.1:${vitePort}`);
   } else {
