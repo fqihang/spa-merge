@@ -1111,21 +1111,16 @@ function TopicGroupAdmin({
                     <span>{t("admin.form.metrics")}</span>
                     <input value={draft.metricsText} onChange={(e) => setDraft({ ...draft, metricsText: e.target.value })} />
                   </label>
-                  <label>
+                  <div className="topic-form-field parent-topic-field">
                     <span>{t("admin.form.parent")}</span>
-                    <select
-                      aria-label={t("admin.parent.aria")}
+                    <ParentTopicPicker
+                      groups={groups}
+                      onChange={(parentKey) => setDraft({ ...draft, parentKey, mergeTargetKey: parentKey })}
+                      selectedTopicId={selectedGroup.id}
+                      t={t}
                       value={draft.parentKey}
-                      onChange={(e) => setDraft({ ...draft, parentKey: e.target.value, mergeTargetKey: e.target.value })}
-                    >
-                      <option value="">{t("admin.form.root")}</option>
-                      {groups
-                        .filter((group) => group.id !== selectedGroup.id)
-                        .map((group) => (
-                          <option key={group.id} value={group.key}>{group.key}</option>
-                        ))}
-                    </select>
-                  </label>
+                    />
+                  </div>
                   <label>
                     <span>{t("admin.form.picOwner")}</span>
                     <input value={draft.pic} onChange={(e) => setDraft({ ...draft, pic: e.target.value })} />
@@ -1250,6 +1245,155 @@ function TopicGroupAdmin({
         </section>
       )}
     </section>
+  );
+}
+
+function ParentTopicPicker({
+  groups,
+  onChange,
+  selectedTopicId,
+  t,
+  value
+}: {
+  groups: TopicGroup[];
+  onChange: (parentKey: string) => void;
+  selectedTopicId: string;
+  t: TFunction;
+  value: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => topicKeysWithChildren(groups));
+  const selectedParent = value ? groups.find((group) => group.key === value) : undefined;
+  const excludedKeys = useMemo(() => {
+    const selectedTopic = groups.find((group) => group.id === selectedTopicId);
+    return selectedTopic ? topicDescendantKeys(groups, selectedTopic.key) : new Set<string>();
+  }, [groups, selectedTopicId]);
+  const rootGroups = useMemo(
+    () => sortTopicGroups(groups.filter((group) => !group.parentKey && !excludedKeys.has(group.key))),
+    [excludedKeys, groups]
+  );
+
+  function toggleTopicGroup(key: string) {
+    setExpandedKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  function chooseParent(parentKey: string) {
+    onChange(parentKey);
+    setOpen(false);
+  }
+
+  return (
+    <div className="parent-topic-picker">
+      <button
+        aria-expanded={open}
+        aria-label={t("admin.parent.aria")}
+        className="parent-topic-trigger"
+        onClick={() => setOpen((current) => !current)}
+        type="button"
+      >
+        <span className="parent-topic-trigger-label">
+          {selectedParent ? selectedParent.name : t("admin.form.root")}
+          {selectedParent && <code>{selectedParent.key}</code>}
+        </span>
+        <ChevronDown size={16} />
+      </button>
+      {open && (
+        <div className="parent-topic-tree" role="tree" aria-label={t("admin.parent.tree.aria")}>
+          <button
+            className={`parent-topic-root ${value ? "" : "selected"}`}
+            onClick={() => chooseParent("")}
+            type="button"
+          >
+            {t("admin.form.root")}
+          </button>
+          {rootGroups.map((group) => (
+            <ParentTopicTreeNode
+              depth={0}
+              expandedKeys={expandedKeys}
+              excludedKeys={excludedKeys}
+              group={group}
+              groups={groups}
+              key={group.id}
+              onSelect={chooseParent}
+              onToggle={toggleTopicGroup}
+              selectedKey={value}
+              t={t}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ParentTopicTreeNode({
+  depth,
+  expandedKeys,
+  excludedKeys,
+  group,
+  groups,
+  onSelect,
+  onToggle,
+  selectedKey,
+  t
+}: {
+  depth: number;
+  expandedKeys: Set<string>;
+  excludedKeys: Set<string>;
+  group: TopicGroup;
+  groups: TopicGroup[];
+  onSelect: (key: string) => void;
+  onToggle: (key: string) => void;
+  selectedKey: string;
+  t: TFunction;
+}) {
+  const children = sortTopicGroups(
+    groups.filter((candidate) => candidate.parentKey === group.key && !excludedKeys.has(candidate.key))
+  );
+  const isExpanded = expandedKeys.has(group.key);
+  const hasChildren = children.length > 0;
+
+  return (
+    <div className="parent-topic-node" role="treeitem" aria-expanded={hasChildren ? isExpanded : undefined}>
+      <div className={`parent-topic-row ${selectedKey === group.key ? "selected" : ""}`}>
+        <button
+          aria-label={t(isExpanded ? "admin.disclosure.collapse" : "admin.disclosure.expand", { name: group.name })}
+          className="topic-disclosure"
+          disabled={!hasChildren}
+          onClick={() => onToggle(group.key)}
+          style={{ marginLeft: depth * 18 }}
+          type="button"
+        >
+          {hasChildren ? isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} /> : null}
+        </button>
+        <button className="parent-topic-select" onClick={() => onSelect(group.key)} type="button">
+          <span>{group.name}</span>
+          <code>{group.key}</code>
+        </button>
+      </div>
+      {isExpanded && children.length > 0 && (
+        <div className="parent-topic-children">
+          {children.map((child) => (
+            <ParentTopicTreeNode
+              depth={depth + 1}
+              expandedKeys={expandedKeys}
+              excludedKeys={excludedKeys}
+              group={child}
+              groups={groups}
+              key={child.id}
+              onSelect={onSelect}
+              onToggle={onToggle}
+              selectedKey={selectedKey}
+              t={t}
+            />
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

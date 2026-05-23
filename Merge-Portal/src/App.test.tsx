@@ -36,6 +36,14 @@ function getPushCardButton(title: string) {
   return button as HTMLElement;
 }
 
+function getParentTopicOption(name: RegExp) {
+  const button = screen
+    .getAllByRole("button", { name })
+    .find((candidate: HTMLElement) => candidate.classList.contains("parent-topic-select"));
+  expect(button).toBeDefined();
+  return button as HTMLElement;
+}
+
 describe("Merge Portal App", () => {
   afterEach(() => {
     window.localStorage.clear();
@@ -116,6 +124,14 @@ describe("Merge Portal App", () => {
     expect(getAdminTextInput("Topic theme")).toHaveValue(
       "Checkout funnel, payment success, refund risk, and order-state reliability"
     );
+    const parentTopicField = screen.getByText("Parent Topic").closest(".topic-form-field") as HTMLElement;
+    expect(parentTopicField).toBeTruthy();
+    expect(within(parentTopicField).queryByRole("combobox")).not.toBeInTheDocument();
+    await user.click(within(parentTopicField).getByRole("button", { name: "Parent Topic" }));
+    expect(screen.getByRole("tree", { name: "Parent Topic tree" })).toBeInTheDocument();
+    expect(getParentTopicOption(/Growth Platform/)).toBeInTheDocument();
+    await user.click(getParentTopicOption(/Search/));
+    expect(within(parentTopicField).getByRole("button", { name: "Parent Topic" })).toHaveTextContent("Search");
     expect(screen.queryByText("Level")).not.toBeInTheDocument();
     expect(screen.queryByText("Merge up target")).not.toBeInTheDocument();
     expect(screen.queryByText("Report cadence")).not.toBeInTheDocument();

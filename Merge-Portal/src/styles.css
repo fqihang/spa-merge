@@ -2173,12 +2173,14 @@ textarea {
   margin-top: 12px;
 }
 
-.topic-form-grid label {
+.topic-form-grid label,
+.topic-form-field {
   display: grid;
   gap: 6px;
 }
 
-.topic-form-grid label span {
+.topic-form-grid label span,
+.topic-form-field > span {
   color: #475467;
   font-size: 12px;
   font-weight: 800;
@@ -2212,6 +2214,138 @@ textarea {
 
 .topic-goal-field {
   grid-column: 1 / -1;
+}
+
+.parent-topic-field {
+  position: relative;
+}
+
+.parent-topic-picker {
+  position: relative;
+}
+
+.parent-topic-trigger {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #d8dee8;
+  border-radius: 8px;
+  color: var(--ink);
+  display: grid;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  min-height: 40px;
+  padding: 7px 10px;
+  text-align: left;
+  width: 100%;
+}
+
+.parent-topic-trigger:focus-visible,
+.parent-topic-root:focus-visible,
+.parent-topic-select:focus-visible {
+  outline: 2px solid rgba(37, 99, 235, 0.35);
+  outline-offset: 2px;
+}
+
+.parent-topic-trigger-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 750;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parent-topic-trigger-label code {
+  color: var(--muted);
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  margin-top: 1px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parent-topic-tree {
+  background: #ffffff;
+  border: 1px solid #d8dee8;
+  border-radius: 8px;
+  box-shadow: 0 16px 34px rgba(16, 24, 40, 0.14);
+  left: 0;
+  margin-top: 6px;
+  max-height: 320px;
+  overflow: auto;
+  padding: 6px;
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 12;
+}
+
+.parent-topic-root,
+.parent-topic-row {
+  border-radius: 7px;
+}
+
+.parent-topic-root {
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  display: block;
+  font-size: 13px;
+  font-weight: 850;
+  min-height: 34px;
+  padding: 8px 10px;
+  text-align: left;
+  width: 100%;
+}
+
+.parent-topic-root:hover,
+.parent-topic-row:hover {
+  background: #f7f9fc;
+}
+
+.parent-topic-root.selected,
+.parent-topic-row.selected {
+  background: #f5f8ff;
+  box-shadow: inset 3px 0 0 var(--blue);
+}
+
+.parent-topic-row {
+  align-items: stretch;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-height: 38px;
+}
+
+.parent-topic-select {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  color: var(--ink);
+  display: grid;
+  gap: 2px;
+  min-height: 38px;
+  padding: 6px 8px;
+  text-align: left;
+}
+
+.parent-topic-select span,
+.parent-topic-select code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parent-topic-select span {
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.parent-topic-select code {
+  color: var(--muted);
+  font-size: 11px;
 }
 
 .member-key-section {
