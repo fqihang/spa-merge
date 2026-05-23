@@ -224,25 +224,31 @@ describe("Merge Portal App", () => {
 
     await user.click(screen.getByRole("button", { name: "Add contributor" }));
     const memberNames = screen.getAllByLabelText("Member name");
-    await user.clear(memberNames[memberNames.length - 1]);
+    expect(memberNames[memberNames.length - 1]).toHaveValue("");
+    const memberKeys = screen.getAllByLabelText("Member key");
+    expect(memberKeys[memberKeys.length - 1]).toHaveValue("");
+    expect(screen.getByText("Set member name to generate")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy route key for Unnamed contributor" })).toBeDisabled();
+
     await user.type(memberNames[memberNames.length - 1], "Tara");
-    expect(screen.getByText(/merge-t-growth-checkout-new-topic-new-member/)).toBeInTheDocument();
+    expect(memberKeys[memberKeys.length - 1]).toHaveValue("tara");
+    expect(screen.getByText(/merge-t-growth-checkout-new-topic-tara/)).toBeInTheDocument();
 
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText }
     });
-    await user.click(screen.getByRole("button", { name: /Copy route key for Tara|Copy route key for New member/ }));
-    expect(writeText).toHaveBeenCalledWith("merge-t-growth-checkout-new-topic-new-member");
+    await user.click(screen.getByRole("button", { name: "Copy route key for Tara" }));
+    expect(writeText).toHaveBeenCalledWith("merge-t-growth-checkout-new-topic-tara");
     expect(screen.getByText("Route key copied")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Delete Tara|Delete New member/ }));
+    await user.click(screen.getByRole("button", { name: "Delete Tara" }));
     expect(screen.getByRole("dialog", { name: "Delete contributor?" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog", { name: "Delete contributor?" })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Delete Tara|Delete New member/ }));
+    await user.click(screen.getByRole("button", { name: "Delete Tara" }));
     await user.click(screen.getByRole("button", { name: "Delete contributor" }));
     expect(screen.getByText("Removed member key row")).toBeInTheDocument();
   });

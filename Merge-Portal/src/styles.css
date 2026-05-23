@@ -2438,6 +2438,20 @@ textarea {
   white-space: nowrap;
 }
 
+.route-key-placeholder {
+  background: #f7f9fc;
+  border: 1px dashed #d8dee8;
+  border-radius: 8px;
+  color: #98a2b3;
+  display: block;
+  font-size: 12px;
+  min-width: 0;
+  overflow: hidden;
+  padding: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .route-key-copy-button {
   align-items: center;
   background: #f7f9fc;
@@ -2453,6 +2467,12 @@ textarea {
 .route-key-copy-button:hover {
   background: #eef3fb;
   color: #1d4ed8;
+}
+
+.route-key-copy-button:disabled {
+  background: #f7f9fc;
+  color: #c4cad4;
+  cursor: not-allowed;
 }
 
 .route-key-copy-button.copied {

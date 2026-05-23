@@ -877,14 +877,16 @@ function TopicGroupAdmin({
       });
       return;
     }
-    const nextContributors = draft.contributors.map((m) => ({
-      ...m,
-      key: normalizeContributorKey(m.key || m.name),
-      name: m.name.trim() || m.key,
-      email: m.email?.trim(),
-      jobFunction: m.jobFunction?.trim(),
-      active: true
-    }));
+    const nextContributors = draft.contributors
+      .map((m) => ({
+        ...m,
+        key: normalizeContributorKey(m.key || m.name),
+        name: m.name.trim() || m.key,
+        email: m.email?.trim(),
+        jobFunction: m.jobFunction?.trim(),
+        active: true
+      }))
+      .filter((m) => m.key || m.name || m.email || m.jobFunction || m.topicKey);
     const memberKeys = nextContributors.map((m) => m.key).filter(Boolean);
     if (new Set(memberKeys).size !== memberKeys.length) {
       setNotice({ key: "admin.notice.memberKeysUnique" });
@@ -943,12 +945,28 @@ function TopicGroupAdmin({
     }));
   }
 
+  function updateDraftMemberName(index: number, name: string) {
+    setDraft((current) => ({
+      ...current,
+      contributors: current.contributors.map((member, i) => {
+        if (i !== index) return member;
+        const currentAutoKey = normalizeContributorKey(member.name);
+        const shouldFollowName = !member.key || member.key === currentAutoKey;
+        return {
+          ...member,
+          key: shouldFollowName ? normalizeContributorKey(name) : member.key,
+          name
+        };
+      })
+    }));
+  }
+
   function addDraftMember() {
     setDraft((current) => ({
       ...current,
       contributors: [
         ...current.contributors,
-        { id: `mem-${Date.now()}`, key: "new-member", name: "New member", role: "member", active: true }
+        { id: `mem-${Date.now()}`, key: "", name: "", role: "member", active: true }
       ]
     }));
     setNotice({ key: "admin.notice.memberAdded" });
@@ -963,12 +981,14 @@ function TopicGroupAdmin({
   }
 
   function routeKeyForContributor(member: TopicContributor) {
-    return contributorRouteKey(normalizeTopicGroupKey(draft.key) || "new-topic", {
-      key: normalizeContributorKey(member.key || member.name) || "new-member"
-    });
+    const topicKey = normalizeTopicGroupKey(draft.key);
+    const contributorKey = normalizeContributorKey(member.key || member.name);
+    if (!topicKey || !contributorKey) return "";
+    return contributorRouteKey(topicKey, { key: contributorKey });
   }
 
   function copyRouteKey(routeKey: string) {
+    if (!routeKey) return;
     const copyPromise = navigator.clipboard?.writeText(routeKey);
     void copyPromise?.catch(() => undefined);
     setCopiedRouteKey(routeKey);
@@ -1185,7 +1205,7 @@ function TopicGroupAdmin({
                         <input
                           aria-label={t("admin.memberName.aria")}
                           value={member.name}
-                          onChange={(e) => updateDraftMember(index, { name: e.target.value })}
+                          onChange={(e) => updateDraftMemberName(index, e.target.value)}
                         />
                         <input
                           aria-label={t("admin.memberEmail.aria")}
@@ -1212,12 +1232,25 @@ function TopicGroupAdmin({
                           onChange={(e) => updateDraftMember(index, { jobFunction: e.target.value })}
                         />
                         <div className="route-key-cell">
-                          <code>{routeKey}</code>
+                          {routeKey ? (
+                            <code>{routeKey}</code>
+                          ) : (
+                            <span className="route-key-placeholder">{t("admin.routeKey.pending")}</span>
+                          )}
                           <button
-                            aria-label={t("admin.copyRouteKey.aria", { name: member.name })}
+                            aria-label={t("admin.copyRouteKey.aria", {
+                              name: member.name || t("admin.contributors.unnamed")
+                            })}
                             className={`route-key-copy-button ${routeKeyCopied ? "copied" : ""}`}
+                            disabled={!routeKey}
                             onClick={() => copyRouteKey(routeKey)}
-                            title={routeKeyCopied ? t("admin.copyRouteKey.copied") : t("admin.copyRouteKey.title")}
+                            title={
+                              routeKey
+                                ? routeKeyCopied
+                                  ? t("admin.copyRouteKey.copied")
+                                  : t("admin.copyRouteKey.title")
+                                : t("admin.routeKey.pending")
+                            }
                             type="button"
                           >
                             {routeKeyCopied ? <Check size={15} /> : <Copy size={15} />}
