@@ -58,7 +58,7 @@ describe("Merge Portal App", () => {
     expect(screen.getAllByText("Checkout report · 2026-W20").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("tab", { name: /Signals/ }));
-    expect(screen.getByText("No signals in this topic yet")).toBeInTheDocument();
+    expect(screen.getAllByText("Badcase: repeated manual reconciliation").length).toBeGreaterThan(0);
     expect(screen.queryAllByText("Checkout report · 2026-W20", { selector: ".push-card-title" })).toHaveLength(0);
 
     await user.selectOptions(getTopicScopeSelect(), "growth.checkout.refunds");
@@ -88,10 +88,35 @@ describe("Merge Portal App", () => {
     expect(screen.getByRole("button", { name: "Comment" })).toBeInTheDocument();
   });
 
+  it("writes comments and merge-up notices into the selected push state", async () => {
+    const { user } = renderPortal();
+
+    await user.type(screen.getByPlaceholderText("Write a comment..."), "Need one more evidence row.");
+    await user.click(screen.getByRole("button", { name: "Comment" }));
+    expect(screen.getByText("Need one more evidence row.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Merge Up" }));
+    expect(screen.getByText("Merged up to growth")).toBeInTheDocument();
+    expect(screen.getByText("Merged up", { selector: ".push-status-chip" })).toBeInTheDocument();
+  });
+
   it("shows merge-up button for open pushes that have a parent topic", () => {
     renderPortal();
 
     expect(screen.getByRole("button", { name: "Merge Up" })).toBeInTheDocument();
+  });
+
+  it("opens current topic setup directly from the desk header", async () => {
+    const { user } = renderPortal();
+
+    await user.click(screen.getByRole("button", { name: "Configure Topic" }));
+
+    expect(screen.getByRole("heading", { level: 1, name: "Topic Setup" })).toBeInTheDocument();
+    expect(getAdminTextInput("Topic ID key")).toHaveValue("growth.checkout");
+    expect(getAdminTextInput("Topic theme")).toHaveValue(
+      "Checkout funnel, payment success, refund risk, and order-state reliability"
+    );
+    expect(screen.queryByLabelText("Search topic groups")).not.toBeInTheDocument();
   });
 
   it("shows compile draft card with attached signals and workbench merge-up bar", () => {
@@ -148,14 +173,14 @@ describe("Merge Portal App", () => {
     expect(screen.getByText("No reports in this topic yet")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Signals/ }));
-    expect(screen.getByText("Idea: report push reminders")).toBeInTheDocument();
+    expect(screen.getAllByText("Idea: report push reminders").length).toBeGreaterThan(0);
   });
 
   it("supports topic admin tree search, CRUD guards, and member key editing", async () => {
     const { user } = renderPortal();
 
-    await user.click(screen.getByRole("button", { name: "Open Admin settings" }));
-    expect(screen.getByRole("heading", { level: 1, name: "Admin Settings" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
+    expect(screen.getByRole("heading", { level: 1, name: "Super Admin" })).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Search topic groups"), "refunds");
     expect(getTopicSelectButton(/Refunds/)).toBeInTheDocument();
@@ -183,7 +208,7 @@ describe("Merge Portal App", () => {
   it("validates duplicate keys and prevents parent deletion before children", async () => {
     const { user } = renderPortal();
 
-    await user.click(screen.getByRole("button", { name: "Open Admin settings" }));
+    await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
     await user.click(getTopicSelectButton(/Checkout/));
     await user.click(screen.getByRole("button", { name: "Delete" }));
     expect(screen.getByText("Delete child Topic Groups first")).toBeInTheDocument();
@@ -198,7 +223,7 @@ describe("Merge Portal App", () => {
   it("covers admin tree disclosure, root creation, cadence editing, and member key validation", async () => {
     const { user } = renderPortal();
 
-    await user.click(screen.getByRole("button", { name: "Open Admin settings" }));
+    await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
     await user.click(screen.getByRole("button", { name: "Collapse Checkout" }));
     expect(screen.queryByText("Refunds")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Expand Checkout" }));
@@ -208,7 +233,7 @@ describe("Merge Portal App", () => {
     expect(screen.queryByText("Growth Platform")).not.toBeInTheDocument();
     await user.clear(screen.getByLabelText("Search topic groups"));
 
-    const addRootButton = screen.getByRole("button", { name: "L1" });
+    const addRootButton = screen.getByRole("button", { name: "New Topic" });
     await user.click(addRootButton);
     expect(screen.getByText("Added L1 Topic Group")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));

@@ -12,7 +12,7 @@ import {
   Trash2,
   Zap
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { compiledReports, feedbacks, pushes, topicGroups as seedTopicGroups } from "./data";
 import {
   createTranslator,
@@ -42,7 +42,7 @@ import type {
   TopicContributor
 } from "./types";
 
-type Surface = "desk" | "activity" | "admin";
+type Surface = "desk" | "activity" | "topicSetup" | "superAdmin";
 type InboxTab = "reports" | "signals";
 type ActivityTab = "received" | "sent";
 
@@ -66,14 +66,19 @@ const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
 const surfaceTitleKeys: Record<Surface, I18nKey> = {
   desk: "surface.desk.title",
   activity: "surface.activity.title",
-  admin: "surface.admin.title"
+  topicSetup: "surface.topicSetup.title",
+  superAdmin: "surface.superAdmin.title"
 };
 
 export function App() {
   const [language, setLanguage] = useState<LanguageCode>(() => getInitialLanguage());
   const t = useMemo(() => createTranslator(language), [language]);
   const [surface, setSurface] = useState<Surface>("desk");
+  const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(seedTopicGroups);
+  const [portalPushes, setPortalPushes] = useState<Push[]>(pushes);
+  const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
   const [selectedTopicKey, setSelectedTopicKey] = useState("growth.checkout");
+  const [adminLaunch, setAdminLaunch] = useState({ detailOpen: false, token: 0 });
   const [inboxTab, setInboxTab] = useState<InboxTab>("reports");
   const [selectedPushId, setSelectedPushId] = useState<string | null>("push-001");
   const [draftBody, setDraftBody] = useState<string>("");
@@ -84,21 +89,21 @@ export function App() {
   useEffect(() => { persistLanguage(language); }, [language]);
 
   const selectedTopicGroup =
-    seedTopicGroups.find((g) => g.key === selectedTopicKey) ?? seedTopicGroups[0];
+    topicGroups.find((g) => g.key === selectedTopicKey) ?? topicGroups[0];
   const topicBreadcrumb = selectedTopicGroup
-    ? topicGroupBreadcrumb(selectedTopicGroup, seedTopicGroups).join(" / ")
+    ? topicGroupBreadcrumb(selectedTopicGroup, topicGroups).join(" / ")
     : selectedTopicKey;
   const parentGroup = selectedTopicGroup?.parentKey
-    ? seedTopicGroups.find((g) => g.key === selectedTopicGroup.parentKey)
+    ? topicGroups.find((g) => g.key === selectedTopicGroup.parentKey)
     : undefined;
   const scopedKeys = useMemo(
-    () => topicDescendantKeys(seedTopicGroups, selectedTopicKey),
-    [selectedTopicKey]
+    () => topicDescendantKeys(topicGroups, selectedTopicKey),
+    [selectedTopicKey, topicGroups]
   );
 
   const inboxPushes = useMemo(
-    () => pushes.filter((p) => p.topicKey === selectedTopicKey),
-    [selectedTopicKey]
+    () => portalPushes.filter((p) => scopedKeys.has(p.topicKey)),
+    [portalPushes, scopedKeys]
   );
   const reportPushes = useMemo(
     () => inboxPushes.filter((p) => p.lane === "report"),
@@ -111,25 +116,25 @@ export function App() {
   const tabPushes = inboxTab === "reports" ? reportPushes : signalPushes;
   const selectedPush = tabPushes.find((p) => p.id === selectedPushId) ?? null;
   const pushFeedbacks = useMemo(
-    () => (selectedPush ? feedbacks.filter((fb) => fb.targetPushId === selectedPush.id) : []),
-    [selectedPush]
+    () => (selectedPush ? portalFeedbacks.filter((fb) => fb.targetPushId === selectedPush.id) : []),
+    [portalFeedbacks, selectedPush]
   );
 
   const scopedFeedbacks = useMemo(
-    () => feedbacks.filter((fb) => scopedKeys.has(fb.targetTopicKey)),
-    [scopedKeys]
+    () => portalFeedbacks.filter((fb) => scopedKeys.has(fb.targetTopicKey)),
+    [portalFeedbacks, scopedKeys]
   );
 
   const inboxSummary = useMemo(() => {
-    const pending = feedbacks.filter(
+    const pending = portalFeedbacks.filter(
       (fb) => scopedKeys.has(fb.targetTopicKey) && fb.pullStatus === "pending"
     ).length;
     return {
-      reports: pushes.filter((p) => scopedKeys.has(p.topicKey) && p.lane === "report").length,
-      signals: pushes.filter((p) => scopedKeys.has(p.topicKey) && p.lane === "signal").length,
+      reports: portalPushes.filter((p) => scopedKeys.has(p.topicKey) && p.lane === "report").length,
+      signals: portalPushes.filter((p) => scopedKeys.has(p.topicKey) && p.lane === "signal").length,
       pendingFeedback: pending
     };
-  }, [scopedKeys]);
+  }, [portalFeedbacks, portalPushes, scopedKeys]);
 
   const compiledReport = useMemo(
     () => compiledReports.find((r) => r.topicKey === selectedTopicKey) ?? null,
@@ -151,8 +156,37 @@ export function App() {
     setSelectedPushId(null);
   }
 
+  function openTopicSetup() {
+    setAdminLaunch((current) => ({ detailOpen: true, token: current.token + 1 }));
+    setSurface("topicSetup");
+  }
+
+  function openSuperAdmin() {
+    setAdminLaunch((current) => ({ detailOpen: false, token: current.token + 1 }));
+    setSurface("superAdmin");
+  }
+
   function handleMergeUp(push: Push) {
-    alert(`[Demo] Merged "${push.title}" up to ${push.topicKey ? parentGroup?.key ?? "parent" : "parent"}`);
+    if (!parentGroup) return;
+    setPortalPushes((current) =>
+      current.map((item) => (item.id === push.id ? { ...item, status: "merged_up" } : item))
+    );
+    setPortalFeedbacks((current) => [
+      {
+        id: `fb-merge-${push.id}-${Date.now()}`,
+        targetPushId: push.id,
+        targetTopicKey: push.topicKey,
+        authorMemberKey: selectedTopicGroup?.contributors.find((member) => member.role === "pic")?.key ?? "pic",
+        authorDisplayName: selectedTopicGroup?.pic ?? "PIC",
+        body: t("feedback.mergeUp.done", { target: parentGroup.key }),
+        kind: "merged_up_notice",
+        visibility: "topic_visible",
+        propagatesToUpstream: push.sourceKind === "subtopic",
+        createdAt: formatPortalTimestamp(),
+        pullStatus: "pending"
+      },
+      ...current
+    ]);
   }
 
   function handleGenerateDraft() {
@@ -167,6 +201,22 @@ export function App() {
 
   function handleSendComment() {
     if (!newComment.trim() || !selectedPush) return;
+    setPortalFeedbacks((current) => [
+      {
+        id: `fb-local-${Date.now()}`,
+        targetPushId: selectedPush.id,
+        targetTopicKey: selectedPush.topicKey,
+        authorMemberKey: selectedTopicGroup?.contributors.find((member) => member.role === "pic")?.key ?? "pic",
+        authorDisplayName: selectedTopicGroup?.pic ?? "PIC",
+        body: newComment.trim(),
+        kind: "comment",
+        visibility: commentVisibility,
+        propagatesToUpstream: selectedPush.sourceKind === "subtopic",
+        createdAt: formatPortalTimestamp(),
+        pullStatus: "pending"
+      },
+      ...current
+    ]);
     setNewComment("");
   }
 
@@ -197,7 +247,7 @@ export function App() {
               onChange={(e) => chooseTopicGroup(e.target.value)}
               value={selectedTopicKey}
             >
-              {seedTopicGroups.map((g) => (
+              {topicGroups.map((g) => (
                 <option key={g.id} value={g.key}>{g.key}</option>
               ))}
             </select>
@@ -207,7 +257,7 @@ export function App() {
             <span>{t("scope.cadence", { cadence: t(cadenceLabelKeys[selectedTopicGroup.cadence]) })}</span>
           )}
         </div>
-        {surface !== "admin" && (
+        {(surface === "desk" || surface === "activity") && (
           <div className="push-summary" aria-label="Inbox summary">
             <StatusPill label={t("scope.summary.reports")} value={inboxSummary.reports} tone="blue" />
             <StatusPill label={t("scope.summary.signals")} value={inboxSummary.signals} tone="amber" />
@@ -215,9 +265,27 @@ export function App() {
           </div>
         )}
         <button
+          className="topic-setup-entry"
+          onClick={openTopicSetup}
+          type="button"
+        >
+          <Settings size={16} />
+          {t("topicSetup.open")}
+        </button>
+        <button
+          aria-label={t("superAdmin.open")}
+          className={`super-admin-entry ${surface === "superAdmin" ? "active" : ""}`}
+          onClick={openSuperAdmin}
+          title={t("superAdmin.title")}
+          type="button"
+        >
+          <ShieldCheck size={16} />
+          {t("superAdmin.short")}
+        </button>
+        <button
           aria-label={t("settings.open")}
-          className={`settings-entry ${surface === "admin" ? "active" : ""}`}
-          onClick={() => setSurface("admin")}
+          className={`settings-entry ${surface === "topicSetup" ? "active" : ""}`}
+          onClick={openTopicSetup}
           title={t("settings.title")}
           type="button"
         >
@@ -244,14 +312,23 @@ export function App() {
         </button>
       </nav>
 
-      {surface === "admin" ? (
-        <TopicGroupAdmin initialSelectedKey={selectedTopicKey} t={t} />
+      {surface === "topicSetup" || surface === "superAdmin" ? (
+        <TopicGroupAdmin
+          groups={topicGroups}
+          initialSelectedKey={selectedTopicKey}
+          launchToken={adminLaunch.token}
+          mode={surface === "superAdmin" ? "superAdmin" : "topicSetup"}
+          onGroupsChange={setTopicGroups}
+          onSelectedKeyChange={chooseTopicGroup}
+          openDetailOnLaunch={adminLaunch.detailOpen}
+          t={t}
+        />
       ) : surface === "activity" ? (
         <ActivitySurface
           activityTab={activityTab}
           feedbacks={scopedFeedbacks}
           onTabChange={setActivityTab}
-          pushes={pushes}
+          pushes={portalPushes}
           t={t}
         />
       ) : (
@@ -302,7 +379,7 @@ export function App() {
               ) : (
                 tabPushes.map((push) => (
                   <PushCard
-                    feedbackCount={feedbacks.filter((fb) => fb.targetPushId === push.id).length}
+                    feedbackCount={portalFeedbacks.filter((fb) => fb.targetPushId === push.id).length}
                     key={push.id}
                     onMergeUp={handleMergeUp}
                     onSelect={() => setSelectedPushId(push.id === selectedPushId ? null : push.id)}
@@ -313,7 +390,7 @@ export function App() {
                     onVisibilityChange={setCommentVisibility}
                     parentKey={parentGroup?.key}
                     push={push}
-                    pushFeedbacks={feedbacks.filter((fb) => fb.targetPushId === push.id)}
+                    pushFeedbacks={portalFeedbacks.filter((fb) => fb.targetPushId === push.id)}
                     selected={push.id === selectedPushId}
                     t={t}
                   />
@@ -373,7 +450,7 @@ export function App() {
                   <h3 style={{ margin: 0, fontSize: 12 }}>{t("compile.attachedSignals")}</h3>
                 </div>
                 {compiledReport.attachedPushIds.map((pid) => {
-                  const p = pushes.find((push) => push.id === pid);
+                  const p = portalPushes.find((push) => push.id === pid);
                   if (!p) return null;
                   return (
                     <div className="attached-signal-row" key={pid}>
@@ -702,12 +779,29 @@ type TopicGroupDraft = {
 
 const topicLevelOrder: TopicLevel[] = ["L1", "L2", "L3"];
 
-function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: string; t: TFunction }) {
-  const [groups, setGroups] = useState<TopicGroup[]>(seedTopicGroups);
-  const [selectedKey, setSelectedKey] = useState(initialSelectedKey ?? seedTopicGroups[0]?.key ?? "");
-  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => topicKeysWithChildren(seedTopicGroups));
+function TopicGroupAdmin({
+  groups,
+  initialSelectedKey,
+  launchToken,
+  mode,
+  onGroupsChange,
+  onSelectedKeyChange,
+  openDetailOnLaunch = false,
+  t
+}: {
+  groups: TopicGroup[];
+  initialSelectedKey?: string;
+  launchToken?: number;
+  mode: "topicSetup" | "superAdmin";
+  onGroupsChange: Dispatch<SetStateAction<TopicGroup[]>>;
+  onSelectedKeyChange: (key: string) => void;
+  openDetailOnLaunch?: boolean;
+  t: TFunction;
+}) {
+  const [selectedKey, setSelectedKey] = useState(initialSelectedKey ?? groups[0]?.key ?? "");
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => topicKeysWithChildren(groups));
   const [query, setQuery] = useState("");
-  const [detailOpen, setDetailOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(openDetailOnLaunch);
   const selectedGroup = groups.find((g) => g.key === selectedKey) ?? groups[0];
   const [draft, setDraft] = useState<TopicGroupDraft>(() =>
     selectedGroup ? toTopicGroupDraft(selectedGroup) : emptyTopicGroupDraft()
@@ -717,12 +811,22 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
   });
 
   useEffect(() => {
-    if (!selectedGroup && groups[0]) setSelectedKey(groups[0].key);
+    if (!selectedGroup && groups[0]) {
+      setSelectedKey(groups[0].key);
+      onSelectedKeyChange(groups[0].key);
+    }
   }, [groups, selectedGroup]);
 
   useEffect(() => {
     if (selectedGroup) setDraft(toTopicGroupDraft(selectedGroup));
   }, [selectedGroup?.id, selectedGroup?.key]);
+
+  useEffect(() => {
+    if (initialSelectedKey && groups.some((group) => group.key === initialSelectedKey)) {
+      setSelectedKey(initialSelectedKey);
+    }
+    setDetailOpen(openDetailOnLaunch);
+  }, [launchToken]);
 
   useEffect(() => {
     if (!selectedGroup) return;
@@ -737,11 +841,13 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
     ? groups.find((g) => g.key === selectedGroup.parentKey)
     : undefined;
   const canInsertChild = Boolean(selectedGroup && nextTopicLevel(selectedGroup.level));
+  const isSuperAdmin = mode === "superAdmin";
 
   function addRootTopic() {
     const group = createTopicGroup(groups);
-    setGroups((current) => [...current, group]);
+    onGroupsChange((current) => [...current, group]);
     setSelectedKey(group.key);
+    onSelectedKeyChange(group.key);
     setExpandedKeys((current) => new Set([...current, group.key]));
     setDetailOpen(true);
     setNotice({ key: "admin.notice.addedRoot" });
@@ -754,8 +860,9 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
     if (!level) { setNotice({ key: "admin.notice.l3NoChildren" }); return; }
     /* v8 ignore stop */
     const group = createTopicGroup(groups, selectedGroup);
-    setGroups((current) => [...current, group]);
+    onGroupsChange((current) => [...current, group]);
     setSelectedKey(group.key);
+    onSelectedKeyChange(group.key);
     setExpandedKeys((current) => new Set([...current, selectedGroup.key]));
     setDetailOpen(true);
     setNotice({ key: "admin.notice.insertedChild", values: { level, parentKey: selectedGroup.key } });
@@ -825,7 +932,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
             }
           : undefined
     };
-    setGroups((current) => {
+    onGroupsChange((current) => {
       const renamed = current.map((g) => {
         if (g.id === selectedGroup.id) return nextGroup;
         return {
@@ -837,6 +944,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
       return syncSubtopicContributors(recalculateTopicLevels(renamed));
     });
     setSelectedKey(nextKey);
+    onSelectedKeyChange(nextKey);
     setNotice({ key: "admin.notice.saved" });
   }
 
@@ -888,8 +996,9 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
     if (children.length > 0) { setNotice({ key: "admin.notice.deleteChildrenFirst" }); return; }
     const remaining = groups.filter((g) => g.id !== selectedGroup.id);
     const fallback = parentGroup ?? remaining[0];
-    setGroups(remaining);
+    onGroupsChange(remaining);
     setSelectedKey(fallback?.key ?? "");
+    if (fallback) onSelectedKeyChange(fallback.key);
     setDetailOpen(false);
     setNotice({ key: "admin.notice.deleted", values: { key: selectedGroup.key } });
   }
@@ -904,11 +1013,12 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
 
   function openTopicGroupDetail(key: string) {
     setSelectedKey(key);
+    onSelectedKeyChange(key);
     setDetailOpen(true);
   }
 
   return (
-    <section className="topic-admin" aria-label={t("admin.aria")}>
+    <section className={`topic-admin ${isSuperAdmin ? "super-admin-view" : "topic-setup-view"}`} aria-label={t(isSuperAdmin ? "superAdmin.aria" : "admin.aria")}>
       {!detailOpen ? (
         <section className="topic-tree-panel topic-list-page">
           <div className="topic-panel-head">
@@ -950,100 +1060,120 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
         </section>
       ) : (
         <section className="topic-settings-panel topic-detail-page">
-          <button className="secondary-button topic-back-button" onClick={() => setDetailOpen(false)} type="button">
-            <ArrowLeft size={15} />
-            {t("admin.backToList")}
-          </button>
+          {isSuperAdmin && (
+            <button className="secondary-button topic-back-button" onClick={() => setDetailOpen(false)} type="button">
+              <ArrowLeft size={15} />
+              {t("admin.backToList")}
+            </button>
+          )}
 
           {selectedGroup ? (
             <>
-              <div className="topic-settings-head">
+              <div className="topic-setup-hero">
                 <div>
-                  <p className="eyebrow">{t("admin.settingsEyebrow", { level: selectedGroup.level })}</p>
+                  <p className="eyebrow">
+                    {isSuperAdmin ? t("admin.settingsEyebrow", { level: selectedGroup.level }) : t("topicSetup.eyebrow")}
+                  </p>
                   <h2>{selectedGroup.name}</h2>
+                  <p>{t("topicSetup.description")}</p>
+                </div>
+                <div className="setup-stage-strip" aria-label={t("topicSetup.sequence.aria")}>
+                  <span>{t("topicSetup.sequence.define")}</span>
+                  <span>{t("topicSetup.sequence.contributors")}</span>
+                  <span>{t("topicSetup.sequence.routes")}</span>
                 </div>
               </div>
               <div className="topic-toolbar">
-                <button className="secondary-button" disabled={!canInsertChild} onClick={insertChildTopic} type="button">
-                  <Plus size={15} />
-                  {t("admin.insertChild")}
-                </button>
+                {isSuperAdmin && (
+                  <button className="secondary-button" disabled={!canInsertChild} onClick={insertChildTopic} type="button">
+                    <Plus size={15} />
+                    {t("admin.insertChild")}
+                  </button>
+                )}
                 <button className="secondary-button" onClick={saveTopicGroup} type="button">
                   <Save size={15} />
                   {t("admin.save")}
                 </button>
-                <button className="danger-button" onClick={deleteTopicGroup} type="button">
-                  <Trash2 size={15} />
-                  {t("admin.delete")}
-                </button>
+                {isSuperAdmin && (
+                  <button className="danger-button" onClick={deleteTopicGroup} type="button">
+                    <Trash2 size={15} />
+                    {t("admin.delete")}
+                  </button>
+                )}
               </div>
               <div className="topic-notice">{t(notice.key, notice.values)}</div>
-              <div className="topic-form-grid">
-                <label>
-                  <span>{t("admin.form.topicIdKey")}</span>
-                  <input value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} />
-                </label>
-                <label>
-                  <span>{t("admin.form.name")}</span>
-                  <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-                </label>
-                <label>
-                  <span>{t("admin.form.theme")}</span>
-                  <input value={draft.theme} onChange={(e) => setDraft({ ...draft, theme: e.target.value })} />
-                </label>
-                <label>
-                  <span>{t("admin.form.metrics")}</span>
-                  <input value={draft.metricsText} onChange={(e) => setDraft({ ...draft, metricsText: e.target.value })} />
-                </label>
-                <label>
-                  <span>{t("admin.form.level")}</span>
-                  <input readOnly value={selectedGroup.level} />
-                </label>
-                <label>
-                  <span>{t("admin.form.parent")}</span>
-                  <select
-                    aria-label={t("admin.parent.aria")}
-                    value={draft.parentKey}
-                    onChange={(e) => setDraft({ ...draft, parentKey: e.target.value, mergeTargetKey: e.target.value })}
-                    style={{ background: "#ffffff", border: "1px solid #d8dee8", borderRadius: 8, minHeight: 40, padding: "9px 10px" }}
-                  >
-                    <option value="">{t("admin.form.root")}</option>
-                    {groups
-                      .filter((group) => group.id !== selectedGroup.id)
-                      .map((group) => (
-                        <option key={group.id} value={group.key}>{group.key}</option>
+              <section className="topic-settings-card">
+                <div className="topic-settings-card-head">
+                  <div>
+                    <h3>{t("topicSetup.definition.title")}</h3>
+                    <p>{t("topicSetup.definition.description")}</p>
+                  </div>
+                </div>
+                <div className="topic-form-grid">
+                  <label>
+                    <span>{t("admin.form.topicIdKey")}</span>
+                    <input value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} />
+                  </label>
+                  <label>
+                    <span>{t("admin.form.name")}</span>
+                    <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                  </label>
+                  <label className="topic-goal-field">
+                    <span>{t("admin.form.theme")}</span>
+                    <input value={draft.theme} onChange={(e) => setDraft({ ...draft, theme: e.target.value })} />
+                  </label>
+                  <label>
+                    <span>{t("admin.form.metrics")}</span>
+                    <input value={draft.metricsText} onChange={(e) => setDraft({ ...draft, metricsText: e.target.value })} />
+                  </label>
+                  <label>
+                    <span>{t("admin.form.level")}</span>
+                    <input readOnly value={selectedGroup.level} />
+                  </label>
+                  <label>
+                    <span>{t("admin.form.parent")}</span>
+                    <select
+                      aria-label={t("admin.parent.aria")}
+                      value={draft.parentKey}
+                      onChange={(e) => setDraft({ ...draft, parentKey: e.target.value, mergeTargetKey: e.target.value })}
+                    >
+                      <option value="">{t("admin.form.root")}</option>
+                      {groups
+                        .filter((group) => group.id !== selectedGroup.id)
+                        .map((group) => (
+                          <option key={group.id} value={group.key}>{group.key}</option>
+                        ))}
+                    </select>
+                  </label>
+                  <label>
+                    <span>{t("admin.form.mergeTarget")}</span>
+                    <input
+                      readOnly
+                      value={draft.parentKey || t("admin.form.root")}
+                    />
+                  </label>
+                  <label>
+                    <span>{t("admin.form.picOwner")}</span>
+                    <input value={draft.pic} onChange={(e) => setDraft({ ...draft, pic: e.target.value })} />
+                  </label>
+                  <label>
+                    <span>{t("admin.form.cadence")}</span>
+                    <select
+                      value={draft.cadence}
+                      onChange={(e) => setDraft({ ...draft, cadence: e.target.value as TopicCadence })}
+                    >
+                      {(Object.keys(cadenceLabelKeys) as TopicCadence[]).map((c) => (
+                        <option key={c} value={c}>{t(cadenceLabelKeys[c])}</option>
                       ))}
-                  </select>
-                </label>
-                <label>
-                  <span>{t("admin.form.mergeTarget")}</span>
-                  <input
-                    readOnly
-                    value={draft.parentKey}
-                  />
-                </label>
-                <label>
-                  <span>{t("admin.form.picOwner")}</span>
-                  <input value={draft.pic} onChange={(e) => setDraft({ ...draft, pic: e.target.value })} />
-                </label>
-                <label>
-                  <span>{t("admin.form.cadence")}</span>
-                  <select
-                    value={draft.cadence}
-                    onChange={(e) => setDraft({ ...draft, cadence: e.target.value as TopicCadence })}
-                    style={{ background: "#ffffff", border: "1px solid #d8dee8", borderRadius: 8, minHeight: 40, padding: "9px 10px" }}
-                  >
-                    {(Object.keys(cadenceLabelKeys) as TopicCadence[]).map((c) => (
-                      <option key={c} value={c}>{t(cadenceLabelKeys[c])}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="topic-description-field">
-                  <span>{t("admin.form.description")}</span>
-                  <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
-                </label>
-              </div>
-              <section className="member-key-section">
+                    </select>
+                  </label>
+                  <label className="topic-description-field">
+                    <span>{t("admin.form.description")}</span>
+                    <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+                  </label>
+                </div>
+              </section>
+              <section className="topic-settings-card member-key-section">
                 <div className="member-key-head">
                   <div>
                     <h3>{t("admin.contributors.title")}</h3>
@@ -1112,7 +1242,7 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
                   ))}
                 </div>
               </section>
-              <section className="template-section">
+              <section className="topic-settings-card template-section">
                 <div className="member-key-head">
                   <div>
                     <h3>{t("admin.template.title")}</h3>
@@ -1327,6 +1457,11 @@ function topicAncestorKeys(group: TopicGroup, groups: TopicGroup[]): string[] {
     parentKey = groups.find((g) => g.key === parentKey)?.parentKey;
   }
   return ancestors;
+}
+
+function formatPortalTimestamp(date = new Date()): string {
+  const pad = (value: number) => value.toString().padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
 function topicGroupBreadcrumb(group: TopicGroup, groups: TopicGroup[]): string[] {

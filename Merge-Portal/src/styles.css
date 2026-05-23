@@ -49,7 +49,7 @@ button {
   border-radius: 8px;
   display: grid;
   gap: 16px;
-  grid-template-columns: minmax(220px, 1fr) auto auto auto;
+  grid-template-columns: minmax(220px, 1fr) auto auto auto auto auto;
   padding: 14px 16px;
 }
 
@@ -93,20 +93,56 @@ h3 {
   gap: 8px;
 }
 
-.settings-entry {
+.settings-entry,
+.super-admin-entry {
   align-items: center;
   background: #f7f9fc;
   border: 1px solid #dce2eb;
-  border-radius: 999px;
   color: #475467;
   display: inline-flex;
-  height: 34px;
   justify-content: center;
+}
+
+.settings-entry {
+  border-radius: 999px;
+  height: 34px;
   width: 34px;
 }
 
+.super-admin-entry {
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 850;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 11px;
+  white-space: nowrap;
+}
+
+.topic-setup-entry {
+  align-items: center;
+  background: #1f2937;
+  border: 1px solid #1f2937;
+  border-radius: 8px;
+  color: #ffffff;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 850;
+  gap: 7px;
+  min-height: 34px;
+  padding: 7px 11px;
+  white-space: nowrap;
+}
+
+.topic-setup-entry:hover {
+  background: #111827;
+  border-color: #111827;
+}
+
 .settings-entry:hover,
-.settings-entry.active {
+.settings-entry.active,
+.super-admin-entry:hover,
+.super-admin-entry.active {
   background: #ffffff;
   border-color: #b9c4d6;
   color: var(--ink);
@@ -1646,6 +1682,11 @@ textarea {
   margin-top: 14px;
 }
 
+.topic-setup-view .topic-settings-panel {
+  display: grid;
+  gap: 14px;
+}
+
 .thin-surface {
   background: var(--panel);
   border: 1px solid var(--border);
@@ -1868,6 +1909,46 @@ textarea {
   padding: 14px;
 }
 
+.topic-setup-hero {
+  align-items: flex-start;
+  background: #f8fafc;
+  border: 1px solid #e3e7ee;
+  border-radius: 8px;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: 16px;
+}
+
+.topic-setup-hero p:last-child {
+  color: #344054;
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 8px 0 0;
+  max-width: 720px;
+}
+
+.setup-stage-strip {
+  display: grid;
+  gap: 8px;
+  min-width: 260px;
+}
+
+.setup-stage-strip span {
+  background: #ffffff;
+  border: 1px solid #dfe5ee;
+  border-radius: 8px;
+  color: #344054;
+  font-size: 12px;
+  font-weight: 850;
+  padding: 9px 10px;
+}
+
+.setup-stage-strip span:first-child {
+  border-color: #b8cdfd;
+  color: var(--blue);
+}
+
 .topic-tree-panel {
   min-height: calc(100vh - 166px);
 }
@@ -2022,6 +2103,27 @@ textarea {
   margin-top: 12px;
 }
 
+.topic-settings-card {
+  background: #ffffff;
+  border: 1px solid #e2e7ef;
+  border-radius: 8px;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+}
+
+.topic-settings-card-head {
+  display: grid;
+  gap: 4px;
+}
+
+.topic-settings-card-head p {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0;
+}
+
 .small-action-button,
 .secondary-button,
 .danger-button {
@@ -2083,6 +2185,7 @@ textarea {
 }
 
 .topic-form-grid input,
+.topic-form-grid select,
 .topic-form-grid textarea {
   background: #ffffff;
   border: 1px solid #d8dee8;
@@ -2107,12 +2210,13 @@ textarea {
   grid-column: 1 / -1;
 }
 
+.topic-goal-field {
+  grid-column: 1 / -1;
+}
+
 .member-key-section {
-  border-top: 1px solid #e7ebf2;
   display: grid;
   gap: 12px;
-  margin-top: 16px;
-  padding-top: 16px;
 }
 
 .member-key-head {
@@ -2191,11 +2295,8 @@ textarea {
 }
 
 .template-section {
-  border-top: 1px solid #e7ebf2;
   display: grid;
   gap: 12px;
-  margin-top: 16px;
-  padding-top: 16px;
 }
 
 .template-grid {
@@ -2273,6 +2374,7 @@ textarea {
   .workbench,
   .synthesis-overview,
   .topic-group-layout,
+  .topic-setup-hero,
   .topic-panel-head,
   .topic-settings-head,
   .feedback-event-head,

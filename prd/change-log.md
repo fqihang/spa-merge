@@ -2,6 +2,8 @@
 
 ## 2026-05-23
 
+- Added a visible Merge Portal Topic setup entry and split the admin boundary: the Topic Desk now has a direct `Configure Topic` action for the selected Topic, ordinary setup opens a focused current-Topic settings page, and the full all-Topic tree is treated as a temporary top-right `Super Admin` view during development. The Settings tree should use clear `New Topic` creation copy instead of exposing only level jargon.
+- Incorporated the "需求调研" Merge Portal experience review into the V0 contract: Topic Settings must share state with the Desk, parent Topic summary counts and Cowork lists must use the same descendant-inclusive scope, and comment plus upward-merge actions must produce stateful feedback/notice events for later SPA pullback.
 - Clarified Merge Portal setup-first Topic management: Settings begins by defining a Topic with theme/name, optional metrics, optional parent Topic, and contributors. Contributors use the extensible role enum `pic`, `member`, and `subtopic`; parent assignment turns a child Topic into a `subtopic` contributor and must reject cycles or trees deeper than the configurable default max depth of 3.
 - Defined Merge Portal contributor route-key allocation: after Topic setup, every contributor, including PICs, members, and subtopics, receives a Portal-generated route key compatible with the existing `merge-t-<domain>-<topic>-<member-id>` SPA pairing and clipboard handoff flow.
 - Added Topic report template management: PICs can upload offline templates, AI parses them into Markdown and generates editable prompt/skill instructions stored under Topic Settings for future SPA report drafts and Merge Portal synthesis.
