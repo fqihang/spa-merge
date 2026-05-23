@@ -40,7 +40,6 @@ const requiredDataTerms = [
 
 const requiredUiTranslations = [
   "Topic Desk",
-  "My Activity",
   "Topic Setup",
   "Super Admin",
   "Topic Group",
@@ -70,9 +69,7 @@ const requiredUiTranslations = [
   "Propagates to upstream",
   "Pending pull",
   "No reports in this topic yet",
-  "No signals in this topic yet",
-  "Received",
-  "Sent"
+  "No signals in this topic yet"
 ];
 
 const requiredAppTerms = [
@@ -103,7 +100,6 @@ const requiredI18nTerms = [
   'code: "en"',
   'code: "id"',
   '"surface.desk.title"',
-  '"surface.activity.title"',
   '"surface.topicSetup.title"',
   '"surface.superAdmin.title"',
   '"topicSetup.open"',
@@ -117,13 +113,23 @@ const requiredI18nTerms = [
   '"compile.section.title"',
   '"compile.generate"',
   '"compile.attachedSignals"',
-  '"activity.received"',
-  '"activity.sent"',
   '"admin.contributors.pushRoute"',
   '"admin.template.prompt"'
 ];
 
 const requiredDecisionTerms = [];
+
+const prohibitedAppTerms = [
+  "ActivitySurface",
+  "ActivityTab",
+  'surface === "activity"'
+];
+
+const prohibitedI18nTerms = [
+  '"surface.activity.title"',
+  '"nav.activity"',
+  '"activity.received"'
+];
 
 for (const term of requiredDataTerms) {
   assert.ok(data.includes(term), `Missing data invariant: ${term}`);
@@ -143,6 +149,14 @@ for (const term of requiredI18nTerms) {
 
 for (const term of requiredDecisionTerms) {
   assert.ok(i18n.includes(term), `Missing decision outcome invariant: ${term}`);
+}
+
+for (const term of prohibitedAppTerms) {
+  assert.ok(!app.includes(term), `Deprecated Activity app invariant still present: ${term}`);
+}
+
+for (const term of prohibitedI18nTerms) {
+  assert.ok(!i18n.includes(term), `Deprecated Activity translation invariant still present: ${term}`);
 }
 
 assert.ok(

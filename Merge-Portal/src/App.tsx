@@ -11,8 +11,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  Trash2,
-  Zap
+  Trash2
 } from "lucide-react";
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { compiledReports, feedbacks, pushes, topicGroups as seedTopicGroups } from "./data";
@@ -44,9 +43,8 @@ import type {
   TopicContributor
 } from "./types";
 
-type Surface = "desk" | "activity" | "topicSetup" | "superAdmin";
+type Surface = "desk" | "topicSetup" | "superAdmin";
 type InboxTab = "reports" | "signals";
-type ActivityTab = "received" | "sent";
 
 const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
   idea: "push.kind.idea",
@@ -58,7 +56,6 @@ const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
 
 const surfaceTitleKeys: Record<Surface, I18nKey> = {
   desk: "surface.desk.title",
-  activity: "surface.activity.title",
   topicSetup: "surface.topicSetup.title",
   superAdmin: "surface.superAdmin.title"
 };
@@ -77,7 +74,6 @@ export function App() {
   const [draftBody, setDraftBody] = useState<string>("");
   const [newComment, setNewComment] = useState("");
   const [commentVisibility, setCommentVisibility] = useState<"private" | "topic_visible">("private");
-  const [activityTab, setActivityTab] = useState<ActivityTab>("received");
 
   useEffect(() => { persistLanguage(language); }, [language]);
 
@@ -111,11 +107,6 @@ export function App() {
   const pushFeedbacks = useMemo(
     () => (selectedPush ? portalFeedbacks.filter((fb) => fb.targetPushId === selectedPush.id) : []),
     [portalFeedbacks, selectedPush]
-  );
-
-  const scopedFeedbacks = useMemo(
-    () => portalFeedbacks.filter((fb) => scopedKeys.has(fb.targetTopicKey)),
-    [portalFeedbacks, scopedKeys]
   );
 
   const inboxSummary = useMemo(() => {
@@ -247,13 +238,21 @@ export function App() {
           </label>
           <span>{topicBreadcrumb}</span>
         </div>
-        {(surface === "desk" || surface === "activity") && (
+        {surface === "desk" && (
           <div className="push-summary" aria-label="Inbox summary">
             <StatusPill label={t("scope.summary.reports")} value={inboxSummary.reports} tone="blue" />
             <StatusPill label={t("scope.summary.signals")} value={inboxSummary.signals} tone="amber" />
             <StatusPill label={t("scope.summary.feedback")} value={inboxSummary.pendingFeedback} tone="red" />
           </div>
         )}
+        <button
+          className={`desk-entry ${surface === "desk" ? "active" : ""}`}
+          onClick={() => setSurface("desk")}
+          type="button"
+        >
+          <GitMerge size={16} />
+          {t("nav.desk")}
+        </button>
         <button
           className="topic-setup-entry"
           onClick={openTopicSetup}
@@ -283,25 +282,6 @@ export function App() {
         </button>
       </header>
 
-      <nav className="secondary-lens-bar" aria-label={t("nav.aria")}>
-        <button
-          className={surface === "desk" ? "active primary" : "primary"}
-          onClick={() => setSurface("desk")}
-          type="button"
-        >
-          <GitMerge size={16} />
-          {t("nav.desk")}
-        </button>
-        <button
-          className={surface === "activity" ? "active" : ""}
-          onClick={() => setSurface("activity")}
-          type="button"
-        >
-          <Zap size={16} />
-          {t("nav.activity")}
-        </button>
-      </nav>
-
       {surface === "topicSetup" || surface === "superAdmin" ? (
         <TopicGroupAdmin
           groups={topicGroups}
@@ -311,14 +291,6 @@ export function App() {
           onGroupsChange={setTopicGroups}
           onSelectedKeyChange={chooseTopicGroup}
           openDetailOnLaunch={adminLaunch.detailOpen}
-          t={t}
-        />
-      ) : surface === "activity" ? (
-        <ActivitySurface
-          activityTab={activityTab}
-          feedbacks={scopedFeedbacks}
-          onTabChange={setActivityTab}
-          pushes={portalPushes}
           t={t}
         />
       ) : (
@@ -650,96 +622,6 @@ function PushCard({
               </div>
             )}
           </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ActivitySurface({
-  activityTab,
-  feedbacks: allFeedbacks,
-  onTabChange,
-  pushes: allPushes,
-  t
-}: {
-  activityTab: ActivityTab;
-  feedbacks: Feedback[];
-  onTabChange: (tab: ActivityTab) => void;
-  pushes: Push[];
-  t: TFunction;
-}) {
-  const received = allFeedbacks.filter((fb) => fb.propagatesToUpstream || fb.pullStatus === "pending");
-  const sent = allFeedbacks.filter((fb) => fb.kind === "comment");
-  const displayList = activityTab === "received" ? received : sent;
-
-  return (
-    <div className="activity-surface" aria-label={t("surface.activity.title")}>
-      <div>
-        <p className="eyebrow">{t("app.eyebrow")}</p>
-        <h2>{t("surface.activity.title")}</h2>
-      </div>
-      <div className="activity-tabs" role="tablist">
-        <button
-          aria-selected={activityTab === "received"}
-          className={activityTab === "received" ? "active" : ""}
-          onClick={() => onTabChange("received")}
-          role="tab"
-          type="button"
-        >
-          {t("activity.received")}
-          {received.length > 0 && (
-            <span style={{ background: "#eaf1ff", borderRadius: 999, color: "var(--blue)", fontSize: 11, fontWeight: 850, marginLeft: 6, padding: "2px 6px" }}>
-              {received.length}
-            </span>
-          )}
-        </button>
-        <button
-          aria-selected={activityTab === "sent"}
-          className={activityTab === "sent" ? "active" : ""}
-          onClick={() => onTabChange("sent")}
-          role="tab"
-          type="button"
-        >
-          {t("activity.sent")}
-        </button>
-      </div>
-
-      {displayList.length === 0 ? (
-        <div className="empty-state compact">{t("activity.empty")}</div>
-      ) : (
-        <div className="activity-list">
-          {displayList.map((fb) => {
-            const targetPush = allPushes.find((p) => p.id === fb.targetPushId);
-            return (
-              <div className="activity-card" key={fb.id}>
-                <div className="activity-card-head">
-                  <strong style={{ fontSize: 13 }}>
-                    {t("activity.feedback.from", { name: fb.authorDisplayName })}
-                  </strong>
-                  <span className={`feedback-pull-chip ${fb.pullStatus}`}>
-                    {t(`feedback.pull.${fb.pullStatus}` as I18nKey)}
-                  </span>
-                </div>
-                {targetPush && (
-                  <div style={{ color: "var(--muted)", fontSize: 12 }}>
-                    {t("activity.feedback.on", { title: targetPush.title })}
-                  </div>
-                )}
-                <p style={{ color: "#344054", fontSize: 13, lineHeight: 1.45, margin: 0 }}>
-                  {fb.body}
-                </p>
-                <div style={{ color: "var(--muted)", fontSize: 11 }}>
-                  {fb.createdAt} · {fb.targetTopicKey}
-                  {fb.propagatesToUpstream && (
-                    <span style={{ color: "var(--green)", fontWeight: 850, marginLeft: 8 }}>
-                      ↑ {t("feedback.propagates")}
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
         </div>
       )}
     </div>

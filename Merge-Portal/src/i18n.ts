@@ -13,7 +13,6 @@ const en = {
   "language.selector.aria": "Interface language",
   "app.eyebrow": "Merge Portal",
   "surface.desk.title": "Topic Desk",
-  "surface.activity.title": "My Activity",
   "surface.topicSetup.title": "Topic Setup",
   "surface.superAdmin.title": "Super Admin",
 
@@ -44,9 +43,7 @@ const en = {
   "cadence.monthly": "Monthly",
   "cadence.ondemand": "On demand",
 
-  "nav.aria": "Surface navigation",
   "nav.desk": "Desk",
-  "nav.activity": "Activity",
 
   "scope.summary.reports": "Reports",
   "scope.summary.signals": "Signals",
@@ -104,12 +101,6 @@ const en = {
   "compile.mergeUp": "Merge Up to {target}",
   "compile.empty": "No compiled report for this period yet",
   "compile.placeholder": "Write or generate a compiled report draft...",
-
-  "activity.received": "Received",
-  "activity.sent": "Sent",
-  "activity.empty": "No activity yet",
-  "activity.feedback.from": "From {name}",
-  "activity.feedback.on": "On: {title}",
 
   "empty.noTopicGroupSelected": "No Topic Group selected",
   "empty.noSelection": "No selection",
@@ -213,7 +204,6 @@ const zh = {
   "language.selector.aria": "界面语言",
   "app.eyebrow": "Merge Portal",
   "surface.desk.title": "话题工作台",
-  "surface.activity.title": "我的动态",
   "surface.topicSetup.title": "Topic 设置",
   "surface.superAdmin.title": "超级管理员",
 
@@ -244,9 +234,7 @@ const zh = {
   "cadence.monthly": "每月",
   "cadence.ondemand": "按需",
 
-  "nav.aria": "页面导航",
   "nav.desk": "工作台",
-  "nav.activity": "动态",
 
   "scope.summary.reports": "汇报",
   "scope.summary.signals": "信号",
@@ -304,12 +292,6 @@ const zh = {
   "compile.mergeUp": "向上 Merge 到 {target}",
   "compile.empty": "本周期暂无编译汇报",
   "compile.placeholder": "编写或生成编译汇报草稿...",
-
-  "activity.received": "收到的",
-  "activity.sent": "发出的",
-  "activity.empty": "暂无动态",
-  "activity.feedback.from": "来自 {name}",
-  "activity.feedback.on": "关于：{title}",
 
   "empty.noTopicGroupSelected": "未选择 Topic Group",
   "empty.noSelection": "未选择",
@@ -410,7 +392,6 @@ const id = {
   "language.selector.aria": "Bahasa antarmuka",
   "app.eyebrow": "Merge Portal",
   "surface.desk.title": "Meja Topik",
-  "surface.activity.title": "Aktivitas Saya",
   "surface.topicSetup.title": "Setup Topik",
   "surface.superAdmin.title": "Super Admin",
 
@@ -441,9 +422,7 @@ const id = {
   "cadence.monthly": "Bulanan",
   "cadence.ondemand": "Sesuai kebutuhan",
 
-  "nav.aria": "Navigasi halaman",
   "nav.desk": "Meja",
-  "nav.activity": "Aktivitas",
 
   "scope.summary.reports": "Laporan",
   "scope.summary.signals": "Sinyal",
@@ -501,12 +480,6 @@ const id = {
   "compile.mergeUp": "Merge ke Atas ke {target}",
   "compile.empty": "Belum ada laporan terkompilasi untuk periode ini",
   "compile.placeholder": "Tulis atau buat draft laporan terkompilasi...",
-
-  "activity.received": "Diterima",
-  "activity.sent": "Dikirim",
-  "activity.empty": "Belum ada aktivitas",
-  "activity.feedback.from": "Dari {name}",
-  "activity.feedback.on": "Tentang: {title}",
 
   "empty.noTopicGroupSelected": "Belum ada Topic Group yang dipilih",
   "empty.noSelection": "Belum ada pilihan",

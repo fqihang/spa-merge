@@ -20,7 +20,7 @@ The primary portal user is the Group PIC. The PIC does not open the product to b
 
 Redesign Merge Portal V0 around a single default workspace: `PIC Synthesis Desk`.
 
-The desk puts the weekly synthesis output in the center, source material in a left rail, and contextual review/feedback/action controls in a right rail. Signals are not a peer homepage tab; they are source inputs. Feedback is not a creation page; it is a tracking lens. Admin remains a settings utility.
+The desk puts the weekly synthesis output in the center, source material in a left rail, and contextual review/feedback/action controls in a right rail. Signals are not a peer homepage tab; they are source inputs. The former Activity/Feedback page is removed from current V0 while feedback gets a new design. Admin remains a settings utility.
 
 ### Target Users
 
@@ -46,7 +46,7 @@ The desk puts the weekly synthesis output in the center, source material in a le
 | Metric | Current Baseline | Target | Timeline |
 | --- | --- | --- | --- |
 | PIC synthesis orientation | Prototype has multiple peer tabs | PIC can identify target weekly output and weak sections within 10 seconds | Next prototype loop |
-| Feedback context correctness | Feedback can appear as a page/lens | 90%+ feedback creation starts from selected signal/report section | V0 usability test |
+| Feedback context correctness | Feedback can appear as a page/lens | 90%+ feedback creation starts from selected signal/report section, with no current top-level Activity/Feedback page | V0 usability test |
 | Source-to-output traceability | Partial | Every accepted synthesis section shows source member/report/signal provenance | V0 pilot |
 | Member portal dependency | Undefined | Member can complete push/pull/compile loop mostly in SPA without opening portal | V0 pilot |
 
@@ -79,7 +79,7 @@ See `Merge-Portal/docs/user-stories.md` for detailed acceptance criteria.
 - Rename/reframe the default workspace as `PIC Synthesis Desk`.
 - Make the center of the default page the weekly synthesis output and template-section coverage.
 - Move `Signals` from a top-level peer page into a source lane/filter inside the PIC desk.
-- Keep `Feedback` as a tracking lens only; feedback creation happens from selected signal/report-section context.
+- Remove `Activity` / `Feedback` as a current top-level lens; feedback creation and display stay in selected signal/report-section context until the new feedback design is defined.
 - Keep `Actions` as an output lens for accepted action proposals/contracts, not a main creation page.
 - Keep Admin/Settings behind a utility entry.
 - Show the SPA push/pull contract where relevant: push route, `POST /merge-requests`, `GET /feedbacks`, target local signal id, cursor, and compile/archive next step.
@@ -108,7 +108,7 @@ See `Merge-Portal/docs/user-stories.md` for detailed acceptance criteria.
 - The default route opens `PIC Synthesis Desk`.
 - Primary daily work surface must not show full Topic Group tree, generic dashboard cards, or member portal content.
 - Source inputs are lanes/filters inside the desk, not equal homepage destinations.
-- Feedback and Actions are secondary lenses.
+- Actions are a secondary lens; feedback remains attached to selected source context until the new feedback design is defined.
 
 #### FR-2: PIC Synthesis Desk
 
@@ -135,8 +135,8 @@ See `Merge-Portal/docs/user-stories.md` for detailed acceptance criteria.
 
 - Comments are attached to the selected signal or weekly section.
 - Comments that should return to the contributor emit `FeedbackEvent` records.
-- Feedback creation must not require visiting the Feedback tracking lens.
-- Feedback tracking lens opens the original source context.
+- Feedback creation must not require visiting a separate Activity/Feedback page.
+- Current V0 should not expose an Activity/Feedback tracking lens; future feedback design must preserve the original source context.
 
 #### FR-6: SPA Push/Pull Contract
 
@@ -177,7 +177,6 @@ PIC Synthesis Desk
     SPA push/pull contract
 
 Secondary Lenses
-  Feedback tracking
   Outcomes / Actions
 
 Admin Utility
@@ -247,7 +246,7 @@ Admin Utility
 | --- | --- | --- |
 | M1: PRD alignment | Approve this user-story-led redesign | Now |
 | M2: UI cleanup prototype | Rework navigation and layout into PIC Synthesis Desk | Next development loop |
-| M3: Stateful feedback loop | Create comment -> FeedbackEvent -> tracking lens state transition | After M2 |
+| M3: Stateful feedback loop | Create comment -> FeedbackEvent -> future feedback design state transition | After M2 |
 | M4: SPA contract simulation | Simulate push/pull/compile with fixture state | After M3 |
 | M5: Roll-up mode | Add child synthesis source mode for L3 -> L2 -> L1 | Later V0 |
 

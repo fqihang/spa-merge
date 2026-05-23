@@ -166,26 +166,15 @@ describe("Merge Portal App", () => {
     expect(draftTextarea.value.length).toBeGreaterThan(0);
   });
 
-  it("switches to Activity surface and shows received and sent feedbacks", async () => {
-    const { user } = renderPortal();
-
-    await user.click(screen.getByRole("button", { name: "Activity" }));
-    expect(screen.getByRole("heading", { level: 2, name: "My Activity" })).toBeInTheDocument();
-
-    const receivedTab = screen.getByRole("tab", { name: /Received/ });
-    expect(receivedTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByText(/add one concrete refund-risk case/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole("tab", { name: /Sent/ }));
-    expect(screen.getByText(/add one concrete refund-risk case/)).toBeInTheDocument();
-  });
-
   it("switches languages while preserving domain identifiers", async () => {
     const { user } = renderPortal();
     const languageSelect = screen.getByLabelText("Interface language");
 
+    expect(screen.queryByRole("button", { name: "Activity" })).not.toBeInTheDocument();
+
     await user.selectOptions(languageSelect, "zh");
     expect(screen.getByRole("heading", { level: 1, name: "话题工作台" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "动态" })).not.toBeInTheDocument();
     expect(screen.getAllByText("growth.checkout").length).toBeGreaterThan(0);
 
     await user.selectOptions(screen.getByLabelText("界面语言"), "id");

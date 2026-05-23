@@ -12,7 +12,7 @@ Merge Portal V0 is a PIC-first weekly synthesis cockpit for group work signals.
 - The user-facing default workspace should be `PIC Synthesis Desk`.
 - The product is not a collection of equal pages. It is a PIC synthesis tool with source lanes and secondary lenses.
 - `Signals` is an input lane/filter inside the synthesis desk, not a peer homepage destination.
-- `Feedback` is a tracking lens, not the primary creation surface.
+- `Activity` / `Feedback` is not a current top-level page or tracking lens; feedback will get a separate new design later.
 - `Actions` is an outcome lens for accepted action proposals/contracts, not the main place work begins.
 
 It has two primary input lanes:

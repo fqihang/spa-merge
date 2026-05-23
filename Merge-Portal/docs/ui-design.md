@@ -7,7 +7,7 @@ Status: draft
 
 2026-05-17 user-story-led redesign:
 
-The primary layout should be a `PIC Synthesis Desk`. The product should not read as four equal feature tabs. `Signals` becomes a source lane/filter inside the desk, `Feedback` becomes a tracking lens, and `Actions` becomes an outcome lens.
+The primary layout should be a `PIC Synthesis Desk`. The product should not read as four equal feature tabs. `Signals` becomes a source lane/filter inside the desk, `Actions` becomes an outcome lens, and the former `Activity` / `Feedback` tracking lens is removed from current V0 pending a new feedback design.
 
 2026-05-16 expert review correction:
 
@@ -31,7 +31,7 @@ Right Context Rail
   Contextual decisions / Signal comment feedback / Output impact preview / SPA push-pull contract
 
 Secondary Lenses
-  Feedback tracking / Outcomes
+  Outcomes
 
 Admin / Topic Group Settings
   Classic L1 / L2 / L3 tree / selected group settings
@@ -61,7 +61,7 @@ Feedback should be created in signal context first. A PIC or peer member comment
 Design requirements:
 
 - Show comments inside the selected signal/report-section detail or right context rail.
-- Keep the Feedback nav item as a tracking lens for unresolved or recently sent feedback, not the primary creation surface.
+- Do not expose a top-level `Activity` / `Feedback` lens in the current V0 UI. Feedback will return through a separate future design; for now it should stay attached to the selected report/signal context.
 - When feedback is pulled into SPA, it should render under the original local signal/thread with author identity.
 - After feedback appears locally, SPA should drive the next step through LLM compile into a new/revised idea or a close/archive recommendation.
 
@@ -102,8 +102,7 @@ Selecting a source item changes the selected context inside the synthesis desk. 
 - Two input lanes stay explicit as source lanes, but they should not dominate the information architecture.
 - Topic Group key stays visible as compact scope because it controls member routing and upward merge context.
 - Evidence and redaction are inspectable before acceptance.
-- Feedback is structured and routable.
-- Feedback is signal-native before it is a standalone page.
+- Feedback is structured, routable, and attached to source context until the new feedback design is defined.
 - Merge output is visible while the PIC reviews inputs.
 
 ## Avoid
@@ -117,4 +116,4 @@ Selecting a source item changes the selected context inside the synthesis desk. 
 - Showing the full Topic Group tree on the default homepage.
 - Making item queue review more important than weekly synthesis output.
 - Treating Signals as a primary destination equal to synthesis.
-- Treating Feedback as where feedback is created.
+- Treating Feedback or Activity as a current top-level destination.
