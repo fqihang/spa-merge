@@ -752,7 +752,6 @@ type TopicGroupDraft = {
   theme: string;
   metricsText: string;
   parentKey: string;
-  pic: string;
   contributors: TopicContributor[];
   description: string;
   mergeTargetKey: string;
@@ -900,7 +899,7 @@ function TopicGroupAdmin({
       metrics,
       parentKey: nextParentKey,
       level: parentValidation.level,
-      pic: draft.pic.trim() || "Unassigned",
+      pic: nextContributors.find((contributor) => contributor.role === "pic")?.name ?? "Unassigned",
       cadence: draft.cadence,
       memberCount: nextContributors.filter((contributor) => contributor.role !== "subtopic").length,
       contributors: nextContributors,
@@ -1121,10 +1120,6 @@ function TopicGroupAdmin({
                       value={draft.parentKey}
                     />
                   </div>
-                  <label>
-                    <span>{t("admin.form.picOwner")}</span>
-                    <input value={draft.pic} onChange={(e) => setDraft({ ...draft, pic: e.target.value })} />
-                  </label>
                   <label className="topic-description-field">
                     <span>{t("admin.form.description")}</span>
                     <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
@@ -1480,7 +1475,6 @@ function toTopicGroupDraft(group: TopicGroup): TopicGroupDraft {
     theme: group.theme,
     metricsText: group.metrics.join(", "),
     parentKey: group.parentKey ?? "",
-    pic: group.pic,
     contributors: group.contributors.map((m) => ({ ...m })),
     description: group.description,
     mergeTargetKey: group.mergeTargetKey ?? "",
@@ -1499,7 +1493,6 @@ function emptyTopicGroupDraft(): TopicGroupDraft {
     theme: "",
     metricsText: "",
     parentKey: "",
-    pic: "",
     contributors: [],
     description: "",
     mergeTargetKey: "",

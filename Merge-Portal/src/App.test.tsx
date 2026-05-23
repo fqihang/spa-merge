@@ -135,6 +135,7 @@ describe("Merge Portal App", () => {
     expect(screen.queryByText("Level")).not.toBeInTheDocument();
     expect(screen.queryByText("Merge up target")).not.toBeInTheDocument();
     expect(screen.queryByText("Report cadence")).not.toBeInTheDocument();
+    expect(screen.queryByText("PIC owner")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Search topic groups")).not.toBeInTheDocument();
   });
 

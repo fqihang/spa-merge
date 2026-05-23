@@ -50,7 +50,7 @@ describe("Merge Portal i18n", () => {
 
     expect(zh("surface.desk.title")).toBe("话题工作台");
     expect(id("surface.desk.title")).toBe("Meja Topik");
-    expect(zh("topicSetup.definition.description")).toBe("设置运营目标、可选指标、父 Topic 和 PIC。");
+    expect(zh("topicSetup.definition.description")).toBe("设置运营目标、可选指标和父 Topic。");
     expect(id("push.from", { name: "Kai" })).toBe("Dari Kai");
   });
 
