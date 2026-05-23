@@ -50,15 +50,15 @@ describe("Merge Portal i18n", () => {
 
     expect(zh("surface.desk.title")).toBe("话题工作台");
     expect(id("surface.desk.title")).toBe("Meja Topik");
-    expect(zh("scope.cadence", { cadence: "每周" })).toBe("节奏：每周");
+    expect(zh("topicSetup.definition.description")).toBe("设置运营目标、可选指标、父 Topic 和 PIC。");
     expect(id("push.from", { name: "Kai" })).toBe("Dari Kai");
   });
 
   it("leaves unresolved interpolation tokens in place", () => {
     const t = createTranslator("en");
 
-    expect(t("scope.cadence")).toBe("Cadence: {cadence}");
-    expect(t("scope.cadence", {})).toBe("Cadence: {cadence}");
+    expect(t("push.from")).toBe("From {name}");
+    expect(t("push.from", {})).toBe("From {name}");
   });
 
   it("falls back to English for a missing dictionary value", () => {

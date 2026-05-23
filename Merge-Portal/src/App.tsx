@@ -46,15 +46,6 @@ type Surface = "desk" | "activity" | "topicSetup" | "superAdmin";
 type InboxTab = "reports" | "signals";
 type ActivityTab = "received" | "sent";
 
-const cadenceLabelKeys: Record<TopicCadence, I18nKey> = {
-  daily: "cadence.daily",
-  "3day": "cadence.3day",
-  weekly: "cadence.weekly",
-  biweekly: "cadence.biweekly",
-  monthly: "cadence.monthly",
-  ondemand: "cadence.ondemand"
-};
-
 const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
   idea: "push.kind.idea",
   badcase: "push.kind.badcase",
@@ -253,9 +244,6 @@ export function App() {
             </select>
           </label>
           <span>{topicBreadcrumb}</span>
-          {selectedTopicGroup && (
-            <span>{t("scope.cadence", { cadence: t(cadenceLabelKeys[selectedTopicGroup.cadence]) })}</span>
-          )}
         </div>
         {(surface === "desk" || surface === "activity") && (
           <div className="push-summary" aria-label="Inbox summary">
@@ -337,9 +325,6 @@ export function App() {
             <div className="inbox-head">
               <p className="eyebrow">{selectedTopicGroup?.name ?? selectedTopicKey}</p>
               <div className="inbox-head-meta">
-                {selectedTopicGroup && (
-                  <span>{t("scope.cadence", { cadence: t(cadenceLabelKeys[selectedTopicGroup.cadence]) })}</span>
-                )}
                 {parentGroup && (
                   <span style={{ fontSize: 11 }}>
                     ↑ {parentGroup.name}
@@ -1072,7 +1057,7 @@ function TopicGroupAdmin({
               <div className="topic-setup-hero">
                 <div>
                   <p className="eyebrow">
-                    {isSuperAdmin ? t("admin.settingsEyebrow", { level: selectedGroup.level }) : t("topicSetup.eyebrow")}
+                    {isSuperAdmin ? t("admin.settingsEyebrow") : t("topicSetup.eyebrow")}
                   </p>
                   <h2>{selectedGroup.name}</h2>
                   <p>{t("topicSetup.description")}</p>
@@ -1127,10 +1112,6 @@ function TopicGroupAdmin({
                     <input value={draft.metricsText} onChange={(e) => setDraft({ ...draft, metricsText: e.target.value })} />
                   </label>
                   <label>
-                    <span>{t("admin.form.level")}</span>
-                    <input readOnly value={selectedGroup.level} />
-                  </label>
-                  <label>
                     <span>{t("admin.form.parent")}</span>
                     <select
                       aria-label={t("admin.parent.aria")}
@@ -1146,26 +1127,8 @@ function TopicGroupAdmin({
                     </select>
                   </label>
                   <label>
-                    <span>{t("admin.form.mergeTarget")}</span>
-                    <input
-                      readOnly
-                      value={draft.parentKey || t("admin.form.root")}
-                    />
-                  </label>
-                  <label>
                     <span>{t("admin.form.picOwner")}</span>
                     <input value={draft.pic} onChange={(e) => setDraft({ ...draft, pic: e.target.value })} />
-                  </label>
-                  <label>
-                    <span>{t("admin.form.cadence")}</span>
-                    <select
-                      value={draft.cadence}
-                      onChange={(e) => setDraft({ ...draft, cadence: e.target.value as TopicCadence })}
-                    >
-                      {(Object.keys(cadenceLabelKeys) as TopicCadence[]).map((c) => (
-                        <option key={c} value={c}>{t(cadenceLabelKeys[c])}</option>
-                      ))}
-                    </select>
                   </label>
                   <label className="topic-description-field">
                     <span>{t("admin.form.description")}</span>

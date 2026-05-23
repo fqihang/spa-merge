@@ -30,7 +30,6 @@ const requiredDataTerms = [
   'status: "open"',
   'status: "merged_up"',
   'status: "archived"',
-  "cadence",
   "inboxStatus",
   "pushes",
   "feedbacks",
@@ -56,7 +55,6 @@ const requiredUiTranslations = [
   "Insert Child",
   "Save",
   "Delete",
-  "Merge up target",
   "Topic ID key",
   "Contributors",
   "Report template",
@@ -74,11 +72,7 @@ const requiredUiTranslations = [
   "No reports in this topic yet",
   "No signals in this topic yet",
   "Received",
-  "Sent",
-  "Report cadence",
-  "Daily",
-  "Weekly",
-  "On demand"
+  "Sent"
 ];
 
 const requiredAppTerms = [
@@ -125,11 +119,8 @@ const requiredI18nTerms = [
   '"compile.attachedSignals"',
   '"activity.received"',
   '"activity.sent"',
-  '"cadence.daily"',
-  '"cadence.weekly"',
   '"admin.contributors.pushRoute"',
-  '"admin.template.prompt"',
-  '"admin.form.cadence"'
+  '"admin.template.prompt"'
 ];
 
 const requiredDecisionTerms = [];

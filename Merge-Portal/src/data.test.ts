@@ -3,7 +3,7 @@ import { compiledReports, feedbacks, pushes, topicGroups } from "./data";
 import { createMergePortalRouteKey, isMergePortalRouteKey } from "./route-key";
 
 describe("Merge Portal fixture data", () => {
-  it("defines a stable L1/L2/L3 topic tree with cadence and inboxStatus", () => {
+  it("defines a stable L1/L2/L3 topic tree with inboxStatus", () => {
     const keys = new Set(topicGroups.map((g) => g.key));
     expect(keys.size).toBe(topicGroups.length);
     expect(topicGroups.some((g) => g.level === "L1")).toBe(true);
@@ -15,7 +15,6 @@ describe("Merge Portal fixture data", () => {
       if (group.parentKey) expect(keys.has(group.parentKey)).toBe(true);
       if (group.level === "L1") expect(group.parentKey).toBeUndefined();
       if (group.level !== "L1") expect(group.mergeTargetKey).toBeTruthy();
-      expect(["daily", "3day", "weekly", "biweekly", "monthly", "ondemand"]).toContain(group.cadence);
       expect(typeof group.inboxStatus.newReports).toBe("number");
       expect(typeof group.inboxStatus.newSignals).toBe("number");
       expect(typeof group.inboxStatus.pendingFeedback).toBe("number");

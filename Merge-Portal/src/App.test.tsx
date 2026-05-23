@@ -116,6 +116,9 @@ describe("Merge Portal App", () => {
     expect(getAdminTextInput("Topic theme")).toHaveValue(
       "Checkout funnel, payment success, refund risk, and order-state reliability"
     );
+    expect(screen.queryByText("Level")).not.toBeInTheDocument();
+    expect(screen.queryByText("Merge up target")).not.toBeInTheDocument();
+    expect(screen.queryByText("Report cadence")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Search topic groups")).not.toBeInTheDocument();
   });
 
@@ -220,7 +223,7 @@ describe("Merge Portal App", () => {
     expect(screen.getByText("Key must be unique")).toBeInTheDocument();
   });
 
-  it("covers admin tree disclosure, root creation, cadence editing, and member key validation", async () => {
+  it("covers admin tree disclosure, root creation, save, and member key validation", async () => {
     const { user } = renderPortal();
 
     await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
@@ -240,10 +243,6 @@ describe("Merge Portal App", () => {
     await user.click(getTopicSelectButton(/New Topic/));
     expect(getAdminTextInput("Topic ID key")).toHaveValue("new-topic");
 
-    const cadenceSelect = within(
-      screen.getByText("Report cadence").closest("label") as HTMLElement
-    ).getByRole("combobox");
-    await user.selectOptions(cadenceSelect, "daily");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByText("Saved Topic Group settings")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Delete" }));
