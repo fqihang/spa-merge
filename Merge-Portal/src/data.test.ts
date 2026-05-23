@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { compiledReports, feedbacks, pushes, topicGroups } from "./data";
+import { createMergePortalRouteKey, isMergePortalRouteKey } from "./route-key";
 
 describe("Merge Portal fixture data", () => {
   it("defines a stable L1/L2/L3 topic tree with cadence and inboxStatus", () => {
@@ -18,8 +19,21 @@ describe("Merge Portal fixture data", () => {
       expect(typeof group.inboxStatus.newReports).toBe("number");
       expect(typeof group.inboxStatus.newSignals).toBe("number");
       expect(typeof group.inboxStatus.pendingFeedback).toBe("number");
-      expect(group.members.length).toBeGreaterThan(0);
+      expect(group.contributors.length).toBeGreaterThan(0);
+      expect(group.theme).toBeTruthy();
+      expect(Array.isArray(group.metrics)).toBe(true);
     }
+  });
+
+  it("models child topics as subtopic contributors with route keys", () => {
+    const growth = topicGroups.find((group) => group.key === "growth");
+    const checkoutContributor = growth?.contributors.find((contributor) => contributor.key === "growth.checkout");
+
+    expect(checkoutContributor).toMatchObject({
+      role: "subtopic",
+      topicKey: "growth.checkout"
+    });
+    expect(createMergePortalRouteKey("growth", "growth.checkout")).toBe("merge-t-growth-growth-growth-checkout");
   });
 
   it("routes every push to an existing topic key with valid lane and status", () => {
@@ -27,13 +41,19 @@ describe("Merge Portal fixture data", () => {
 
     for (const push of pushes) {
       expect(topicKeys.has(push.topicKey)).toBe(true);
-      expect(push.routeKey).toContain(push.topicKey);
+      expect(isMergePortalRouteKey(push.routeKey)).toBe(true);
       expect(["open", "merged_up", "archived"]).toContain(push.status);
       expect(["report", "signal"]).toContain(push.lane);
       if (push.lane === "signal") {
         expect(["idea", "badcase", "solution", "note", "gap"]).toContain(push.signalKind);
       }
     }
+  });
+
+  it("computes human-transferable merge-t route keys from topic and source identity", () => {
+    const checkoutPush = pushes.find((push) => push.id === "push-001");
+    expect(checkoutPush?.routeKey).toBe(createMergePortalRouteKey("growth.checkout", "mina"));
+    expect(checkoutPush?.routeKey).toBe("merge-t-growth-checkout-mina");
   });
 
   it("validates provenanceChain references in merged upstream pushes", () => {

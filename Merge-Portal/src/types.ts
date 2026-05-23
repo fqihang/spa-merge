@@ -2,12 +2,27 @@ export type TopicLevel = "L1" | "L2" | "L3";
 
 export type TopicCadence = "daily" | "3day" | "weekly" | "biweekly" | "monthly" | "ondemand";
 
-export type TopicMember = {
+export type TopicContributorRole = "pic" | "member" | "subtopic";
+
+export type TopicContributor = {
   id: string;
   key: string;
   name: string;
-  role: "PIC" | "Member";
+  email?: string;
+  role: TopicContributorRole;
+  jobFunction?: string;
+  topicKey?: string;
   active: boolean;
+};
+
+export type TopicMember = TopicContributor;
+
+export type TopicReportTemplate = {
+  sourceFileName?: string;
+  rawText: string;
+  markdown: string;
+  prompt: string;
+  updatedAt: string;
 };
 
 export type TopicGroup = {
@@ -16,12 +31,15 @@ export type TopicGroup = {
   name: string;
   level: TopicLevel;
   parentKey?: string;
+  theme: string;
+  metrics: string[];
   pic: string;
   memberCount: number;
-  members: TopicMember[];
+  contributors: TopicContributor[];
   description: string;
   mergeTargetKey?: string;
   cadence: TopicCadence;
+  reportTemplate?: TopicReportTemplate;
   inboxStatus: {
     newReports: number;
     newSignals: number;
@@ -62,6 +80,8 @@ export type Push = {
   provenanceChain: ProvenanceLink[];
   createdAt: string;
   status: PushStatus;
+  detailHtml?: string;
+  detailMarkdown?: string;
 };
 
 export type FeedbackKind = "comment" | "merged_up_notice";

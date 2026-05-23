@@ -1,17 +1,21 @@
+import { createMergePortalRouteKey } from "./route-key";
+import { syncSubtopicContributors } from "./topic-model";
 import type { CompiledReport, Feedback, Push, TopicGroup } from "./types";
 
-export const topicGroups: TopicGroup[] = [
+const baseTopicGroups: TopicGroup[] = [
   {
     id: "tg-l1-growth",
     key: "growth",
     name: "Growth Platform",
     level: "L1",
+    theme: "Growth conversion and lifecycle quality",
+    metrics: ["conversion rate", "weekly active buyers"],
     pic: "Ralph",
     memberCount: 12,
-    members: [
-      { id: "mem-ralph", key: "ralph", name: "Ralph", role: "PIC", active: true },
-      { id: "mem-lena", key: "lena", name: "Lena", role: "Member", active: true },
-      { id: "mem-mina", key: "mina", name: "Mina", role: "Member", active: true }
+    contributors: [
+      { id: "mem-ralph", key: "ralph", name: "Ralph", role: "pic", active: true },
+      { id: "mem-lena", key: "lena", name: "Lena", role: "member", active: true },
+      { id: "mem-mina", key: "mina", name: "Mina", role: "member", active: true }
     ],
     description: "Top-level group for growth, conversion, and lifecycle work.",
     cadence: "weekly",
@@ -23,12 +27,14 @@ export const topicGroups: TopicGroup[] = [
     name: "Checkout",
     level: "L2",
     parentKey: "growth",
+    theme: "Checkout funnel, payment success, refund risk, and order-state reliability",
+    metrics: ["checkout conversion", "payment success rate", "refund-risk incidents"],
     pic: "Mina",
     memberCount: 5,
-    members: [
-      { id: "mem-mina-checkout", key: "mina", name: "Mina", role: "PIC", active: true },
-      { id: "mem-owen-checkout", key: "owen", name: "Owen", role: "Member", active: true },
-      { id: "mem-aria-checkout", key: "aria", name: "Aria", role: "Member", active: true }
+    contributors: [
+      { id: "mem-mina-checkout", key: "mina", name: "Mina", role: "pic", active: true },
+      { id: "mem-owen-checkout", key: "owen", name: "Owen", role: "member", active: true },
+      { id: "mem-aria-checkout", key: "aria", name: "Aria", role: "member", active: true }
     ],
     description: "Checkout funnel, payment, refund, and order-state work.",
     mergeTargetKey: "growth",
@@ -41,11 +47,13 @@ export const topicGroups: TopicGroup[] = [
     name: "Search",
     level: "L2",
     parentKey: "growth",
+    theme: "Search relevance, ranking experiments, and query quality",
+    metrics: ["zero-result rate", "search conversion"],
     pic: "Kai",
     memberCount: 4,
-    members: [
-      { id: "mem-kai-search", key: "kai", name: "Kai", role: "PIC", active: true },
-      { id: "mem-jules-search", key: "jules", name: "Jules", role: "Member", active: true }
+    contributors: [
+      { id: "mem-kai-search", key: "kai", name: "Kai", role: "pic", active: true },
+      { id: "mem-jules-search", key: "jules", name: "Jules", role: "member", active: true }
     ],
     description: "Search relevance, ranking experiments, and query quality.",
     mergeTargetKey: "growth",
@@ -58,11 +66,13 @@ export const topicGroups: TopicGroup[] = [
     name: "Growth Ops",
     level: "L2",
     parentKey: "growth",
+    theme: "Operating rhythm and report completion quality",
+    metrics: ["report push completion", "late push count"],
     pic: "Noah",
     memberCount: 3,
-    members: [
-      { id: "mem-noah-ops", key: "noah", name: "Noah", role: "PIC", active: true },
-      { id: "mem-ivy-ops", key: "ivy", name: "Ivy", role: "Member", active: true }
+    contributors: [
+      { id: "mem-noah-ops", key: "noah", name: "Noah", role: "pic", active: true },
+      { id: "mem-ivy-ops", key: "ivy", name: "Ivy", role: "member", active: true }
     ],
     description: "Operating rhythm, report completion, and team rituals.",
     mergeTargetKey: "growth",
@@ -75,11 +85,13 @@ export const topicGroups: TopicGroup[] = [
     name: "Refunds",
     level: "L3",
     parentKey: "growth.checkout",
+    theme: "Refund risk, manual reconciliation, and post-order badcases",
+    metrics: ["manual reconciliation count", "refund SLA misses"],
     pic: "Aria",
     memberCount: 3,
-    members: [
-      { id: "mem-aria-refunds", key: "aria", name: "Aria", role: "PIC", active: true },
-      { id: "mem-mika-refunds", key: "mika", name: "Mika", role: "Member", active: true }
+    contributors: [
+      { id: "mem-aria-refunds", key: "aria", name: "Aria", role: "pic", active: true },
+      { id: "mem-mika-refunds", key: "mika", name: "Mika", role: "member", active: true }
     ],
     description: "Refund risk, manual reconciliation, and post-order badcases.",
     mergeTargetKey: "growth.checkout",
@@ -92,11 +104,13 @@ export const topicGroups: TopicGroup[] = [
     name: "Report Reminders",
     level: "L3",
     parentKey: "growth.ops",
+    theme: "Report reminder timing and contributor completion",
+    metrics: ["Friday missing reports", "reminder response time"],
     pic: "Noah",
     memberCount: 2,
-    members: [
-      { id: "mem-noah-reminders", key: "noah", name: "Noah", role: "PIC", active: true },
-      { id: "mem-lena-reminders", key: "lena", name: "Lena", role: "Member", active: true }
+    contributors: [
+      { id: "mem-noah-reminders", key: "noah", name: "Noah", role: "pic", active: true },
+      { id: "mem-lena-reminders", key: "lena", name: "Lena", role: "member", active: true }
     ],
     description: "Operational reminders for report push completion.",
     mergeTargetKey: "growth.ops",
@@ -105,6 +119,8 @@ export const topicGroups: TopicGroup[] = [
   }
 ];
 
+export const topicGroups: TopicGroup[] = syncSubtopicContributors(baseTopicGroups);
+
 export const pushes: Push[] = [
   {
     id: "push-001",
@@ -112,10 +128,14 @@ export const pushes: Push[] = [
     sourceKind: "member",
     sourceMemberKey: "mina",
     sourceDisplayName: "Mina",
-    routeKey: "growth.checkout/mina",
+    routeKey: createMergePortalRouteKey("growth.checkout", "mina"),
     lane: "report",
     title: "Checkout report · 2026-W20",
     body: "Checkout stability improved after two fixes. Refund-risk concern is based on one support thread and needs stronger evidence before the release review.",
+    detailHtml:
+      "<article><h2>Checkout report · 2026-W20</h2><section><h3>Progress</h3><p>Checkout stability improved after two fixes.</p></section><section><h3>Risk</h3><p>Refund-risk concern is based on one support thread and needs stronger evidence before the release review.</p></section></article>",
+    detailMarkdown:
+      "## Progress\n\nCheckout stability improved after two fixes.\n\n## Risk\n\nRefund-risk concern is based on one support thread and needs stronger evidence before the release review.",
     cadenceWindow: "2026-05-11~2026-05-17",
     provenanceChain: [],
     createdAt: "2026-05-16 17:42",
@@ -127,7 +147,7 @@ export const pushes: Push[] = [
     sourceKind: "member",
     sourceMemberKey: "kai",
     sourceDisplayName: "Kai",
-    routeKey: "growth.search/kai",
+    routeKey: createMergePortalRouteKey("growth.search", "kai"),
     lane: "report",
     title: "Search report · 2026-W20 (late)",
     body: "Search relevance experiment finished offline checks. Ranking data dependency remains unresolved — owner and unblock date unclear.",
@@ -142,11 +162,15 @@ export const pushes: Push[] = [
     sourceKind: "member",
     sourceMemberKey: "aria",
     sourceDisplayName: "Aria",
-    routeKey: "growth.checkout.refunds/aria",
+    routeKey: createMergePortalRouteKey("growth.checkout.refunds", "aria"),
     lane: "signal",
     signalKind: "badcase",
     title: "Badcase: repeated manual reconciliation",
     body: "Support had to reconcile three order states manually after an integration timeout. Customer identifiers are hidden.",
+    detailHtml:
+      "<article><h2>Badcase: repeated manual reconciliation</h2><section><h3>Observed problem</h3><p>Support had to reconcile three order states manually after an integration timeout.</p></section><section><h3>Privacy</h3><p>Customer identifiers are hidden.</p></section></article>",
+    detailMarkdown:
+      "## Observed problem\n\nSupport had to reconcile three order states manually after an integration timeout.\n\n## Privacy\n\nCustomer identifiers are hidden.",
     provenanceChain: [],
     createdAt: "2026-05-16 14:20",
     status: "open"
@@ -157,7 +181,7 @@ export const pushes: Push[] = [
     sourceKind: "member",
     sourceMemberKey: "noah",
     sourceDisplayName: "Noah",
-    routeKey: "growth.ops.reminders/noah",
+    routeKey: createMergePortalRouteKey("growth.ops.reminders", "noah"),
     lane: "signal",
     signalKind: "idea",
     title: "Idea: report push reminders",
@@ -172,7 +196,7 @@ export const pushes: Push[] = [
     sourceKind: "subtopic",
     sourceMemberKey: "growth.ops.reminders",
     sourceDisplayName: "Report Reminders",
-    routeKey: "growth.ops/growth.ops.reminders",
+    routeKey: createMergePortalRouteKey("growth.ops", "growth.ops.reminders"),
     lane: "signal",
     signalKind: "idea",
     title: "Idea: report push reminders",
@@ -197,7 +221,7 @@ export const pushes: Push[] = [
     sourceKind: "member",
     sourceMemberKey: "lena",
     sourceDisplayName: "Lena",
-    routeKey: "growth/lena",
+    routeKey: createMergePortalRouteKey("growth", "lena"),
     lane: "report",
     title: "Growth report missing · 2026-W20",
     body: "No report has been pushed for this period. The PIC cannot synthesize group progress without this input.",
@@ -212,7 +236,7 @@ export const pushes: Push[] = [
     sourceKind: "member",
     sourceMemberKey: "mina",
     sourceDisplayName: "Mina",
-    routeKey: "growth/mina",
+    routeKey: createMergePortalRouteKey("growth", "mina"),
     lane: "signal",
     signalKind: "idea",
     title: "Idea: export group digest",
@@ -227,7 +251,7 @@ export const pushes: Push[] = [
     sourceKind: "subtopic",
     sourceMemberKey: "growth.checkout",
     sourceDisplayName: "Checkout",
-    routeKey: "growth/growth.checkout",
+    routeKey: createMergePortalRouteKey("growth", "growth.checkout"),
     lane: "report",
     title: "Checkout compiled report · 2026-W20",
     body: "Checkout stability improved after two fixes. Refund risk needs follow-up before release review. Next week: validate refund-risk impact.",

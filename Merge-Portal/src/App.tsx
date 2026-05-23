@@ -23,6 +23,15 @@ import {
   type LanguageCode,
   type TFunction
 } from "./i18n";
+import {
+  contributorRouteKey,
+  normalizeContributorKey,
+  normalizeTopicGroupKey,
+  parseTopicReportTemplate,
+  recalculateTopicLevels,
+  syncSubtopicContributors,
+  validateParentChange
+} from "./topic-model";
 import type {
   Feedback,
   Push,
@@ -30,7 +39,7 @@ import type {
   TopicCadence,
   TopicGroup,
   TopicLevel,
-  TopicMember
+  TopicContributor
 } from "./types";
 
 type Surface = "desk" | "activity" | "admin";
@@ -387,7 +396,9 @@ export function App() {
                       {t("compile.mergeUp", { target: parentGroup.key })}
                     </strong>
                     <div style={{ color: "var(--muted)", fontSize: 11, marginTop: 2 }}>
-                      Route: {selectedTopicKey}/{selectedTopicGroup?.members.find((m) => m.role === "PIC")?.key ?? "pic"}
+                      Route: {contributorRouteKey(selectedTopicKey, {
+                        key: selectedTopicGroup?.contributors.find((m) => m.role === "pic")?.key ?? "pic"
+                      })}
                     </div>
                   </div>
                   <button className="merge-up-button" type="button">
@@ -457,7 +468,15 @@ function PushCard({
 
       {selected && (
         <div className="push-card-detail">
-          <p className="push-detail-body">{push.body}</p>
+          {push.detailHtml ? (
+            <div
+              aria-label={push.lane === "report" ? t("push.rich.report") : t("push.rich.signal")}
+              className="push-rich-preview"
+              dangerouslySetInnerHTML={{ __html: push.detailHtml }}
+            />
+          ) : (
+            <p className="push-detail-body">{push.body}</p>
+          )}
 
           {push.cadenceWindow && (
             <div style={{ marginTop: 8 }}>
@@ -668,11 +687,17 @@ function ActivitySurface({
 type TopicGroupDraft = {
   key: string;
   name: string;
+  theme: string;
+  metricsText: string;
+  parentKey: string;
   pic: string;
-  members: TopicMember[];
+  contributors: TopicContributor[];
   description: string;
   mergeTargetKey: string;
   cadence: TopicCadence;
+  templateRawText: string;
+  templateMarkdown: string;
+  templatePrompt: string;
 };
 
 const topicLevelOrder: TopicLevel[] = ["L1", "L2", "L3"];
@@ -744,59 +769,90 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
       setNotice({ key: "admin.notice.keyUnique" });
       return;
     }
-    const nextMembers = draft.members.map((m) => ({
+    const nextParentKey = draft.parentKey ? normalizeTopicGroupKey(draft.parentKey) : undefined;
+    const parentValidation = validateParentChange(groups, selectedGroup.id, nextParentKey);
+    if (!parentValidation.ok) {
+      setNotice({
+        key:
+          parentValidation.reason === "max_depth"
+            ? "admin.notice.parentDepth"
+            : parentValidation.reason === "cycle"
+              ? "admin.notice.parentCycle"
+              : "admin.notice.parentMissing"
+      });
+      return;
+    }
+    const nextContributors = draft.contributors.map((m) => ({
       ...m,
-      key: normalizeMemberKey(m.key || m.name),
+      key: normalizeContributorKey(m.key || m.name),
       name: m.name.trim() || m.key,
+      email: m.email?.trim(),
+      jobFunction: m.jobFunction?.trim(),
       active: true
     }));
-    const memberKeys = nextMembers.map((m) => m.key).filter(Boolean);
+    const memberKeys = nextContributors.map((m) => m.key).filter(Boolean);
     if (new Set(memberKeys).size !== memberKeys.length) {
       setNotice({ key: "admin.notice.memberKeysUnique" });
       return;
     }
+    const metrics = draft.metricsText
+      .split(/[,，\n]/)
+      .map((item) => item.trim())
+      .filter(Boolean);
     const oldKey = selectedGroup.key;
     const nextGroup: TopicGroup = {
       ...selectedGroup,
       key: nextKey,
       name: draft.name.trim() || nextKey,
+      theme: draft.theme.trim() || draft.name.trim() || nextKey,
+      metrics,
+      parentKey: nextParentKey,
+      level: parentValidation.level,
       pic: draft.pic.trim() || "Unassigned",
       cadence: draft.cadence,
-      memberCount: nextMembers.length,
-      members: nextMembers,
+      memberCount: nextContributors.filter((contributor) => contributor.role !== "subtopic").length,
+      contributors: nextContributors,
       description: draft.description.trim(),
-      mergeTargetKey:
-        selectedGroup.level === "L1"
-          ? undefined
-          : normalizeTopicGroupKey(draft.mergeTargetKey) || selectedGroup.parentKey
+      mergeTargetKey: nextParentKey,
+      reportTemplate:
+        draft.templateMarkdown || draft.templatePrompt || draft.templateRawText
+          ? {
+              sourceFileName: selectedGroup.reportTemplate?.sourceFileName,
+              rawText: draft.templateRawText,
+              markdown: draft.templateMarkdown,
+              prompt: draft.templatePrompt,
+              updatedAt: selectedGroup.reportTemplate?.updatedAt ?? new Date().toISOString()
+            }
+          : undefined
     };
-    setGroups((current) =>
-      current.map((g) => {
+    setGroups((current) => {
+      const renamed = current.map((g) => {
         if (g.id === selectedGroup.id) return nextGroup;
         return {
           ...g,
           parentKey: g.parentKey === oldKey ? nextKey : g.parentKey,
           mergeTargetKey: g.mergeTargetKey === oldKey ? nextKey : g.mergeTargetKey
         };
-      })
-    );
+      });
+      return syncSubtopicContributors(recalculateTopicLevels(renamed));
+    });
     setSelectedKey(nextKey);
     setNotice({ key: "admin.notice.saved" });
   }
 
-  function updateDraftMember(index: number, patch: Partial<TopicMember>) {
+  function updateDraftMember(index: number, patch: Partial<TopicContributor>) {
     setDraft((current) => ({
       ...current,
-      members: current.members.map((m, i) => (i === index ? { ...m, ...patch } : m))
+      contributors: current.contributors.map((m, i) => (i === index ? { ...m, ...patch } : m))
     }));
   }
 
   function addDraftMember() {
     setDraft((current) => ({
       ...current,
-      members: [
-        ...current.members,
-        { id: `mem-${Date.now()}`, key: "new-member", name: "New member", role: "Member", active: true }
+      contributors: [
+        ...current.contributors,
+        { id: `mem-${Date.now()}`, key: "new-member", name: "New member", role: "member", active: true }
       ]
     }));
     setNotice({ key: "admin.notice.memberAdded" });
@@ -805,9 +861,26 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
   function removeDraftMember(index: number) {
     setDraft((current) => ({
       ...current,
-      members: current.members.filter((_, i) => i !== index)
+      contributors: current.contributors.filter((_, i) => i !== index)
     }));
     setNotice({ key: "admin.notice.memberRemoved" });
+  }
+
+  function parseTemplateDraft() {
+    if (!selectedGroup) return;
+    const parsed = parseTopicReportTemplate({
+      rawText: draft.templateRawText,
+      topicName: draft.name || selectedGroup.name,
+      metrics: draft.metricsText.split(/[,，\n]/).map((item) => item.trim()).filter(Boolean),
+      sourceFileName: selectedGroup.reportTemplate?.sourceFileName ?? "uploaded-template.md"
+    });
+    setDraft((current) => ({
+      ...current,
+      templateRawText: parsed.rawText,
+      templateMarkdown: parsed.markdown,
+      templatePrompt: parsed.prompt
+    }));
+    setNotice({ key: "admin.notice.templateParsed" });
   }
 
   function deleteTopicGroup() {
@@ -915,19 +988,38 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
                   <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
                 </label>
                 <label>
+                  <span>{t("admin.form.theme")}</span>
+                  <input value={draft.theme} onChange={(e) => setDraft({ ...draft, theme: e.target.value })} />
+                </label>
+                <label>
+                  <span>{t("admin.form.metrics")}</span>
+                  <input value={draft.metricsText} onChange={(e) => setDraft({ ...draft, metricsText: e.target.value })} />
+                </label>
+                <label>
                   <span>{t("admin.form.level")}</span>
                   <input readOnly value={selectedGroup.level} />
                 </label>
                 <label>
                   <span>{t("admin.form.parent")}</span>
-                  <input readOnly value={parentGroup?.key ?? t("admin.form.root")} />
+                  <select
+                    aria-label={t("admin.parent.aria")}
+                    value={draft.parentKey}
+                    onChange={(e) => setDraft({ ...draft, parentKey: e.target.value, mergeTargetKey: e.target.value })}
+                    style={{ background: "#ffffff", border: "1px solid #d8dee8", borderRadius: 8, minHeight: 40, padding: "9px 10px" }}
+                  >
+                    <option value="">{t("admin.form.root")}</option>
+                    {groups
+                      .filter((group) => group.id !== selectedGroup.id)
+                      .map((group) => (
+                        <option key={group.id} value={group.key}>{group.key}</option>
+                      ))}
+                  </select>
                 </label>
                 <label>
                   <span>{t("admin.form.mergeTarget")}</span>
                   <input
-                    disabled={selectedGroup.level === "L1"}
-                    value={draft.mergeTargetKey}
-                    onChange={(e) => setDraft({ ...draft, mergeTargetKey: e.target.value })}
+                    readOnly
+                    value={draft.parentKey}
                   />
                 </label>
                 <label>
@@ -954,28 +1046,35 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
               <section className="member-key-section">
                 <div className="member-key-head">
                   <div>
-                    <h3>{t("admin.members.title")}</h3>
-                    <p>{t("admin.members.description")}</p>
+                    <h3>{t("admin.contributors.title")}</h3>
+                    <p>{t("admin.contributors.description")}</p>
                   </div>
                   <button className="secondary-button" onClick={addDraftMember} type="button">
                     <Plus size={15} />
-                    {t("admin.members.add")}
+                    {t("admin.contributors.add")}
                   </button>
                 </div>
-                <div className="member-key-table" aria-label={t("admin.members.table.aria")}>
+                <div className="member-key-table" aria-label={t("admin.contributors.table.aria")}>
                   <div className="member-key-row member-key-header">
-                    <span>{t("admin.members.member")}</span>
-                    <span>{t("admin.members.memberKey")}</span>
-                    <span>{t("admin.members.role")}</span>
-                    <span>{t("admin.members.pushRoute")}</span>
-                    <span>{t("admin.members.action")}</span>
+                    <span>{t("admin.contributors.member")}</span>
+                    <span>{t("admin.contributors.email")}</span>
+                    <span>{t("admin.contributors.memberKey")}</span>
+                    <span>{t("admin.contributors.role")}</span>
+                    <span>{t("admin.contributors.jobFunction")}</span>
+                    <span>{t("admin.contributors.pushRoute")}</span>
+                    <span>{t("admin.contributors.action")}</span>
                   </div>
-                  {draft.members.map((member, index) => (
+                  {draft.contributors.map((member, index) => (
                     <div className="member-key-row" key={member.id}>
                       <input
                         aria-label={t("admin.memberName.aria")}
                         value={member.name}
                         onChange={(e) => updateDraftMember(index, { name: e.target.value })}
+                      />
+                      <input
+                        aria-label={t("admin.memberEmail.aria")}
+                        value={member.email ?? ""}
+                        onChange={(e) => updateDraftMember(index, { email: e.target.value })}
                       />
                       <input
                         aria-label={t("admin.memberKey.aria")}
@@ -985,13 +1084,21 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
                       <select
                         aria-label={t("admin.memberRole.aria")}
                         value={member.role}
-                        onChange={(e) => updateDraftMember(index, { role: e.target.value as TopicMember["role"] })}
+                        onChange={(e) => updateDraftMember(index, { role: e.target.value as TopicContributor["role"] })}
                       >
-                        <option value="PIC">PIC</option>
-                        <option value="Member">{t("admin.members.member")}</option>
+                        <option value="pic">PIC</option>
+                        <option value="member">{t("admin.contributors.member")}</option>
+                        <option value="subtopic">{t("admin.contributors.subtopic")}</option>
                       </select>
+                      <input
+                        aria-label={t("admin.memberJobFunction.aria")}
+                        value={member.jobFunction ?? ""}
+                        onChange={(e) => updateDraftMember(index, { jobFunction: e.target.value })}
+                      />
                       <code>
-                        {normalizeTopicGroupKey(draft.key)}/{normalizeMemberKey(member.key || member.name)}
+                        {contributorRouteKey(normalizeTopicGroupKey(draft.key) || "new-topic", {
+                          key: normalizeContributorKey(member.key || member.name) || "new-member"
+                        })}
                       </code>
                       <button
                         aria-label={t("admin.removeMember.aria", { name: member.name })}
@@ -1003,6 +1110,44 @@ function TopicGroupAdmin({ initialSelectedKey, t }: { initialSelectedKey?: strin
                       </button>
                     </div>
                   ))}
+                </div>
+              </section>
+              <section className="template-section">
+                <div className="member-key-head">
+                  <div>
+                    <h3>{t("admin.template.title")}</h3>
+                    <p>{t("admin.template.description")}</p>
+                  </div>
+                  <button className="secondary-button" onClick={parseTemplateDraft} type="button">
+                    <Lightbulb size={15} />
+                    {t("admin.template.parse")}
+                  </button>
+                </div>
+                <div className="template-grid">
+                  <label>
+                    <span>{t("admin.template.raw")}</span>
+                    <textarea
+                      aria-label={t("admin.template.raw")}
+                      value={draft.templateRawText}
+                      onChange={(e) => setDraft({ ...draft, templateRawText: e.target.value })}
+                    />
+                  </label>
+                  <label>
+                    <span>{t("admin.template.markdown")}</span>
+                    <textarea
+                      aria-label={t("admin.template.markdown")}
+                      value={draft.templateMarkdown}
+                      onChange={(e) => setDraft({ ...draft, templateMarkdown: e.target.value })}
+                    />
+                  </label>
+                  <label className="template-prompt-field">
+                    <span>{t("admin.template.prompt")}</span>
+                    <textarea
+                      aria-label={t("admin.template.prompt")}
+                      value={draft.templatePrompt}
+                      onChange={(e) => setDraft({ ...draft, templatePrompt: e.target.value })}
+                    />
+                  </label>
                 </div>
               </section>
             </>
@@ -1095,17 +1240,37 @@ function toTopicGroupDraft(group: TopicGroup): TopicGroupDraft {
   return {
     key: group.key,
     name: group.name,
+    theme: group.theme,
+    metricsText: group.metrics.join(", "),
+    parentKey: group.parentKey ?? "",
     pic: group.pic,
-    members: group.members.map((m) => ({ ...m })),
+    contributors: group.contributors.map((m) => ({ ...m })),
     description: group.description,
     mergeTargetKey: group.mergeTargetKey ?? "",
-    cadence: group.cadence
+    cadence: group.cadence,
+    templateRawText: group.reportTemplate?.rawText ?? "",
+    templateMarkdown: group.reportTemplate?.markdown ?? "",
+    templatePrompt: group.reportTemplate?.prompt ?? ""
   };
 }
 
 /* v8 ignore next */
 function emptyTopicGroupDraft(): TopicGroupDraft {
-  return { key: "", name: "", pic: "", members: [], description: "", mergeTargetKey: "", cadence: "weekly" };
+  return {
+    key: "",
+    name: "",
+    theme: "",
+    metricsText: "",
+    parentKey: "",
+    pic: "",
+    contributors: [],
+    description: "",
+    mergeTargetKey: "",
+    cadence: "weekly",
+    templateRawText: "",
+    templateMarkdown: "",
+    templatePrompt: ""
+  };
 }
 
 function createTopicGroup(groups: TopicGroup[], parent?: TopicGroup): TopicGroup {
@@ -1117,9 +1282,11 @@ function createTopicGroup(groups: TopicGroup[], parent?: TopicGroup): TopicGroup
     name: "New Topic",
     level,
     parentKey: parent?.key,
+    theme: "New Topic",
+    metrics: [],
     pic: parent?.pic ?? "Unassigned",
     memberCount: 0,
-    members: [],
+    contributors: [],
     description: "",
     mergeTargetKey: parent?.key,
     cadence: parent?.cadence ?? "weekly",
@@ -1138,28 +1305,6 @@ function makeUniqueTopicGroupKey(groups: TopicGroup[], baseKey: string): string 
   let suffix = 2;
   while (existing.has(`${base}-${suffix}`)) suffix += 1;
   return `${base}-${suffix}`;
-}
-
-function normalizeTopicGroupKey(key: string): string {
-  return key
-    .trim()
-    .replace(/\s+/g, ".")
-    .replace(/[^a-zA-Z0-9._-]/g, "")
-    .replace(/\.+/g, ".")
-    .replace(/^\./, "")
-    .replace(/\.$/, "")
-    .toLowerCase();
-}
-
-function normalizeMemberKey(key: string): string {
-  return key
-    .trim()
-    .replace(/\s+/g, "-")
-    .replace(/[^a-zA-Z0-9_-]/g, "")
-    .replace(/-+/g, "-")
-    .replace(/^-/, "")
-    .replace(/-$/, "")
-    .toLowerCase();
 }
 
 function sortTopicGroups(groups: TopicGroup[]): TopicGroup[] {

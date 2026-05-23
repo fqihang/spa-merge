@@ -2,6 +2,10 @@
 
 ## 2026-05-23
 
+- Clarified Merge Portal setup-first Topic management: Settings begins by defining a Topic with theme/name, optional metrics, optional parent Topic, and contributors. Contributors use the extensible role enum `pic`, `member`, and `subtopic`; parent assignment turns a child Topic into a `subtopic` contributor and must reject cycles or trees deeper than the configurable default max depth of 3.
+- Defined Merge Portal contributor route-key allocation: after Topic setup, every contributor, including PICs, members, and subtopics, receives a Portal-generated route key compatible with the existing `merge-t-<domain>-<topic>-<member-id>` SPA pairing and clipboard handoff flow.
+- Added Topic report template management: PICs can upload offline templates, AI parses them into Markdown and generates editable prompt/skill instructions stored under Topic Settings for future SPA report drafts and Merge Portal synthesis.
+- Split selected-Topic Cowork operations into distinct `Signals` and `Reports` experiences, with rich embedded detail rendering preferred as HTML while Markdown/structured source remains available for storage, provenance, prompt input, export, and fallback. SPA and Merge Portal signal/report field contracts should share schemas, fixtures, or harness prompts to prevent drift.
 - Corrected the clipboard capture boundary: SPA must not hijack `Ctrl+V` / `Cmd+V` or global paste events. Clipboard sensing should happen automatically only when the desktop app opens or returns to the foreground, while normal in-app paste remains native editing behavior and explicit Inbox Clipboard capture remains opt-in.
 - Fixed the Integrations loading-state contract: connector buttons must use action-scoped pending state, so clicking Telegram Sync does not make Save Telegram, Save SeaTalk, or other unrelated controls show busy UI.
 - Fixed Telegram manual sync recovery for `telegram_webhook_conflict`: when the user clicks Sync, SPA clears the bot webhook without dropping pending updates and retries long polling, while background polling still avoids silently changing webhook configuration.

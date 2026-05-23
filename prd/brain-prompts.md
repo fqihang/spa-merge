@@ -378,6 +378,22 @@ Behavior requirements:
 - Surface missing template sections as concrete capture/review prompts, not generic warnings.
 - Encourage report completion by stating what is already ready, what still needs evidence, and the smallest next action needed from the user.
 
+### Topic Report Template Parse
+
+Goal:
+
+- Turn a PIC-uploaded report template document into a Topic-scoped Markdown template and editable report-generation prompt/skill instruction.
+
+Behavior requirements:
+
+- Input should include the uploaded template document text, file metadata, extracted images/tables when available, Topic name/theme, optional metrics, report cadence, and existing Topic contributor roles when available.
+- Output two reviewable artifacts: normalized Markdown that preserves the report template's visible structure, and a generated prompt/skill instruction that tells SPA or Merge Portal how to produce future report drafts from pushed source material.
+- Identify sections, expected fields, recurring metrics, placeholders, examples, source-evidence expectations, and missing-data prompts.
+- Preserve template intent rather than over-generalizing it. Do not invent metrics, sections, business facts, or reporting obligations that are not present in the uploaded document or Topic settings.
+- The generated prompt must instruct future report drafting to use only approved/pushed source material, preserve provenance, separate facts from inference, and surface missing evidence as review questions.
+- The generated prompt should work for both member-side SPA report drafting and PIC-side Merge Portal synthesis unless the template explicitly requires separate member/PIC variants.
+- The PIC can edit the generated prompt in Topic Settings. Once edited, the saved prompt becomes the source of truth for subsequent report generation until regenerated or manually changed again.
+
 ### Merge Knowledge
 
 Goal:

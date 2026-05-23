@@ -426,6 +426,36 @@ h3 {
   word-break: break-word;
 }
 
+.push-rich-preview {
+  background: #ffffff;
+  border: 1px solid #e2e7ef;
+  border-radius: 8px;
+  color: #344054;
+  display: grid;
+  gap: 10px;
+  line-height: 1.55;
+  padding: 12px;
+  word-break: break-word;
+}
+
+.push-rich-preview h2 {
+  color: var(--ink);
+  font-size: 15px;
+  margin: 0;
+}
+
+.push-rich-preview h3 {
+  color: #475467;
+  font-size: 12px;
+  margin: 0 0 4px;
+  text-transform: uppercase;
+}
+
+.push-rich-preview p {
+  font-size: 13px;
+  margin: 0;
+}
+
 .provenance-chain {
   background: #fffbea;
   border: 1px solid #fde68a;
@@ -2112,7 +2142,14 @@ textarea {
   border-bottom: 1px solid #edf0f5;
   display: grid;
   gap: 10px;
-  grid-template-columns: minmax(150px, 1fr) minmax(130px, 0.8fr) 110px minmax(190px, 1.1fr) 46px;
+  grid-template-columns:
+    minmax(120px, 0.9fr)
+    minmax(150px, 1fr)
+    minmax(120px, 0.8fr)
+    110px
+    minmax(130px, 0.8fr)
+    minmax(220px, 1.2fr)
+    46px;
   min-height: 46px;
   padding: 8px 10px;
 }
@@ -2151,6 +2188,52 @@ textarea {
   padding: 8px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.template-section {
+  border-top: 1px solid #e7ebf2;
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+.template-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.template-grid label {
+  display: grid;
+  gap: 6px;
+}
+
+.template-grid label span {
+  color: #475467;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.template-grid textarea {
+  background: #ffffff;
+  border: 1px solid #d8dee8;
+  border-radius: 8px;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  min-height: 140px;
+  padding: 10px;
+  resize: vertical;
+}
+
+.template-prompt-field {
+  grid-column: 1 / -1;
+}
+
+.template-prompt-field textarea {
+  min-height: 120px;
 }
 
 .icon-danger-button {
@@ -2198,6 +2281,7 @@ textarea {
   .member-key-head,
   .member-key-row,
   .topic-form-grid,
+  .template-grid,
   .member-key-header {
     grid-template-columns: 1fr;
   }

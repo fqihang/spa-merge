@@ -48,7 +48,7 @@ describe("Merge Portal App", () => {
     const reportsTab = screen.getByRole("tab", { name: /Reports/ });
     expect(reportsTab).toHaveAttribute("aria-selected", "true");
     expect(screen.getAllByText("Checkout report · 2026-W20").length).toBeGreaterThan(0);
-    expect(screen.getByText(/Checkout stability improved/, { selector: ".push-detail-body" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Report HTML preview")).getByText(/Checkout stability improved/)).toBeInTheDocument();
     expect(screen.getByText(/add one concrete refund-risk case/)).toBeInTheDocument();
   });
 
@@ -69,13 +69,13 @@ describe("Merge Portal App", () => {
   it("expands and collapses push cards by clicking their headers", async () => {
     const { user } = renderPortal();
 
-    expect(screen.getByText(/Checkout stability improved/, { selector: ".push-detail-body" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Report HTML preview")).getByText(/Checkout stability improved/)).toBeInTheDocument();
 
     await user.click(getPushCardButton("Checkout report · 2026-W20"));
-    expect(screen.queryByText(/Checkout stability improved/, { selector: ".push-detail-body" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Report HTML preview")).not.toBeInTheDocument();
 
     await user.click(getPushCardButton("Checkout report · 2026-W20"));
-    expect(screen.getByText(/Checkout stability improved/, { selector: ".push-detail-body" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Report HTML preview")).getByText(/Checkout stability improved/)).toBeInTheDocument();
   });
 
   it("shows comment composer and existing feedback when a push is selected", () => {
@@ -170,11 +170,11 @@ describe("Merge Portal App", () => {
     await user.click(screen.getByRole("button", { name: /Insert Child/ }));
     expect(screen.getByText("Inserted L3 under growth.checkout")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Add member" }));
+    await user.click(screen.getByRole("button", { name: "Add contributor" }));
     const memberNames = screen.getAllByLabelText("Member name");
     await user.clear(memberNames[memberNames.length - 1]);
     await user.type(memberNames[memberNames.length - 1], "Tara");
-    expect(screen.getByText(/growth.checkout.new-topic\/new-member/)).toBeInTheDocument();
+    expect(screen.getByText(/merge-t-growth-checkout-new-topic-new-member/)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /Remove Tara|Remove New member/ }));
     expect(screen.getByText("Removed member key row")).toBeInTheDocument();
@@ -230,7 +230,7 @@ describe("Merge Portal App", () => {
     expect(screen.getByText("Key is required")).toBeInTheDocument();
     await user.type(getAdminTextInput("Topic ID key"), "growth.checkout");
 
-    await user.click(screen.getByRole("button", { name: "Add member" }));
+    await user.click(screen.getByRole("button", { name: "Add contributor" }));
     const memberKeys = screen.getAllByLabelText("Member key");
     await user.clear(memberKeys[memberKeys.length - 1]);
     await user.type(memberKeys[memberKeys.length - 1], "mina");
