@@ -797,6 +797,7 @@ function TopicGroupAdmin({
   });
   const [copiedRouteKey, setCopiedRouteKey] = useState<string | null>(null);
   const [pendingRemoveMemberIndex, setPendingRemoveMemberIndex] = useState<number | null>(null);
+  const [picRoleConflict, setPicRoleConflict] = useState<{ attemptedName: string; currentPicName: string } | null>(null);
 
   useEffect(() => {
     if (!selectedGroup && groups[0]) {
@@ -959,6 +960,20 @@ function TopicGroupAdmin({
         };
       })
     }));
+  }
+
+  function updateDraftMemberRole(index: number, role: TopicContributor["role"]) {
+    if (role === "pic") {
+      const existingPic = draft.contributors.find((member, memberIndex) => memberIndex !== index && member.role === "pic");
+      if (existingPic) {
+        setPicRoleConflict({
+          attemptedName: draft.contributors[index]?.name || t("admin.contributors.unnamed"),
+          currentPicName: existingPic.name || existingPic.key || t("admin.contributors.unnamed")
+        });
+        return;
+      }
+    }
+    updateDraftMember(index, { role });
   }
 
   function addDraftMember() {
@@ -1220,7 +1235,7 @@ function TopicGroupAdmin({
                         <select
                           aria-label={t("admin.memberRole.aria")}
                           value={member.role}
-                          onChange={(e) => updateDraftMember(index, { role: e.target.value as TopicContributor["role"] })}
+                          onChange={(e) => updateDraftMemberRole(index, e.target.value as TopicContributor["role"])}
                         >
                           <option value="pic">PIC</option>
                           <option value="member">{t("admin.contributors.member")}</option>
@@ -1325,6 +1340,24 @@ function TopicGroupAdmin({
                       <button className="danger-button" onClick={confirmRemoveDraftMember} type="button">
                         <Trash2 size={15} />
                         {t("admin.removeMember.confirm.action")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+              {picRoleConflict && (
+                <div className="confirm-dialog-backdrop">
+                  <div aria-labelledby="pic-role-conflict-title" aria-modal="true" className="confirm-dialog" role="dialog">
+                    <h3 id="pic-role-conflict-title">{t("admin.picConflict.title")}</h3>
+                    <p>
+                      {t("admin.picConflict.body", {
+                        attemptedName: picRoleConflict.attemptedName,
+                        currentPic: picRoleConflict.currentPicName
+                      })}
+                    </p>
+                    <div className="confirm-dialog-actions">
+                      <button className="secondary-button" onClick={() => setPicRoleConflict(null)} type="button">
+                        {t("admin.picConflict.action")}
                       </button>
                     </div>
                   </div>

@@ -219,6 +219,14 @@ describe("Merge Portal App", () => {
     expect(screen.getByText("Deleted growth.checkout.refunds")).toBeInTheDocument();
 
     await user.click(getTopicSelectButton(/Checkout/));
+    const checkoutRoles = screen.getAllByLabelText("Member role") as HTMLSelectElement[];
+    await user.selectOptions(checkoutRoles[1], "pic");
+    expect(screen.getByRole("dialog", { name: "PIC already exists" })).toBeInTheDocument();
+    expect(screen.getByText(/set the current PIC to Member first/)).toBeInTheDocument();
+    expect(checkoutRoles[1]).toHaveValue("member");
+    await user.click(screen.getByRole("button", { name: "Got it" }));
+    expect(screen.queryByRole("dialog", { name: "PIC already exists" })).not.toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: /Insert Child/ }));
     expect(screen.getByText("Inserted L3 under growth.checkout")).toBeInTheDocument();
 
