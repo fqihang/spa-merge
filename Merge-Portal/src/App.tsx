@@ -2,6 +2,8 @@ import {
   ArrowLeft,
   ChevronDown,
   ChevronRight,
+  Check,
+  Copy,
   GitMerge,
   Lightbulb,
   Plus,
@@ -793,6 +795,8 @@ function TopicGroupAdmin({
   const [notice, setNotice] = useState<{ key: I18nKey; values?: Record<string, string | number> }>({
     key: "admin.notice.ready"
   });
+  const [copiedRouteKey, setCopiedRouteKey] = useState<string | null>(null);
+  const [pendingRemoveMemberIndex, setPendingRemoveMemberIndex] = useState<number | null>(null);
 
   useEffect(() => {
     if (!selectedGroup && groups[0]) {
@@ -956,6 +960,32 @@ function TopicGroupAdmin({
       contributors: current.contributors.filter((_, i) => i !== index)
     }));
     setNotice({ key: "admin.notice.memberRemoved" });
+  }
+
+  function routeKeyForContributor(member: TopicContributor) {
+    return contributorRouteKey(normalizeTopicGroupKey(draft.key) || "new-topic", {
+      key: normalizeContributorKey(member.key || member.name) || "new-member"
+    });
+  }
+
+  function copyRouteKey(routeKey: string) {
+    const copyPromise = navigator.clipboard?.writeText(routeKey);
+    void copyPromise?.catch(() => undefined);
+    setCopiedRouteKey(routeKey);
+    setNotice({ key: "admin.notice.routeKeyCopied" });
+    window.setTimeout(() => {
+      setCopiedRouteKey((current) => (current === routeKey ? null : current));
+    }, 1400);
+  }
+
+  function requestRemoveDraftMember(index: number) {
+    setPendingRemoveMemberIndex(index);
+  }
+
+  function confirmRemoveDraftMember() {
+    if (pendingRemoveMemberIndex === null) return;
+    removeDraftMember(pendingRemoveMemberIndex);
+    setPendingRemoveMemberIndex(null);
   }
 
   function parseTemplateDraft() {
@@ -1147,52 +1177,65 @@ function TopicGroupAdmin({
                     <span>{t("admin.contributors.pushRoute")}</span>
                     <span>{t("admin.contributors.action")}</span>
                   </div>
-                  {draft.contributors.map((member, index) => (
-                    <div className="member-key-row" key={member.id}>
-                      <input
-                        aria-label={t("admin.memberName.aria")}
-                        value={member.name}
-                        onChange={(e) => updateDraftMember(index, { name: e.target.value })}
-                      />
-                      <input
-                        aria-label={t("admin.memberEmail.aria")}
-                        value={member.email ?? ""}
-                        onChange={(e) => updateDraftMember(index, { email: e.target.value })}
-                      />
-                      <input
-                        aria-label={t("admin.memberKey.aria")}
-                        value={member.key}
-                        onChange={(e) => updateDraftMember(index, { key: e.target.value })}
-                      />
-                      <select
-                        aria-label={t("admin.memberRole.aria")}
-                        value={member.role}
-                        onChange={(e) => updateDraftMember(index, { role: e.target.value as TopicContributor["role"] })}
-                      >
-                        <option value="pic">PIC</option>
-                        <option value="member">{t("admin.contributors.member")}</option>
-                        <option value="subtopic">{t("admin.contributors.subtopic")}</option>
-                      </select>
-                      <input
-                        aria-label={t("admin.memberJobFunction.aria")}
-                        value={member.jobFunction ?? ""}
-                        onChange={(e) => updateDraftMember(index, { jobFunction: e.target.value })}
-                      />
-                      <code>
-                        {contributorRouteKey(normalizeTopicGroupKey(draft.key) || "new-topic", {
-                          key: normalizeContributorKey(member.key || member.name) || "new-member"
-                        })}
-                      </code>
-                      <button
-                        aria-label={t("admin.removeMember.aria", { name: member.name })}
-                        className="icon-danger-button"
-                        onClick={() => removeDraftMember(index)}
-                        type="button"
-                      >
-                        <Trash2 size={15} />
-                      </button>
-                    </div>
-                  ))}
+                  {draft.contributors.map((member, index) => {
+                    const routeKey = routeKeyForContributor(member);
+                    const routeKeyCopied = copiedRouteKey === routeKey;
+                    return (
+                      <div className="member-key-row" key={member.id}>
+                        <input
+                          aria-label={t("admin.memberName.aria")}
+                          value={member.name}
+                          onChange={(e) => updateDraftMember(index, { name: e.target.value })}
+                        />
+                        <input
+                          aria-label={t("admin.memberEmail.aria")}
+                          value={member.email ?? ""}
+                          onChange={(e) => updateDraftMember(index, { email: e.target.value })}
+                        />
+                        <input
+                          aria-label={t("admin.memberKey.aria")}
+                          value={member.key}
+                          onChange={(e) => updateDraftMember(index, { key: e.target.value })}
+                        />
+                        <select
+                          aria-label={t("admin.memberRole.aria")}
+                          value={member.role}
+                          onChange={(e) => updateDraftMember(index, { role: e.target.value as TopicContributor["role"] })}
+                        >
+                          <option value="pic">PIC</option>
+                          <option value="member">{t("admin.contributors.member")}</option>
+                          <option value="subtopic">{t("admin.contributors.subtopic")}</option>
+                        </select>
+                        <input
+                          aria-label={t("admin.memberJobFunction.aria")}
+                          value={member.jobFunction ?? ""}
+                          onChange={(e) => updateDraftMember(index, { jobFunction: e.target.value })}
+                        />
+                        <div className="route-key-cell">
+                          <code>{routeKey}</code>
+                          <button
+                            aria-label={t("admin.copyRouteKey.aria", { name: member.name })}
+                            className={`route-key-copy-button ${routeKeyCopied ? "copied" : ""}`}
+                            onClick={() => copyRouteKey(routeKey)}
+                            title={routeKeyCopied ? t("admin.copyRouteKey.copied") : t("admin.copyRouteKey.title")}
+                            type="button"
+                          >
+                            {routeKeyCopied ? <Check size={15} /> : <Copy size={15} />}
+                          </button>
+                        </div>
+                        <div className="member-row-actions">
+                          <button
+                            aria-label={t("admin.removeMember.aria", { name: member.name })}
+                            className="icon-danger-button"
+                            onClick={() => requestRemoveDraftMember(index)}
+                            type="button"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
               <section className="topic-settings-card template-section">
@@ -1233,6 +1276,27 @@ function TopicGroupAdmin({
                   </label>
                 </div>
               </section>
+              {pendingRemoveMemberIndex !== null && draft.contributors[pendingRemoveMemberIndex] && (
+                <div className="confirm-dialog-backdrop">
+                  <div aria-labelledby="remove-contributor-title" aria-modal="true" className="confirm-dialog" role="dialog">
+                    <h3 id="remove-contributor-title">{t("admin.removeMember.confirm.title")}</h3>
+                    <p>
+                      {t("admin.removeMember.confirm.body", {
+                        name: draft.contributors[pendingRemoveMemberIndex].name
+                      })}
+                    </p>
+                    <div className="confirm-dialog-actions">
+                      <button className="secondary-button" onClick={() => setPendingRemoveMemberIndex(null)} type="button">
+                        {t("admin.cancel")}
+                      </button>
+                      <button className="danger-button" onClick={confirmRemoveDraftMember} type="button">
+                        <Trash2 size={15} />
+                        {t("admin.removeMember.confirm.action")}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
             </>
           ) : (
             <div className="empty-state">{t("empty.noTopicGroupSelected")}</div>

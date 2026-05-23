@@ -1,8 +1,10 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { LANGUAGE_STORAGE_KEY } from "./i18n";
+
+const originalClipboard = navigator.clipboard;
 
 function renderPortal() {
   window.localStorage.clear();
@@ -47,6 +49,11 @@ function getParentTopicOption(name: RegExp) {
 describe("Merge Portal App", () => {
   afterEach(() => {
     window.localStorage.clear();
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: originalClipboard
+    });
+    vi.restoreAllMocks();
   });
 
   it("opens on Topic Desk with push-001 expanded by default", () => {
@@ -221,7 +228,22 @@ describe("Merge Portal App", () => {
     await user.type(memberNames[memberNames.length - 1], "Tara");
     expect(screen.getByText(/merge-t-growth-checkout-new-topic-new-member/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /Remove Tara|Remove New member/ }));
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText }
+    });
+    await user.click(screen.getByRole("button", { name: /Copy route key for Tara|Copy route key for New member/ }));
+    expect(writeText).toHaveBeenCalledWith("merge-t-growth-checkout-new-topic-new-member");
+    expect(screen.getByText("Route key copied")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Delete Tara|Delete New member/ }));
+    expect(screen.getByRole("dialog", { name: "Delete contributor?" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog", { name: "Delete contributor?" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Delete Tara|Delete New member/ }));
+    await user.click(screen.getByRole("button", { name: "Delete contributor" }));
     expect(screen.getByText("Removed member key row")).toBeInTheDocument();
   });
 
