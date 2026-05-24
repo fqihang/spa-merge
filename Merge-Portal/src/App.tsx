@@ -1324,11 +1324,11 @@ type DocsDocument = {
   icon: DocsDocumentIcon;
   key: string;
   sections: Array<{
-    body?: string;
-    bullets?: string[];
-    chips?: string[];
-    code?: string;
-    title: string;
+    body?: LocalizedText | string;
+    bullets?: Array<LocalizedText | string>;
+    chips?: Array<LocalizedText | string>;
+    code?: LocalizedText | string;
+    title: LocalizedText | string;
   }>;
   title: LocalizedText;
   updateModel: string;
@@ -1361,19 +1361,191 @@ const docsDocumentGroups: DocsDocumentGroup[] = [
         icon: "manifesto",
         sections: [
           {
-            title: "One sentence",
-            body: "Turn personal work signals into governed organizational knowledge and metric-driven action, without forcing people to maintain a heavy knowledge system."
+            title: {
+              zh: "Product Soul",
+              en: "Product Soul",
+              id: "Product Soul"
+            },
+            body: {
+              zh: "想法不该等到周五才被整理，知识不该困在某个人的笔记本里。SPA 负责接住个人思想，Merge Portal 负责让思想在 Topic 中被看见、被反馈、被合并、被继续使用。",
+              en: "Ideas should not wait until Friday to be organized, and knowledge should not stay trapped in one person's notebook. SPA catches personal thinking; Merge Portal makes it visible, discussable, mergeable, and reusable inside Topics.",
+              id: "Ide tidak seharusnya menunggu Jumat untuk dirapikan, dan knowledge tidak boleh terjebak di catatan pribadi. SPA menangkap pemikiran personal; Merge Portal membuatnya terlihat, diberi feedback, di-merge, dan digunakan ulang di Topic."
+            }
           },
           {
-            title: "Operating model",
+            title: {
+              zh: "工作从 Project 视角转向 Topic 视角",
+              en: "Work Moves From Projects To Topics",
+              id: "Kerja Bergerak Dari Project Ke Topic"
+            },
+            bullets: [
+              {
+                zh: "Topic 更适合持续方向和高不确定问题，例如 metric 优化、退款体验、支付成功率或 badcase 根因探索。",
+                en: "Topic fits persistent directions and uncertain problem spaces: metric optimization, refund experience, payment success, or badcase root-cause exploration.",
+                id: "Topic cocok untuk arah berkelanjutan dan masalah yang tidak pasti: optimasi metrik, pengalaman refund, payment success, atau eksplorasi root cause badcase."
+              },
+              {
+                zh: "员工越来越像 researcher：持续发现 idea、分析 badcase、提出解决路径，而不是只完成任务。",
+                en: "Employees increasingly work like researchers: finding ideas, analyzing badcases, and proposing solution paths, not only completing assigned tasks.",
+                id: "Karyawan makin bekerja seperti researcher: menemukan idea, menganalisis badcase, dan mengusulkan solusi, bukan hanya menyelesaikan tugas."
+              },
+              {
+                zh: "汇报不只是进展记录，也应该包含思考、分析、问题解决线索和下一步方向。",
+                en: "Reports are not only progress logs; they should carry thinking, analysis, problem-solving clues, and next direction.",
+                id: "Report bukan hanya catatan progress; ia harus membawa pemikiran, analisis, petunjuk pemecahan masalah, dan arah berikutnya."
+              }
+            ]
+          },
+          {
+            title: {
+              zh: "为什么是 SPA + Merge Portal",
+              en: "Why SPA Plus Merge Portal",
+              id: "Mengapa SPA Plus Merge Portal"
+            },
+            bullets: [
+              {
+                zh: "SPA 与人 1-on-1 配对，低摩擦接收 idea、线索、IM、浏览器、code agent、API、skill 和移动 IM 信息。",
+                en: "SPA pairs 1-on-1 with a person and captures ideas, clues, IM snippets, browser context, code-agent output, APIs, skills, and mobile IM input.",
+                id: "SPA berpasangan 1-on-1 dengan seseorang dan menangkap idea, clue, potongan IM, konteks browser, output code agent, API, skill, dan input mobile IM."
+              },
+              {
+                zh: "Merge Portal 与组织的 Topic 网络配对，让 member、PIC、subtopic PIC push 上来的东西被看见、反馈、合并和向上流动。",
+                en: "Merge Portal pairs with the organization's Topic network so member, PIC, and subtopic pushes can be seen, commented on, merged, and moved upward.",
+                id: "Merge Portal berpasangan dengan jaringan Topic organisasi agar push dari member, PIC, dan subtopic bisa terlihat, diberi komentar, di-merge, dan naik ke atas."
+              },
+              {
+                zh: "Push 不是 raw sync，而是显式选择、脱敏和确认后的知识流动。",
+                en: "Push is not raw sync; it is selected, redacted, and human-approved knowledge movement.",
+                id: "Push bukan raw sync; ia adalah perpindahan knowledge yang dipilih, diredaksi, dan disetujui manusia."
+              }
+            ]
+          },
+          {
+            title: {
+              zh: "SPA 的工作",
+              en: "What SPA Owns",
+              id: "Tanggung Jawab SPA"
+            },
+            bullets: [
+              {
+                zh: "Capture：用极低摩擦的 inbox 先接住碎片 idea、badcase、线索和 agent 输出。",
+                en: "Capture: use a low-friction inbox to catch fragmentary ideas, badcases, clues, and agent outputs first.",
+                id: "Capture: gunakan inbox low-friction untuk menangkap idea, badcase, clue, dan output agent terlebih dahulu."
+              },
+              {
+                zh: "AI Compile：把 raw material 编译为 idea、badcase、knowledge gap、report draft 和 follow-up。",
+                en: "AI Compile: transform raw material into ideas, badcases, knowledge gaps, report drafts, and follow-ups.",
+                id: "AI Compile: ubah raw material menjadi idea, badcase, knowledge gap, report draft, dan follow-up."
+              },
+              {
+                zh: "Human Review：让人蒸馏判断，再明确选择是否 push。",
+                en: "Human Review: let people distill judgment, then explicitly choose whether to push.",
+                id: "Human Review: biarkan manusia menyaring judgment, lalu memilih secara eksplisit apakah akan push."
+              }
+            ]
+          },
+          {
+            title: {
+              zh: "Merge Portal 的工作",
+              en: "What Merge Portal Owns",
+              id: "Tanggung Jawab Merge Portal"
+            },
+            bullets: [
+              {
+                zh: "以 Topic 为基本承载，让汇报和信号在 member、PIC、subtopic 之间自由流动、自由组合。",
+                en: "Use Topic as the core container so reports and signals can flow and combine across members, PICs, and subtopics.",
+                id: "Gunakan Topic sebagai kontainer inti agar reports dan signals dapat mengalir dan bergabung di antara member, PIC, dan subtopic."
+              },
+              {
+                zh: "把 Topic 沟通简化为两条稳定通道：汇报 lane 和信号 lane。",
+                en: "Simplify Topic communication into two stable lanes: Reports and Signals.",
+                id: "Sederhanakan komunikasi Topic menjadi dua lane stabil: Reports dan Signals."
+              },
+              {
+                zh: "用 AI 协助 merge，降低 PIC 阅读汇报、合并知识、向上同步和传递反馈的成本。",
+                en: "Use AI-assisted merge to reduce PIC cost for reading reports, combining knowledge, moving upward, and delivering feedback.",
+                id: "Gunakan AI-assisted merge untuk mengurangi biaya PIC membaca reports, menggabungkan knowledge, menaikkan informasi, dan mengirim feedback."
+              }
+            ]
+          },
+          {
+            title: {
+              zh: "Feedback 是闭环，不是留言板",
+              en: "Feedback Is A Loop, Not A Comment Box",
+              id: "Feedback Adalah Loop, Bukan Kotak Komentar"
+            },
+            bullets: [
+              {
+                zh: "Portal 中对任何 push 的评论都会成为 Feedback 记录，并流回贡献者的 SPA。",
+                en: "Any Portal comment on a push becomes a Feedback record that flows back to the contributor's SPA.",
+                id: "Setiap komentar Portal pada push menjadi Feedback record yang kembali ke SPA contributor."
+              },
+              {
+                zh: "Merge Up 本身也是反馈：贡献者知道自己的信号被看见，并知道它流向哪个上级 Topic。",
+                en: "Merge Up is feedback too: contributors know their signal was valued and where it moved in the Topic hierarchy.",
+                id: "Merge Up juga feedback: contributor tahu sinyalnya dihargai dan ke mana sinyal itu bergerak dalam hierarki Topic."
+              },
+              {
+                zh: "一条评论同时是汇报编译上下文、SPA 可拉取反馈、跨 Topic 层级传播的信号。",
+                en: "One comment is simultaneously report-compile context, pullable SPA feedback, and a signal that can propagate across Topic layers.",
+                id: "Satu komentar sekaligus menjadi konteks compile report, feedback yang bisa ditarik SPA, dan sinyal yang bisa menyebar lintas layer Topic."
+              }
+            ]
+          },
+          {
+            title: {
+              zh: "Metrics 与 Permissions 的补充边界",
+              en: "Metrics And Permissions Add The Operating Boundary",
+              id: "Metrics Dan Permissions Menambah Batas Operasi"
+            },
+            bullets: [
+              {
+                zh: "Metrics Management 是一等产品模块，独立拥有 metric definitions、values、Metric Sets、ACL、access keys 和 audit updates。",
+                en: "Metrics Management is first-class and independently owns metric definitions, values, Metric Sets, ACL, access keys, and audit updates.",
+                id: "Metrics Management adalah first-class dan memiliki definisi metrik, value, Metric Set, ACL, access key, dan audit update secara mandiri."
+              },
+              {
+                zh: "Domain 是 Product line 下的责任边界；Topic 是协作和 merge 路由；Metric Set 是运营真实视图。",
+                en: "Domain is the responsibility boundary under a Product line; Topic is the collaboration and merge route; Metric Set is the operating-truth view.",
+                id: "Domain adalah batas tanggung jawab di bawah Product line; Topic adalah rute kolaborasi dan merge; Metric Set adalah tampilan operating truth."
+              },
+              {
+                zh: "人和 agent 都必须通过 email principal、role、ACL、access key 和 audit record 工作。",
+                en: "Humans and agents must work through email principal, role, ACL, access key, and audit record.",
+                id: "Manusia dan agent harus bekerja melalui email principal, role, ACL, access key, dan audit record."
+              }
+            ]
+          },
+          {
+            title: {
+              zh: "设计原则",
+              en: "Design Principles",
+              id: "Prinsip Desain"
+            },
             chips: ["SPA captures", "Merge Portal merges", "Metrics operates", "Permissions govern", "Agents extend"]
           },
           {
-            title: "Current direction",
+            title: {
+              zh: "保留的旧 manifesto 精神",
+              en: "Original Manifesto Spirit Preserved",
+              id: "Semangat Manifesto Lama Dipertahankan"
+            },
             bullets: [
-              "SPA is simplified around capture, AI Compile, human review, local artifacts, and explicit push.",
-              "Merge Portal owns Product line / Domain / Topic / Subtopic collaboration.",
-              "Metrics Management is first-class and independent, with Metric Sets, ACL, access keys, and audit records."
+              {
+                zh: "不是做另一个知识库，而是让思想和知识低摩擦流动。",
+                en: "Do not build another knowledge base; make thoughts and knowledge flow with low friction.",
+                id: "Jangan membuat knowledge base lain; buat pikiran dan knowledge mengalir dengan low friction."
+              },
+              {
+                zh: "个人侧做好 agent 化加工，组织侧做好 Topic merge。",
+                en: "The personal side handles agentic preparation; the organizational side handles Topic merge.",
+                id: "Sisi personal menangani persiapan agentic; sisi organisasi menangani Topic merge."
+              },
+              {
+                zh: "人始终决策，AI 降低决策前的整理成本。",
+                en: "Humans keep the decision; AI reduces the preparation cost before decisions.",
+                id: "Manusia tetap mengambil keputusan; AI mengurangi biaya persiapan sebelum keputusan."
+              }
             ]
           }
         ]
@@ -1668,6 +1840,10 @@ function localizedText(text: LocalizedText, language: LanguageCode) {
   return text[language] ?? text.en;
 }
 
+function localizedDocText(text: LocalizedText | string, language: LanguageCode) {
+  return typeof text === "string" ? text : localizedText(text, language);
+}
+
 function docsHtmlPath(document: DocsDocument, language: LanguageCode) {
   return `/docs/${language}/${document.htmlFileName}`;
 }
@@ -1776,27 +1952,30 @@ function DocsInlinePreview({
         <p>{localizedText(document.goal, language)}</p>
       </div>
       <div className="docs-inline-sections">
-        {document.sections.map((section) => (
-          <article className="docs-inline-card" key={section.title}>
-            <h4>{section.title}</h4>
-            {section.body && <p>{section.body}</p>}
-            {section.code && <code>{section.code}</code>}
-            {section.chips && (
-              <div className="docs-inline-chip-row">
-                {section.chips.map((chip) => (
-                  <span key={chip}>{chip}</span>
-                ))}
-              </div>
-            )}
-            {section.bullets && (
-              <ul>
-                {section.bullets.map((bullet) => (
-                  <li key={bullet}>{bullet}</li>
-                ))}
-              </ul>
-            )}
-          </article>
-        ))}
+        {document.sections.map((section) => {
+          const sectionTitle = localizedDocText(section.title, language);
+          return (
+            <article className="docs-inline-card" key={sectionTitle}>
+              <h4>{sectionTitle}</h4>
+              {section.body && <p>{localizedDocText(section.body, language)}</p>}
+              {section.code && <code>{localizedDocText(section.code, language)}</code>}
+              {section.chips && (
+                <div className="docs-inline-chip-row">
+                  {section.chips.map((chip) => (
+                    <span key={localizedDocText(chip, language)}>{localizedDocText(chip, language)}</span>
+                  ))}
+                </div>
+              )}
+              {section.bullets && (
+                <ul>
+                  {section.bullets.map((bullet) => (
+                    <li key={localizedDocText(bullet, language)}>{localizedDocText(bullet, language)}</li>
+                  ))}
+                </ul>
+              )}
+            </article>
+          );
+        })}
       </div>
     </section>
   );
