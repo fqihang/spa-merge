@@ -2,6 +2,7 @@
 
 ## 2026-05-24
 
+- Simplified the Merge Portal Docs reader layout after review: the selected document title/summary appears only inside the document preview, removing the duplicate outer document header layer.
 - Fixed the Merge Portal Docs reader display bug: selected docs now render an in-app preview instead of relying on an iframe-only static HTML embed, while still keeping the localized full-page HTML open action.
 - Started the Metrics Management PRD implementation RALPH loop by closing the highest-risk auth gap: Metrics API key requests now resolve to an email principal, require matching key scopes, enforce metric ACLs for key-based reads/writes and Metric Set tree reads, stamp API value updates with the access-key fingerprint in MetricUpdate, and have focused API tests for allowed and denied key paths.
 - Converted Metrics Management requirements into a formal `deliver-prd` PRD in `prd/metrics-management.md`, covering problem, goals, success metrics, user stories, V0 scope, functional requirements, access-key auth, risks, milestones, and open questions.

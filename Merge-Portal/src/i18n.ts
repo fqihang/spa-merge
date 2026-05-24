@@ -149,7 +149,6 @@ const en = {
   "docs.group.modules": "Product module docs",
   "docs.group.integrations": "Integration docs",
   "docs.group.skills": "Agent skill blueprints",
-  "docs.reader.eyebrow": "{productLine} documentation",
   "docs.preview.label": "Document preview",
   "docs.preview.openFullPage": "Open full page",
 
@@ -487,7 +486,6 @@ const zh = {
   "docs.group.modules": "产品模块文档",
   "docs.group.integrations": "集成文档",
   "docs.group.skills": "Agent skill 蓝图",
-  "docs.reader.eyebrow": "{productLine} 文档",
   "docs.preview.label": "文档预览",
   "docs.preview.openFullPage": "打开完整页面",
 
@@ -822,7 +820,6 @@ const id = {
   "docs.group.modules": "Dokumen modul produk",
   "docs.group.integrations": "Dokumen integrasi",
   "docs.group.skills": "Blueprint agent skill",
-  "docs.reader.eyebrow": "Dokumentasi {productLine}",
   "docs.preview.label": "Pratinjau dokumen",
   "docs.preview.openFullPage": "Buka halaman penuh",
 

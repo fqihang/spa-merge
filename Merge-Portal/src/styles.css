@@ -1372,30 +1372,6 @@ h3 {
   gap: 16px;
 }
 
-.docs-document-title {
-  align-items: flex-start;
-  display: flex;
-  gap: 12px;
-}
-
-.docs-document-title svg {
-  color: var(--blue);
-  flex: 0 0 auto;
-  margin-top: 4px;
-}
-
-.docs-document-title h2 {
-  margin-bottom: 6px;
-}
-
-.docs-document-title p {
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.45;
-  margin-bottom: 0;
-  max-width: 860px;
-}
-
 .docs-html-preview {
   background: #f8fafc;
   border: 1px solid #e1e7f0;
@@ -1448,7 +1424,7 @@ h3 {
   padding: 20px;
 }
 
-.docs-inline-hero h3 {
+.docs-inline-hero h2 {
   font-size: 24px;
   margin: 0 0 8px;
 }

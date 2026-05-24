@@ -1,7 +1,6 @@
 import {
   ArrowLeft,
   BookOpen,
-  Braces,
   ChevronDown,
   ChevronRight,
   Check,
@@ -13,7 +12,6 @@ import {
   Lightbulb,
   LogOut,
   Plus,
-  PlugZap,
   Save,
   Search,
   Settings,
@@ -1726,7 +1724,6 @@ function DocsDirectorySurface({
           document={selectedDocument}
           key={`${selectedDocument.key}-${language}`}
           language={language}
-          productLine={productLine}
           t={t}
         />
       </div>
@@ -1737,12 +1734,10 @@ function DocsDirectorySurface({
 function DocsDocumentReader({
   document,
   language,
-  productLine,
   t
 }: {
   document: DocsDocument;
   language: LanguageCode;
-  productLine: ProductLine;
   t: TFunction;
 }) {
   const documentTitle = localizedText(document.title, language);
@@ -1750,15 +1745,6 @@ function DocsDocumentReader({
 
   return (
     <article className="docs-section docs-document-reader">
-      <div className="docs-document-title">
-        <DocsIcon icon={document.icon} />
-        <div>
-          <p className="eyebrow">{t("docs.reader.eyebrow", { productLine: productLine.name })}</p>
-          <h2>{documentTitle}</h2>
-          <p>{localizedText(document.goal, language)}</p>
-        </div>
-      </div>
-
       <div className="docs-html-preview">
         <div>
           <span>{t("docs.preview.label")}</span>
@@ -1786,7 +1772,7 @@ function DocsInlinePreview({
     <section className="docs-inline-preview" aria-label={`${documentTitle} preview`}>
       <div className="docs-inline-hero">
         <p className="eyebrow">{documentTitle}</p>
-        <h3>{localizedText(document.title, language)}</h3>
+        <h2>{localizedText(document.title, language)}</h2>
         <p>{localizedText(document.goal, language)}</p>
       </div>
       <div className="docs-inline-sections">
@@ -1814,18 +1800,6 @@ function DocsInlinePreview({
       </div>
     </section>
   );
-}
-
-function DocsIcon({ icon }: { icon: DocsDocumentIcon }) {
-  const size = 20;
-
-  if (icon === "portal") return <GitMerge size={size} />;
-  if (icon === "metrics") return <Database size={size} />;
-  if (icon === "permissions") return <ShieldCheck size={size} />;
-  if (icon === "api") return <PlugZap size={size} />;
-  if (icon === "skill") return <Braces size={size} />;
-  if (icon === "manifesto") return <Lightbulb size={size} />;
-  return <BookOpen size={size} />;
 }
 
 function ReportSharingSurface({
