@@ -416,107 +416,113 @@ export function App() {
   return (
     <main className="app-shell">
       <header className="scope-bar">
-        <div>
+        <div className="scope-title">
           <p className="eyebrow">{t("app.eyebrow")}</p>
           <h1>{t(surfaceTitleKeys[surface])}</h1>
         </div>
-        <div className="scope-controls" aria-label={t("scope.aria")}>
-          <label className="topic-scope-control language-control">
-            <span>{t("language.selector.label")}</span>
-            <select
-              aria-label={t("language.selector.aria")}
-              onChange={(e) => setLanguage(e.target.value as LanguageCode)}
-              value={language}
-            >
-              {languageOptions.map((opt) => (
-                <option key={opt.code} value={opt.code}>{opt.label}</option>
-              ))}
-            </select>
-          </label>
-          <label className="topic-scope-control">
-            <span>{t("scope.topic.label")}</span>
-            <select
-              aria-label={t("scope.topic.aria")}
-              onChange={(e) => chooseTopicGroup(e.target.value)}
-              value={selectedTopicKey}
-            >
-              {productLineTopicGroups.length === 0 ? (
-                <option value="">{t("scope.topic.empty")}</option>
-              ) : (
-                productLineTopicGroups.map((g) => (
-                  <option key={g.id} value={g.key}>{g.key}</option>
-                ))
-              )}
-            </select>
-          </label>
-          <span className="product-line-scope">
-            {currentProductLine.name}
-            <code>/{currentProductLine.key}</code>
-          </span>
-          <span>{topicBreadcrumb}</span>
+
+        <div className="header-actions" aria-label="Primary actions">
+          <button
+            className={`desk-entry ${surface === "desk" ? "active" : ""}`}
+            onClick={() => openSurface("desk")}
+            type="button"
+          >
+            <GitMerge size={16} />
+            {t("nav.desk")}
+          </button>
+          <button
+            className={`reports-entry ${surface === "reports" ? "active" : ""}`}
+            onClick={openReports}
+            type="button"
+          >
+            <FileText size={16} />
+            {t("nav.reports")}
+          </button>
+          <button
+            className="topic-setup-entry"
+            onClick={openTopicSetup}
+            type="button"
+          >
+            <Settings size={16} />
+            {t("topicSetup.open")}
+          </button>
+          <button
+            aria-label={t("superAdmin.open")}
+            aria-disabled={!isCurrentProductLineSuperAdmin}
+            className={`super-admin-entry ${surface === "superAdmin" ? "active" : ""}`}
+            disabled={!isCurrentProductLineSuperAdmin}
+            onClick={openSuperAdmin}
+            title={t("superAdmin.title")}
+            type="button"
+          >
+            <ShieldCheck size={16} />
+            {t("superAdmin.short")}
+          </button>
+          <button
+            aria-label={t("settings.open")}
+            className={`settings-entry ${surface === "topicSetup" ? "active" : ""}`}
+            onClick={openTopicSetup}
+            title={t("settings.title")}
+            type="button"
+          >
+            <Settings size={18} />
+          </button>
+          <button
+            aria-label={t("auth.user.open")}
+            className={`user-entry ${surface === "account" ? "active" : ""}`}
+            onClick={openAccount}
+            title={authUser.email}
+            type="button"
+          >
+            <UserCircle size={16} />
+            <span>{authUser.email}</span>
+          </button>
         </div>
-        {surface === "desk" && (
-          <div className="push-summary" aria-label="Inbox summary">
-            <StatusPill label={t("scope.summary.reports")} value={inboxSummary.reports} tone="blue" />
-            <StatusPill label={t("scope.summary.signals")} value={inboxSummary.signals} tone="amber" />
-            <StatusPill label={t("scope.summary.feedback")} value={inboxSummary.pendingFeedback} tone="red" />
+
+        <div className="scope-context-row">
+          <div className="scope-controls" aria-label={t("scope.aria")}>
+            <label className="topic-scope-control language-control">
+              <span>{t("language.selector.label")}</span>
+              <select
+                aria-label={t("language.selector.aria")}
+                onChange={(e) => setLanguage(e.target.value as LanguageCode)}
+                value={language}
+              >
+                {languageOptions.map((opt) => (
+                  <option key={opt.code} value={opt.code}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="topic-scope-control">
+              <span>{t("scope.topic.label")}</span>
+              <select
+                aria-label={t("scope.topic.aria")}
+                onChange={(e) => chooseTopicGroup(e.target.value)}
+                value={selectedTopicKey}
+              >
+                {productLineTopicGroups.length === 0 ? (
+                  <option value="">{t("scope.topic.empty")}</option>
+                ) : (
+                  productLineTopicGroups.map((g) => (
+                    <option key={g.id} value={g.key}>{g.key}</option>
+                  ))
+                )}
+              </select>
+            </label>
+            <span className="product-line-scope">
+              {currentProductLine.name}
+              <code>/{currentProductLine.key}</code>
+            </span>
+            <span>{topicBreadcrumb}</span>
           </div>
-        )}
-        <button
-          className={`desk-entry ${surface === "desk" ? "active" : ""}`}
-          onClick={() => openSurface("desk")}
-          type="button"
-        >
-          <GitMerge size={16} />
-          {t("nav.desk")}
-        </button>
-        <button
-          className={`reports-entry ${surface === "reports" ? "active" : ""}`}
-          onClick={openReports}
-          type="button"
-        >
-          <FileText size={16} />
-          {t("nav.reports")}
-        </button>
-        <button
-          className="topic-setup-entry"
-          onClick={openTopicSetup}
-          type="button"
-        >
-          <Settings size={16} />
-          {t("topicSetup.open")}
-        </button>
-        <button
-          aria-label={t("superAdmin.open")}
-          aria-disabled={!isCurrentProductLineSuperAdmin}
-          className={`super-admin-entry ${surface === "superAdmin" ? "active" : ""}`}
-          disabled={!isCurrentProductLineSuperAdmin}
-          onClick={openSuperAdmin}
-          title={t("superAdmin.title")}
-          type="button"
-        >
-          <ShieldCheck size={16} />
-          {t("superAdmin.short")}
-        </button>
-        <button
-          aria-label={t("settings.open")}
-          className={`settings-entry ${surface === "topicSetup" ? "active" : ""}`}
-          onClick={openTopicSetup}
-          title={t("settings.title")}
-          type="button"
-        >
-          <Settings size={18} />
-        </button>
-        <button
-          aria-label={t("auth.user.open")}
-          className={`user-entry ${surface === "account" ? "active" : ""}`}
-          onClick={openAccount}
-          title={authUser.email}
-          type="button"
-        >
-          <UserCircle size={16} />
-          <span>{authUser.email}</span>
-        </button>
+          {surface === "desk" && (
+            <div className="push-summary" aria-label="Inbox summary">
+              <StatusPill label={t("scope.summary.reports")} value={inboxSummary.reports} tone="blue" />
+              <StatusPill label={t("scope.summary.signals")} value={inboxSummary.signals} tone="amber" />
+              <StatusPill label={t("scope.summary.feedback")} value={inboxSummary.pendingFeedback} tone="red" />
+            </div>
+          )}
+        </div>
       </header>
 
       {surface === "topicSetup" || surface === "superAdmin" ? (

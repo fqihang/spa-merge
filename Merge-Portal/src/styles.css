@@ -43,14 +43,44 @@ button {
 }
 
 .scope-bar {
-  align-items: center;
+  align-items: start;
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 8px;
   display: grid;
-  gap: 16px;
-  grid-template-columns: minmax(220px, 1fr) auto auto auto auto auto auto auto auto;
-  padding: 14px 16px;
+  gap: 16px 24px;
+  grid-template-areas:
+    "title actions"
+    "context context";
+  grid-template-columns: minmax(220px, 1fr) auto;
+  padding: 20px 22px 18px;
+}
+
+.scope-title {
+  align-self: center;
+  grid-area: title;
+  min-width: 0;
+}
+
+.header-actions {
+  align-items: center;
+  align-self: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  grid-area: actions;
+  justify-content: flex-end;
+}
+
+.scope-context-row {
+  align-items: center;
+  border-top: 1px solid #edf1f6;
+  display: flex;
+  gap: 18px;
+  grid-area: context;
+  justify-content: space-between;
+  min-width: 0;
+  padding-top: 15px;
 }
 
 .eyebrow {
@@ -91,7 +121,17 @@ h3 {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
+}
+
+.scope-controls {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.push-summary {
+  flex: 0 0 auto;
+  justify-content: flex-end;
 }
 
 .desk-entry,
@@ -189,6 +229,12 @@ h3 {
   white-space: nowrap;
 }
 
+.scope-controls > span:not(.product-line-scope) {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .scope-controls .product-line-scope {
   align-items: center;
   display: inline-flex;
@@ -227,7 +273,7 @@ h3 {
   color: var(--ink);
   font-size: 12px;
   font-weight: 760;
-  max-width: 190px;
+  max-width: 220px;
   min-height: 24px;
   padding: 2px 24px 2px 8px;
 }

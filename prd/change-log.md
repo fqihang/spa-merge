@@ -2,6 +2,7 @@
 
 ## 2026-05-24
 
+- Refined the Merge Portal Product line workspace header into a two-row layout: title/actions on top, scope controls and counters below, reducing awkward whitespace and wrapping in the main Topic Desk chrome.
 - Added Merge Portal Google login scaffolding: Product line workspaces now sit behind a Google OAuth sign-in page, `?mock=<email>` / `?mock=email` creates a local mock Google session for development trial, and a simple User page shows email, auth mode, Product line role, and super admin context.
 - Replaced the Merge Portal V0 fixture data with the user's trial structure: Product lines are now ShopeePay and DP with `qihang.feng@shopee.com` as super admin, ShopeePay starts with Payment Processing, Acquire Services, Merchant Services, and Promotion Domains plus the provided PIC emails, and old Growth mock pushes/reports are removed so UI trial data can be added from the product.
 - Implemented the Merge Portal `Reports` / `汇报` top-level product-line entry direction: the reader surface sits beside the Desk, uses `/<product-line-key>/reports`, and keeps Super Admin as management-only.
