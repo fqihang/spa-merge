@@ -2,6 +2,7 @@
 
 ## 2026-05-24
 
+- Added Merge Portal Product line space management: a hard-coded Product line registry maps each Product line URL slug to a super admin email, the app derives the current Product line from `/<product-line-key>`, and Super Admin now presents the hierarchy as Product line -> Domain -> Topic -> Subtopic.
 - Added an explicit `Save Topic settings` action inside the Merge Portal Contributors configuration header so contributor, route-key, and related Topic setup edits have a clear save affordance at the point of editing instead of relying only on the page-level toolbar.
 - Made Merge Portal Topic Settings expose weekly report template upload as a visible setup action: PICs can upload a weekly template file, see the uploaded filename, parse the content to Markdown, and edit the generated report prompt from the same Topic setup card.
 - Fixed Merge Portal language selector recognition: the selector's visible lead label and accessible label stay in English as `Language` / `Interface language` regardless of the currently selected UI language.

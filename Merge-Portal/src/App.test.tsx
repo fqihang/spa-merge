@@ -22,6 +22,12 @@ function getTopicSelectButton(name: RegExp) {
   return button as HTMLElement;
 }
 
+function queryTopicSelectButton(name: RegExp) {
+  return screen
+    .queryAllByRole("button", { name })
+    .find((candidate: HTMLElement) => candidate.classList.contains("topic-tree-select"));
+}
+
 function getTopicScopeSelect() {
   return screen.getByLabelText("Topic scope") as HTMLSelectElement;
 }
@@ -49,6 +55,7 @@ function getParentTopicOption(name: RegExp) {
 describe("Merge Portal App", () => {
   afterEach(() => {
     window.localStorage.clear();
+    window.history.replaceState(null, "", "/");
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: originalClipboard
@@ -145,6 +152,17 @@ describe("Merge Portal App", () => {
     expect(screen.queryByText("PIC owner")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Search Topic Groups")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save Topic settings" })).toBeInTheDocument();
+  });
+
+  it("derives the Product line space from the URL path", () => {
+    window.history.replaceState(null, "", "/seller-platform");
+    renderPortal();
+
+    expect(screen.getAllByText("Seller Platform").length).toBeGreaterThan(0);
+    expect(screen.getByText("/seller-platform")).toBeInTheDocument();
+    expect(getTopicScopeSelect()).toHaveValue("");
+    expect(screen.getByText("No Domain yet")).toBeInTheDocument();
+    expect(screen.getByText("No reports in this Topic yet")).toBeInTheDocument();
   });
 
   it("uploads and parses a weekly report template in Topic setup", async () => {
@@ -297,18 +315,22 @@ describe("Merge Portal App", () => {
     const { user } = renderPortal();
 
     await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
+    expect(screen.getByText("Product line space")).toBeInTheDocument();
+    expect(screen.getAllByText("/growth-platform").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("ralph@example.com").length).toBeGreaterThan(0);
+    expect(screen.getByRole("tree", { name: "Domain Topic tree" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Collapse Checkout" }));
     expect(screen.queryByText("Refunds")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Expand Checkout" }));
     expect(getTopicSelectButton(/Refunds/)).toBeInTheDocument();
 
     await user.type(screen.getByLabelText("Search Topic Groups"), "zzzz");
-    expect(screen.queryByText("Growth Platform")).not.toBeInTheDocument();
+    expect(queryTopicSelectButton(/Growth Platform/)).not.toBeDefined();
     await user.clear(screen.getByLabelText("Search Topic Groups"));
 
-    const addRootButton = screen.getByRole("button", { name: "New Topic" });
+    const addRootButton = screen.getByRole("button", { name: "New Domain" });
     await user.click(addRootButton);
-    expect(screen.getByText("Added L1 Topic Group")).toBeInTheDocument();
+    expect(screen.getByText("Added Domain")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
     await user.click(getTopicSelectButton(/New Topic/));
     expect(getAdminTextInput("Topic ID key")).toHaveValue("new-topic");

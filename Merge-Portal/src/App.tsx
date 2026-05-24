@@ -15,7 +15,7 @@ import {
   Upload
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
-import { compiledReports, feedbacks, pushes, topicGroups as seedTopicGroups } from "./data";
+import { compiledReports, feedbacks, productLines, pushes, topicGroups as seedTopicGroups } from "./data";
 import {
   createTranslator,
   getInitialLanguage,
@@ -39,6 +39,7 @@ import type {
   Push,
   SignalKind,
   TopicCadence,
+  ProductLine,
   TopicGroup,
   TopicLevel,
   TopicContributor
@@ -61,14 +62,23 @@ const surfaceTitleKeys: Record<Surface, I18nKey> = {
   superAdmin: "surface.superAdmin.title"
 };
 
+const domainTaxonomyLabelKeys: Record<TopicLevel, I18nKey> = {
+  L1: "superAdmin.taxonomy.domain",
+  L2: "superAdmin.taxonomy.topic",
+  L3: "superAdmin.taxonomy.subtopic"
+};
+
 export function App() {
   const [language, setLanguage] = useState<LanguageCode>(() => getInitialLanguage());
   const t = useMemo(() => createTranslator(language), [language]);
+  const [productLineKey, setProductLineKey] = useState(() => productLineKeyFromPath(window.location.pathname));
   const [surface, setSurface] = useState<Surface>("desk");
   const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(seedTopicGroups);
   const [portalPushes, setPortalPushes] = useState<Push[]>(pushes);
   const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
-  const [selectedTopicKey, setSelectedTopicKey] = useState("growth.checkout");
+  const [selectedTopicKey, setSelectedTopicKey] = useState(
+    () => productLines.find((line) => line.key === productLineKeyFromPath(window.location.pathname))?.defaultTopicKey ?? "growth.checkout"
+  );
   const [adminLaunch, setAdminLaunch] = useState({ detailOpen: false, token: 0 });
   const [inboxTab, setInboxTab] = useState<InboxTab>("reports");
   const [selectedPushId, setSelectedPushId] = useState<string | null>("push-001");
@@ -78,18 +88,62 @@ export function App() {
 
   useEffect(() => { persistLanguage(language); }, [language]);
 
+  const currentProductLine = productLines.find((line) => line.key === productLineKey) ?? productLines[0];
+  const productLineTopicGroups = useMemo(
+    () => topicGroups.filter((group) => group.productLineKey === currentProductLine.key),
+    [currentProductLine.key, topicGroups]
+  );
   const selectedTopicGroup =
-    topicGroups.find((g) => g.key === selectedTopicKey) ?? topicGroups[0];
+    productLineTopicGroups.find((g) => g.key === selectedTopicKey) ?? productLineTopicGroups[0];
   const topicBreadcrumb = selectedTopicGroup
-    ? topicGroupBreadcrumb(selectedTopicGroup, topicGroups).join(" / ")
+    ? topicGroupBreadcrumb(selectedTopicGroup, productLineTopicGroups).join(" / ")
     : selectedTopicKey;
   const parentGroup = selectedTopicGroup?.parentKey
-    ? topicGroups.find((g) => g.key === selectedTopicGroup.parentKey)
+    ? productLineTopicGroups.find((g) => g.key === selectedTopicGroup.parentKey)
     : undefined;
   const scopedKeys = useMemo(
-    () => topicDescendantKeys(topicGroups, selectedTopicKey),
-    [selectedTopicKey, topicGroups]
+    () => selectedTopicKey ? topicDescendantKeys(productLineTopicGroups, selectedTopicKey) : new Set<string>(),
+    [selectedTopicKey, productLineTopicGroups]
   );
+
+  useEffect(() => {
+    function handleProductLinePathChange() {
+      setProductLineKey(productLineKeyFromPath(window.location.pathname));
+    }
+    window.addEventListener("popstate", handleProductLinePathChange);
+    return () => window.removeEventListener("popstate", handleProductLinePathChange);
+  }, []);
+
+  useEffect(() => {
+    const targetPath = `/${currentProductLine.key}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.replaceState(null, "", `${targetPath}${window.location.search}${window.location.hash}`);
+    }
+  }, [currentProductLine.key]);
+
+  useEffect(() => {
+    const fallbackTopicKey = currentProductLine.defaultTopicKey ?? productLineTopicGroups[0]?.key ?? "";
+    if (!fallbackTopicKey && selectedTopicKey) {
+      setSelectedTopicKey("");
+      setSelectedPushId(null);
+      setInboxTab("reports");
+      return;
+    }
+    if (fallbackTopicKey && !productLineTopicGroups.some((group) => group.key === selectedTopicKey)) {
+      setSelectedTopicKey(fallbackTopicKey);
+      setSelectedPushId(null);
+      setInboxTab("reports");
+    }
+  }, [currentProductLine.defaultTopicKey, productLineTopicGroups, selectedTopicKey]);
+
+  function updateProductLineTopicGroups(action: SetStateAction<TopicGroup[]>) {
+    setTopicGroups((current) => {
+      const scopedGroups = current.filter((group) => group.productLineKey === currentProductLine.key);
+      const otherGroups = current.filter((group) => group.productLineKey !== currentProductLine.key);
+      const nextScopedGroups = typeof action === "function" ? action(scopedGroups) : action;
+      return [...otherGroups, ...nextScopedGroups];
+    });
+  }
 
   const inboxPushes = useMemo(
     () => portalPushes.filter((p) => scopedKeys.has(p.topicKey)),
@@ -232,11 +286,19 @@ export function App() {
               onChange={(e) => chooseTopicGroup(e.target.value)}
               value={selectedTopicKey}
             >
-              {topicGroups.map((g) => (
-                <option key={g.id} value={g.key}>{g.key}</option>
-              ))}
+              {productLineTopicGroups.length === 0 ? (
+                <option value="">{t("scope.topic.empty")}</option>
+              ) : (
+                productLineTopicGroups.map((g) => (
+                  <option key={g.id} value={g.key}>{g.key}</option>
+                ))
+              )}
             </select>
           </label>
+          <span className="product-line-scope">
+            {currentProductLine.name}
+            <code>/{currentProductLine.key}</code>
+          </span>
           <span>{topicBreadcrumb}</span>
         </div>
         {surface === "desk" && (
@@ -285,13 +347,15 @@ export function App() {
 
       {surface === "topicSetup" || surface === "superAdmin" ? (
         <TopicGroupAdmin
-          groups={topicGroups}
+          groups={productLineTopicGroups}
           initialSelectedKey={selectedTopicKey}
           launchToken={adminLaunch.token}
           mode={surface === "superAdmin" ? "superAdmin" : "topicSetup"}
-          onGroupsChange={setTopicGroups}
+          onGroupsChange={updateProductLineTopicGroups}
           onSelectedKeyChange={chooseTopicGroup}
           openDetailOnLaunch={adminLaunch.detailOpen}
+          productLine={currentProductLine}
+          productLines={productLines}
           t={t}
         />
       ) : (
@@ -657,6 +721,8 @@ function TopicGroupAdmin({
   onGroupsChange,
   onSelectedKeyChange,
   openDetailOnLaunch = false,
+  productLine,
+  productLines: configuredProductLines,
   t
 }: {
   groups: TopicGroup[];
@@ -666,6 +732,8 @@ function TopicGroupAdmin({
   onGroupsChange: Dispatch<SetStateAction<TopicGroup[]>>;
   onSelectedKeyChange: (key: string) => void;
   openDetailOnLaunch?: boolean;
+  productLine: ProductLine;
+  productLines: ProductLine[];
   t: TFunction;
 }) {
   const [selectedKey, setSelectedKey] = useState(initialSelectedKey ?? groups[0]?.key ?? "");
@@ -717,13 +785,13 @@ function TopicGroupAdmin({
   const isSuperAdmin = mode === "superAdmin";
 
   function addRootTopic() {
-    const group = createTopicGroup(groups);
+    const group = createTopicGroup(groups, productLine.key);
     onGroupsChange((current) => [...current, group]);
     setSelectedKey(group.key);
     onSelectedKeyChange(group.key);
     setExpandedKeys((current) => new Set([...current, group.key]));
     setDetailOpen(true);
-    setNotice({ key: "admin.notice.addedRoot" });
+    setNotice({ key: isSuperAdmin ? "admin.notice.addedDomain" : "admin.notice.addedRoot" });
   }
 
   function insertChildTopic() {
@@ -732,7 +800,7 @@ function TopicGroupAdmin({
     /* v8 ignore start -- Insert Child is disabled for L3 in the UI. */
     if (!level) { setNotice({ key: "admin.notice.l3NoChildren" }); return; }
     /* v8 ignore stop */
-    const group = createTopicGroup(groups, selectedGroup);
+    const group = createTopicGroup(groups, productLine.key, selectedGroup);
     onGroupsChange((current) => [...current, group]);
     setSelectedKey(group.key);
     onSelectedKeyChange(group.key);
@@ -968,14 +1036,21 @@ function TopicGroupAdmin({
     <section className={`topic-admin ${isSuperAdmin ? "super-admin-view" : "topic-setup-view"}`} aria-label={t(isSuperAdmin ? "superAdmin.aria" : "admin.aria")}>
       {!detailOpen ? (
         <section className="topic-tree-panel topic-list-page">
+          {isSuperAdmin && (
+            <ProductLineAdminSummary
+              productLine={productLine}
+              productLines={configuredProductLines}
+              t={t}
+            />
+          )}
           <div className="topic-panel-head">
             <div>
-              <p className="eyebrow">{t("admin.routing.eyebrow")}</p>
-              <h2>{t("admin.topicGroup.title")}</h2>
+              <p className="eyebrow">{t(isSuperAdmin ? "superAdmin.domain.eyebrow" : "admin.routing.eyebrow")}</p>
+              <h2>{t(isSuperAdmin ? "superAdmin.domain.title" : "admin.topicGroup.title")}</h2>
             </div>
             <button className="small-action-button" onClick={addRootTopic} type="button">
               <Plus size={15} />
-              {t("admin.addRoot")}
+              {t(isSuperAdmin ? "admin.domain.add" : "admin.addRoot")}
             </button>
           </div>
           <label className="topic-search">
@@ -988,7 +1063,7 @@ function TopicGroupAdmin({
             />
           </label>
           <div className="topic-notice">{t(notice.key, notice.values)}</div>
-          <div className="topic-tree" role="tree" aria-label={t("admin.tree.aria")}>
+          <div className="topic-tree" role="tree" aria-label={t(isSuperAdmin ? "admin.domain.tree.aria" : "admin.tree.aria")}>
             {rootGroups.map((group) => (
               <TopicTreeNode
                 depth={0}
@@ -1000,6 +1075,7 @@ function TopicGroupAdmin({
                 onToggle={toggleTopicGroup}
                 query={query}
                 selectedKey={selectedKey}
+                taxonomy={isSuperAdmin ? "domain" : "topic"}
                 t={t}
               />
             ))}
@@ -1444,8 +1520,48 @@ function ParentTopicTreeNode({
   );
 }
 
+function ProductLineAdminSummary({
+  productLine,
+  productLines: configuredProductLines,
+  t
+}: {
+  productLine: ProductLine;
+  productLines: ProductLine[];
+  t: TFunction;
+}) {
+  return (
+    <section className="product-line-admin-card" aria-label={t("superAdmin.productLine.aria")}>
+      <div className="product-line-admin-head">
+        <div>
+          <p className="eyebrow">{t("superAdmin.productLine.eyebrow")}</p>
+          <h3>{productLine.name}</h3>
+        </div>
+        <div className="product-line-admin-meta">
+          <span>
+            {t("superAdmin.productLine.url")}
+            <code>/{productLine.key}</code>
+          </span>
+          <span>
+            {t("superAdmin.productLine.superAdmin")}
+            <strong>{productLine.superAdminEmail}</strong>
+          </span>
+        </div>
+      </div>
+      <div className="product-line-registry" aria-label={t("superAdmin.registry.aria")}>
+        {configuredProductLines.map((line) => (
+          <span className={line.key === productLine.key ? "active" : ""} key={line.key}>
+            <strong>{line.name}</strong>
+            <code>/{line.key}</code>
+            <em>{line.superAdminEmail}</em>
+          </span>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function TopicTreeNode({
-  depth, expandedKeys, group, groups, onSelect, onToggle, query, selectedKey, t
+  depth, expandedKeys, group, groups, onSelect, onToggle, query, selectedKey, taxonomy = "topic", t
 }: {
   depth: number;
   expandedKeys: Set<string>;
@@ -1455,6 +1571,7 @@ function TopicTreeNode({
   onToggle: (key: string) => void;
   query: string;
   selectedKey: string;
+  taxonomy?: "topic" | "domain";
   t: TFunction;
 }) {
   const children = sortTopicGroups(groups.filter((g) => g.parentKey === group.key));
@@ -1480,7 +1597,9 @@ function TopicTreeNode({
           {hasChildren ? isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} /> : null}
         </button>
         <button className="topic-tree-select" onClick={() => onSelect(group.key)} type="button">
-          <span className="topic-level">{group.level}</span>
+          <span className="topic-level">
+            {taxonomy === "domain" ? t(domainTaxonomyLabelKeys[group.level]) : group.level}
+          </span>
           <span className="topic-tree-label">
             <strong>{group.name}</strong>
             <code>{group.key}</code>
@@ -1500,6 +1619,7 @@ function TopicTreeNode({
               onToggle={onToggle}
               query={query}
               selectedKey={selectedKey}
+              taxonomy={taxonomy}
               t={t}
             />
           ))}
@@ -1557,11 +1677,12 @@ function emptyTopicGroupDraft(): TopicGroupDraft {
   };
 }
 
-function createTopicGroup(groups: TopicGroup[], parent?: TopicGroup): TopicGroup {
+function createTopicGroup(groups: TopicGroup[], productLineKey: string, parent?: TopicGroup): TopicGroup {
   const level = parent ? nextTopicLevel(parent.level) ?? "L3" : "L1";
   const key = makeUniqueTopicGroupKey(groups, parent ? `${parent.key}.new-topic` : "new-topic");
   return {
     id: `tg-${key.replace(/[^a-z0-9]+/gi, "-")}`,
+    productLineKey,
     key,
     name: "New Topic",
     level,
@@ -1576,6 +1697,11 @@ function createTopicGroup(groups: TopicGroup[], parent?: TopicGroup): TopicGroup
     cadence: parent?.cadence ?? "weekly",
     inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
   };
+}
+
+function productLineKeyFromPath(pathname: string): string {
+  const slug = pathname.split("/").filter(Boolean)[0];
+  return productLines.some((line) => line.key === slug) ? slug : productLines[0].key;
 }
 
 function nextTopicLevel(level: TopicLevel): TopicLevel | undefined {

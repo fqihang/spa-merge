@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compiledReports, feedbacks, pushes, topicGroups } from "./data";
+import { compiledReports, feedbacks, productLines, pushes, topicGroups } from "./data";
 import { createMergePortalRouteKey, isMergePortalRouteKey } from "./route-key";
 
 describe("Merge Portal fixture data", () => {
@@ -12,6 +12,7 @@ describe("Merge Portal fixture data", () => {
 
     for (const group of topicGroups) {
       expect(["L1", "L2", "L3"]).toContain(group.level);
+      expect(productLines.some((line) => line.key === group.productLineKey)).toBe(true);
       if (group.parentKey) expect(keys.has(group.parentKey)).toBe(true);
       if (group.level === "L1") expect(group.parentKey).toBeUndefined();
       if (group.level !== "L1") expect(group.mergeTargetKey).toBeTruthy();

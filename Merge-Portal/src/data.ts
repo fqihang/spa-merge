@@ -1,10 +1,25 @@
 import { createMergePortalRouteKey } from "./route-key";
 import { syncSubtopicContributors } from "./topic-model";
-import type { CompiledReport, Feedback, Push, TopicGroup } from "./types";
+import type { CompiledReport, Feedback, ProductLine, Push, TopicGroup } from "./types";
+
+export const productLines: ProductLine[] = [
+  {
+    key: "growth-platform",
+    name: "Growth Platform",
+    superAdminEmail: "ralph@example.com",
+    defaultTopicKey: "growth.checkout"
+  },
+  {
+    key: "seller-platform",
+    name: "Seller Platform",
+    superAdminEmail: "seller-admin@example.com"
+  }
+];
 
 const baseTopicGroups: TopicGroup[] = [
   {
     id: "tg-l1-growth",
+    productLineKey: "growth-platform",
     key: "growth",
     name: "Growth Platform",
     level: "L1",
@@ -23,6 +38,7 @@ const baseTopicGroups: TopicGroup[] = [
   },
   {
     id: "tg-l2-checkout",
+    productLineKey: "growth-platform",
     key: "growth.checkout",
     name: "Checkout",
     level: "L2",
@@ -43,6 +59,7 @@ const baseTopicGroups: TopicGroup[] = [
   },
   {
     id: "tg-l2-search",
+    productLineKey: "growth-platform",
     key: "growth.search",
     name: "Search",
     level: "L2",
@@ -62,6 +79,7 @@ const baseTopicGroups: TopicGroup[] = [
   },
   {
     id: "tg-l2-ops",
+    productLineKey: "growth-platform",
     key: "growth.ops",
     name: "Growth Ops",
     level: "L2",
@@ -81,6 +99,7 @@ const baseTopicGroups: TopicGroup[] = [
   },
   {
     id: "tg-l3-refunds",
+    productLineKey: "growth-platform",
     key: "growth.checkout.refunds",
     name: "Refunds",
     level: "L3",
@@ -100,6 +119,7 @@ const baseTopicGroups: TopicGroup[] = [
   },
   {
     id: "tg-l3-reminders",
+    productLineKey: "growth-platform",
     key: "growth.ops.reminders",
     name: "Report Reminders",
     level: "L3",

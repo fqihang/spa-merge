@@ -4,6 +4,13 @@ export type TopicCadence = "daily" | "3day" | "weekly" | "biweekly" | "monthly" 
 
 export type TopicContributorRole = "pic" | "member" | "subtopic";
 
+export type ProductLine = {
+  key: string;
+  name: string;
+  superAdminEmail: string;
+  defaultTopicKey?: string;
+};
+
 export type TopicContributor = {
   id: string;
   key: string;
@@ -27,6 +34,7 @@ export type TopicReportTemplate = {
 
 export type TopicGroup = {
   id: string;
+  productLineKey: string;
   key: string;
   name: string;
   level: TopicLevel;
