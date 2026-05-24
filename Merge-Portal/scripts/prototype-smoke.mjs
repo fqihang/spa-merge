@@ -68,8 +68,8 @@ const requiredUiTranslations = [
   "Write a comment",
   "Propagates to upstream",
   "Pending pull",
-  "No reports in this topic yet",
-  "No signals in this topic yet"
+  "No reports in this Topic yet",
+  "No signals in this Topic yet"
 ];
 
 const requiredAppTerms = [

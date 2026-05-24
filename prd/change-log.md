@@ -1,5 +1,9 @@
 # PRD Change Log
 
+## 2026-05-24
+
+- Locked `Topic` as an untranslated product term across SPA and Merge Portal UI languages. Chinese, Indonesian, and future language packs should keep the word `Topic` in visible product chrome instead of localizing it as `话题`, `Topik`, or similar variants.
+
 ## 2026-05-23
 
 - Added a visible Merge Portal Topic setup entry and split the admin boundary: the Topic Desk now has a direct `Configure Topic` action for the selected Topic, ordinary setup opens a focused current-Topic settings page, and the full all-Topic tree is treated as a temporary top-right `Super Admin` view during development. The Settings tree should use clear `New Topic` creation copy instead of exposing only level jargon.

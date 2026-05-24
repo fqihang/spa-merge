@@ -143,7 +143,7 @@ describe("Merge Portal App", () => {
     expect(screen.queryByText("Merge up target")).not.toBeInTheDocument();
     expect(screen.queryByText("Report cadence")).not.toBeInTheDocument();
     expect(screen.queryByText("PIC owner")).not.toBeInTheDocument();
-    expect(screen.queryByLabelText("Search topic groups")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Search Topic Groups")).not.toBeInTheDocument();
   });
 
   it("shows compile draft card with attached signals and workbench merge-up bar", () => {
@@ -173,12 +173,12 @@ describe("Merge Portal App", () => {
     expect(screen.queryByRole("button", { name: "Activity" })).not.toBeInTheDocument();
 
     await user.selectOptions(languageSelect, "zh");
-    expect(screen.getByRole("heading", { level: 1, name: "话题工作台" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Topic 工作台" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "动态" })).not.toBeInTheDocument();
     expect(screen.getAllByText("growth.checkout").length).toBeGreaterThan(0);
 
     await user.selectOptions(screen.getByLabelText("界面语言"), "id");
-    expect(screen.getByRole("heading", { level: 1, name: "Meja Topik" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Meja Topic" })).toBeInTheDocument();
     expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("id");
   });
 
@@ -186,7 +186,7 @@ describe("Merge Portal App", () => {
     const { user } = renderPortal();
 
     await user.selectOptions(getTopicScopeSelect(), "growth.ops");
-    expect(screen.getByText("No reports in this topic yet")).toBeInTheDocument();
+    expect(screen.getByText("No reports in this Topic yet")).toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Signals/ }));
     expect(screen.getAllByText("Idea: report push reminders").length).toBeGreaterThan(0);
@@ -198,9 +198,9 @@ describe("Merge Portal App", () => {
     await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
     expect(screen.getByRole("heading", { level: 1, name: "Super Admin" })).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Search topic groups"), "refunds");
+    await user.type(screen.getByLabelText("Search Topic Groups"), "refunds");
     expect(getTopicSelectButton(/Refunds/)).toBeInTheDocument();
-    await user.clear(screen.getByLabelText("Search topic groups"));
+    await user.clear(screen.getByLabelText("Search Topic Groups"));
 
     await user.click(getTopicSelectButton(/Refunds/));
     expect(screen.getByRole("button", { name: /Insert Child/ })).toBeDisabled();
@@ -274,9 +274,9 @@ describe("Merge Portal App", () => {
     await user.click(screen.getByRole("button", { name: "Expand Checkout" }));
     expect(getTopicSelectButton(/Refunds/)).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText("Search topic groups"), "zzzz");
+    await user.type(screen.getByLabelText("Search Topic Groups"), "zzzz");
     expect(screen.queryByText("Growth Platform")).not.toBeInTheDocument();
-    await user.clear(screen.getByLabelText("Search topic groups"));
+    await user.clear(screen.getByLabelText("Search Topic Groups"));
 
     const addRootButton = screen.getByRole("button", { name: "New Topic" });
     await user.click(addRootButton);
