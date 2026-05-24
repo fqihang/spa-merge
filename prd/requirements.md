@@ -345,6 +345,7 @@ Acceptance criteria:
 - Language selection should persist locally per product in V0, without adding backend schema or cloud profile dependencies.
 - The first i18n scope prioritizes shell/navigation, page titles and subtitles, menu-like controls, settings/admin labels, common buttons, status labels, empty states, and Merge Portal workbench copy.
 - Domain and user content must stay source-authentic across language changes: user-authored notes, source summaries, project names, member names, Topic Group keys, route keys, API names, and fixture records are not automatically translated.
+- 2026-05-24 Merge Portal language selector correction: the language selector itself should remain recognizable across languages by keeping its visible lead label in English as `Language`; its accessible label should also remain English as `Interface language`.
 
 Acceptance criteria:
 

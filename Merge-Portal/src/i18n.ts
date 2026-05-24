@@ -200,8 +200,8 @@ export type I18nKey = keyof typeof en;
 export type TFunction = (key: I18nKey, values?: Record<string, string | number>) => string;
 
 const zh = {
-  "language.selector.label": "语言",
-  "language.selector.aria": "界面语言",
+  "language.selector.label": "Language",
+  "language.selector.aria": "Interface language",
   "app.eyebrow": "Merge Portal",
   "surface.desk.title": "Topic 工作台",
   "surface.topicSetup.title": "Topic 设置",
@@ -388,8 +388,8 @@ const zh = {
 } satisfies Record<I18nKey, string>;
 
 const id = {
-  "language.selector.label": "Bahasa",
-  "language.selector.aria": "Bahasa antarmuka",
+  "language.selector.label": "Language",
+  "language.selector.aria": "Interface language",
   "app.eyebrow": "Merge Portal",
   "surface.desk.title": "Meja Topic",
   "surface.topicSetup.title": "Setup Topic",

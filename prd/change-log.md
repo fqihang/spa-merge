@@ -2,6 +2,7 @@
 
 ## 2026-05-24
 
+- Fixed Merge Portal language selector recognition: the selector's visible lead label and accessible label stay in English as `Language` / `Interface language` regardless of the currently selected UI language.
 - Locked `Topic` as an untranslated product term across SPA and Merge Portal UI languages. Chinese, Indonesian, and future language packs should keep the word `Topic` in visible product chrome instead of localizing it as `话题`, `Topik`, or similar variants.
 
 ## 2026-05-23

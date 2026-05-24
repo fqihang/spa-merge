@@ -48,6 +48,8 @@ describe("Merge Portal i18n", () => {
     const zh = createTranslator("zh");
     const id = createTranslator("id");
 
+    expect(zh("language.selector.label")).toBe("Language");
+    expect(id("language.selector.label")).toBe("Language");
     expect(zh("surface.desk.title")).toBe("Topic 工作台");
     expect(id("surface.desk.title")).toBe("Meja Topic");
     expect(zh("topicSetup.definition.description")).toBe("设置运营目标、可选指标和父 Topic。");

@@ -174,11 +174,13 @@ describe("Merge Portal App", () => {
 
     await user.selectOptions(languageSelect, "zh");
     expect(screen.getByRole("heading", { level: 1, name: "Topic 工作台" })).toBeInTheDocument();
+    expect(screen.getByText("Language")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "动态" })).not.toBeInTheDocument();
     expect(screen.getAllByText("growth.checkout").length).toBeGreaterThan(0);
 
-    await user.selectOptions(screen.getByLabelText("界面语言"), "id");
+    await user.selectOptions(screen.getByLabelText("Interface language"), "id");
     expect(screen.getByRole("heading", { level: 1, name: "Meja Topic" })).toBeInTheDocument();
+    expect(screen.getByText("Language")).toBeInTheDocument();
     expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("id");
   });
 
