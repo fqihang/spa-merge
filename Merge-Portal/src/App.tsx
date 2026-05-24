@@ -1,15 +1,19 @@
 import {
   ArrowLeft,
+  BookOpen,
+  Braces,
   ChevronDown,
   ChevronRight,
   Check,
   Copy,
+  Database,
   ExternalLink,
   FileText,
   GitMerge,
   Lightbulb,
   LogOut,
   Plus,
+  PlugZap,
   Save,
   Search,
   Settings,
@@ -63,7 +67,7 @@ import type {
   TopicContributor
 } from "./types";
 
-type Surface = "desk" | "reports" | "topicSetup" | "superAdmin" | "account";
+type Surface = "desk" | "reports" | "metrics" | "docs" | "topicSetup" | "superAdmin" | "account";
 type InboxTab = "reports" | "signals";
 type ReportViewMode = "recent" | "topic";
 
@@ -78,6 +82,8 @@ const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
 const surfaceTitleKeys: Record<Surface, I18nKey> = {
   desk: "surface.desk.title",
   reports: "surface.reports.title",
+  metrics: "surface.metrics.title",
+  docs: "surface.docs.title",
   topicSetup: "surface.topicSetup.title",
   superAdmin: "surface.superAdmin.title",
   account: "surface.account.title"
@@ -303,6 +309,14 @@ export function App() {
     openSurface("reports");
   }
 
+  function openMetrics() {
+    openSurface("metrics");
+  }
+
+  function openDocs() {
+    openSurface("docs");
+  }
+
   function openAccount() {
     openSurface("account");
   }
@@ -439,6 +453,22 @@ export function App() {
             {t("nav.reports")}
           </button>
           <button
+            className={`metrics-entry ${surface === "metrics" ? "active" : ""}`}
+            onClick={openMetrics}
+            type="button"
+          >
+            <Database size={16} />
+            {t("nav.metrics")}
+          </button>
+          <button
+            className={`docs-entry ${surface === "docs" ? "active" : ""}`}
+            onClick={openDocs}
+            type="button"
+          >
+            <BookOpen size={16} />
+            {t("nav.docs")}
+          </button>
+          <button
             className="topic-setup-entry"
             onClick={openTopicSetup}
             type="button"
@@ -551,6 +581,10 @@ export function App() {
           selectedTopicKey={selectedReportTopicKey}
           t={t}
         />
+      ) : surface === "metrics" ? (
+        <MetricsManagementEntrySurface productLine={currentProductLine} t={t} />
+      ) : surface === "docs" ? (
+        <DocsDirectorySurface language={language} productLine={currentProductLine} t={t} />
       ) : surface === "account" ? (
         <UserAccountPage
           isSuperAdmin={isCurrentProductLineSuperAdmin}
@@ -812,6 +846,986 @@ function UserAccountPage({
       </div>
     </section>
   );
+}
+
+type MetricsProductTab = "sets" | "registry" | "keys";
+type DemoMetricRow = {
+  definition: string;
+  domain: string;
+  id: string;
+  key: string;
+  l1: string;
+  l2: string;
+  l3: string;
+  name: string;
+  owner: string;
+  read: string;
+  sql: string;
+  updated: string;
+  value: string;
+  valueType: "compact" | "currency" | "number" | "percent" | "string";
+  write: string;
+};
+type DemoMetricAccessKey = {
+  created: string;
+  email: string;
+  fingerprint: string;
+  id: string;
+  lastUsed: string;
+  name: string;
+  scopes: string[];
+};
+type DemoMetricSet = {
+  admin: string;
+  id: string;
+  name: string;
+  owner: string;
+  rowIds: string[];
+};
+
+const demoMetricRows: DemoMetricRow[] = [
+  metricRow("mau", "App Growth", "MAU", "", "MAU", "18.6M", "compact", "App", "Monthly active users across ShopeePay App.", "COUNT(DISTINCT user_id)"),
+  metricRow("mtu", "App Growth", "MTU", "", "MTU", "7.4M", "compact", "App", "Monthly transacting users in App.", "COUNT(DISTINCT user_id) WHERE tx_count > 0"),
+  metricRow("monthly-installs", "App Growth", "App Monthly Installs", "", "App Monthly Installs", "1.2M", "compact", "App", "Monthly completed app installs.", "COUNT(*) FROM installs"),
+  metricRow("app-mtu-mau", "App Growth", "App MTU/MAU %", "", "App MTU/MAU %", "39.8%", "percent", "App", "MTU divided by MAU.", "mtu / mau"),
+  metricRow("app-mtu-spp-mtu", "App Growth", "App MTU/SPP MTU %", "", "App MTU / SPP MTU %", "74.5%", "percent", "App", "App MTU contribution to total SPP MTU.", "app_mtu / spp_mtu"),
+  metricRow("app-mau-retention", "App Growth", "App MAU Retention", "", "App MAU Retention", "68.2%", "percent", "App", "MAU retained from previous period.", "retained_mau / prior_mau"),
+  metricRow("app-mtu-retention", "App Growth", "App MTU Retention", "", "App MTU Retention", "61.9%", "percent", "App", "MTU retained from previous period.", "retained_mtu / prior_mtu"),
+  metricRow("dau", "App Growth", "DAU", "", "DAU", "820K", "compact", "App", "Daily active users.", "COUNT(DISTINCT user_id)"),
+  metricRow("dtu", "App Growth", "DTU", "", "DTU", "356K", "compact", "App", "Daily transacting users.", "COUNT(DISTINCT user_id) WHERE tx_count > 0"),
+  metricRow("dau-dtu", "App Growth", "DAU/DTU %", "", "DAU/DTU %", "43.4%", "percent", "App", "DTU divided by DAU.", "dtu / dau"),
+  metricRow("dau-mau", "App Growth", "DAU/MAU %", "", "DAU/MAU %", "4.4%", "percent", "App", "DAU divided by MAU.", "dau / mau"),
+  metricRow("total-mtu", "Overall Growth", "Overall SPP MTU", "Total MTU", "Total MTU", "9.9M", "compact", "Overall", "Total monthly transacting users.", "COUNT(DISTINCT user_id)"),
+  metricRow("off-eco-p2m-mtu", "Overall Growth", "Overall SPP MTU", "Off eco P2M MTU", "Off eco P2M MTU", "2.6M", "compact", "P2M", "Off-ecosystem P2M MTU.", "COUNT(DISTINCT user_id) WHERE channel='off_eco_p2m'"),
+  metricRow("total-mtu-share", "Overall Growth", "Overall SPP MTU", "% of total MTU", "% of total MTU", "26.4%", "percent", "P2M", "Off-eco P2M MTU as share of total MTU.", "off_eco_p2m_mtu / total_mtu"),
+  metricRow("monee-buyer-adoption", "Overall Growth", "Monee MP Buyer Adoption", "", "Monee MP Buyer Adoption", "18.9%", "percent", "Monee", "Monee marketplace buyer adoption.", "monee_mp_buyers / mp_buyers"),
+  metricRow("spl-spp-seabank-adoption", "Overall Growth", "SPL/SPP/SeaBank MP Buyer Adoption", "", "SPL/SPP/SeaBank MP Buyer Adoption", "34.2%", "percent", "Financial Services", "Cross-product buyer adoption across SPL, SPP, and SeaBank.", "cross_product_buyers / mp_buyers"),
+  metricRow("monee-gmv-adoption", "Overall Growth", "Monee MP GMV Adoption", "", "Monee MP GMV Adoption", "12.7%", "percent", "Monee", "Monee marketplace GMV adoption.", "monee_mp_gmv / mp_gmv"),
+  metricRow("cross-sale-mtu", "Overall Growth", "KYC %; DFS User %; SPL TPV Adoption in P2M", "Cross sale in % MTU", "Cross sale in % MTU", "21.6%", "percent", "DFS", "Cross-sell share in MTU.", "cross_sell_mtu / total_mtu"),
+  metricRow("spl-tpv-adoption-p2m", "Overall Growth", "KYC %; DFS User %; SPL TPV Adoption in P2M", "SPL TPV Adoption in P2M", "SPL TPV Adoption in P2M", "8.8%", "percent", "SPL", "SPL TPV adoption in P2M.", "spl_tpv_p2m / p2m_tpv"),
+  metricRow("kyced-mtu", "Overall Growth", "KYC %; DFS User %; SPL TPV Adoption in P2M", "KYC-ed % in MTU", "KYC-ed % in MTU", "72.1%", "percent", "KYC", "KYC-ed users as share of MTU.", "kyced_mtu / total_mtu"),
+  metricRow("off-eco-p2m-adt-offline", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADT / Offline", "Off-eco P2M ADT / Offline", "1.85M", "compact", "P2M", "Offline off-ecosystem P2M average daily transactions.", "AVG(daily_txn) WHERE channel='offline'"),
+  metricRow("off-eco-p2m-adt-online", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADT / Online", "Off-eco P2M ADT / Online", "920K", "compact", "P2M", "Online off-ecosystem P2M average daily transactions.", "AVG(daily_txn) WHERE channel='online'"),
+  metricRow("off-eco-p2m-adtpv-offline", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADTPV / Offline", "Off-eco P2M ADTPV / Offline", "SGD 42.6M", "currency", "P2M", "Offline off-ecosystem P2M average daily TPV.", "SUM(tpv) WHERE channel='offline'"),
+  metricRow("off-eco-p2m-adtpv-online", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADTPV / Online", "Off-eco P2M ADTPV / Online", "SGD 19.8M", "currency", "P2M", "Online off-ecosystem P2M average daily TPV.", "SUM(tpv) WHERE channel='online'"),
+  metricRow("gross-wallet-btf", "Cost Reduction", "Wallet & Overall Cost Optimisation", "Gross Wallet BTF as % of TPV", "Gross Wallet BTF as % of TPV", "1.42%", "percent", "Wallet", "Gross wallet BTF as share of TPV.", "gross_wallet_btf / tpv"),
+  metricRow("net-wallet-btf", "Cost Reduction", "Wallet & Overall Cost Optimisation", "Net Wallet BTF as % of TPV", "Net Wallet BTF as % of TPV", "0.86%", "percent", "Wallet", "Net wallet BTF as share of TPV.", "net_wallet_btf / tpv"),
+  metricRow("overall-inbound-btf", "Cost Reduction", "Wallet & Overall Cost Optimisation", "Overall Inbound BTF as % of TPV", "Overall Inbound BTF as % of TPV", "1.18%", "percent", "Wallet", "Overall inbound BTF as share of TPV.", "overall_inbound_btf / tpv"),
+  metricRow("revenue", "ShopeePay PnL Overview", "Revenue", "", "Revenue", "SGD 16.4M", "currency", "PnL", "ShopeePay revenue for current operating month.", "SUM(revenue)"),
+  metricRow("btf", "ShopeePay PnL Overview", "BTF", "", "BTF", "SGD 6.7M", "currency", "PnL", "Bank transfer fee amount.", "SUM(btf)")
+];
+
+const demoMetricAccessKeys: DemoMetricAccessKey[] = [
+  {
+    created: "2026-05-24",
+    email: "qihang.feng@shopee.com",
+    fingerprint: "SHA256:SPP7m8mJ2metricsRead",
+    id: "metric-key-read",
+    lastUsed: "Never",
+    name: "Codex Metrics Read Key",
+    scopes: ["metric:read", "metric_set:read"]
+  }
+];
+const defaultMetricSetId = "spp-growth-pnl";
+const defaultMetricSets: DemoMetricSet[] = [
+  {
+    admin: "qihang.feng@shopee.com",
+    id: defaultMetricSetId,
+    name: "ShopeePay Growth & PnL",
+    owner: "ShopeePay",
+    rowIds: demoMetricRows.map((row) => row.id)
+  }
+];
+const defaultMetricSetDraft = {
+  admin: "qihang.feng@shopee.com",
+  name: "",
+  owner: "ShopeePay"
+};
+
+function metricRow(
+  id: string,
+  l1: string,
+  l2: string,
+  l3: string,
+  name: string,
+  value: string,
+  valueType: DemoMetricRow["valueType"],
+  domain: string,
+  definition: string,
+  sql: string
+): DemoMetricRow {
+  return {
+    definition,
+    domain,
+    id,
+    key: `spp_${id.replace(/-/g, "_")}`,
+    l1,
+    l2,
+    l3,
+    name,
+    owner: "qihang.feng@shopee.com",
+    read: "ShopeePay",
+    sql,
+    updated: "2026-05-24",
+    value,
+    valueType,
+    write: "Metric Set Admin"
+  };
+}
+
+function MetricsManagementEntrySurface({ productLine, t }: { productLine: ProductLine; t: TFunction }) {
+  const [activeTab, setActiveTab] = useState<MetricsProductTab>("sets");
+  const [rows, setRows] = useState<DemoMetricRow[]>(demoMetricRows);
+  const [metricSets, setMetricSets] = useState<DemoMetricSet[]>(defaultMetricSets);
+  const [selectedMetricSetId, setSelectedMetricSetId] = useState(defaultMetricSetId);
+  const [createMetricSetOpen, setCreateMetricSetOpen] = useState(false);
+  const [metricSetDraft, setMetricSetDraft] = useState(defaultMetricSetDraft);
+  const [query, setQuery] = useState("");
+  const [keys, setKeys] = useState<DemoMetricAccessKey[]>(demoMetricAccessKeys);
+  const [dirty, setDirty] = useState(false);
+  const selectedMetricSet = metricSets.find((metricSet) => metricSet.id === selectedMetricSetId) ?? metricSets[0];
+  const selectedRows = useMemo(() => {
+    const allowedIds = new Set(selectedMetricSet.rowIds);
+    return rows.filter((row) => allowedIds.has(row.id));
+  }, [rows, selectedMetricSet]);
+
+  const visibleRows = useMemo(() => {
+    const normalizedQuery = query.trim().toLowerCase();
+    if (!normalizedQuery) return selectedRows;
+    return selectedRows.filter((row) =>
+      [row.l1, row.l2, row.l3, row.name, row.key, row.domain, row.value, row.definition]
+        .join(" ")
+        .toLowerCase()
+        .includes(normalizedQuery)
+    );
+  }, [query, selectedRows]);
+
+  function updateMetricValue(id: string, value: string) {
+    setRows((current) =>
+      current.map((row) => (row.id === id ? { ...row, value, updated: "Unsaved" } : row))
+    );
+    setDirty(true);
+  }
+
+  function addMetricRow() {
+    const id = `new-metric-${Date.now()}`;
+    const nextRow = metricRow(
+      id,
+      "Overall Growth",
+      "New metric",
+      "",
+      "New metric",
+      "0",
+      "number",
+      "ShopeePay",
+      "Define the metric口径 before production use.",
+      "-- SQL口径 to be added"
+    );
+    setRows((current) => [...current, nextRow]);
+    setMetricSets((current) =>
+      current.map((metricSet) =>
+        metricSet.id === selectedMetricSetId ? { ...metricSet, rowIds: [...metricSet.rowIds, id] } : metricSet
+      )
+    );
+    setDirty(true);
+  }
+
+  function openMetricSetCreateDialog() {
+    setMetricSetDraft({
+      admin: "qihang.feng@shopee.com",
+      name: "",
+      owner: productLine.name
+    });
+    setCreateMetricSetOpen(true);
+  }
+
+  function createMetricSet() {
+    const id = `metric-set-${Date.now()}`;
+    const nextMetricSet: DemoMetricSet = {
+      admin: metricSetDraft.admin.trim() || "qihang.feng@shopee.com",
+      id,
+      name: metricSetDraft.name.trim(),
+      owner: metricSetDraft.owner.trim() || productLine.name,
+      rowIds: []
+    };
+    if (!nextMetricSet.name) return;
+    setMetricSets((current) => [...current, nextMetricSet]);
+    setSelectedMetricSetId(id);
+    setQuery("");
+    setCreateMetricSetOpen(false);
+    setMetricSetDraft(defaultMetricSetDraft);
+    setDirty(true);
+  }
+
+  function createAccessKey() {
+    const nextIndex = keys.length + 1;
+    setKeys((current) => [
+      {
+        created: "2026-05-24",
+        email: "qihang.feng@shopee.com",
+        fingerprint: `SHA256:SPPMetricKey${nextIndex}`,
+        id: `metric-key-${Date.now()}`,
+        lastUsed: "Never",
+        name: `Metrics API Key ${nextIndex}`,
+        scopes: ["metric:read", "metric_set:read"]
+      },
+      ...current
+    ]);
+  }
+
+  return (
+    <section className="metrics-product-surface" aria-label={t("metrics.surface.aria")}>
+      <header className="metrics-workspace-hero">
+        <div>
+          <p className="eyebrow">{productLine.name} / Metrics</p>
+          <h2>{t("metrics.entry.title")}</h2>
+          <p>{t("metrics.product.description")}</p>
+        </div>
+        <div className="metrics-workspace-summary">
+          <span><strong>{selectedRows.length}</strong>{t("metrics.summary.metrics")}</span>
+          <span><strong>{metricSets.length}</strong>{t("metrics.summary.sets")}</span>
+          <span className={dirty ? "dirty" : ""}>{dirty ? t("metrics.summary.unsaved") : t("metrics.summary.saved")}</span>
+        </div>
+      </header>
+
+      <div className="metrics-product-tabs" role="tablist" aria-label="Metrics sections">
+        {[
+          ["sets", t("metrics.tab.sets")],
+          ["registry", t("metrics.tab.registry")],
+          ["keys", t("metrics.tab.keys")]
+        ].map(([tab, label]) => (
+          <button
+            aria-selected={activeTab === tab}
+            className={activeTab === tab ? "active" : ""}
+            key={tab}
+            onClick={() => setActiveTab(tab as MetricsProductTab)}
+            role="tab"
+            type="button"
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "sets" ? (
+        <div className="metrics-management-layout">
+          <aside className="metric-set-sidebar">
+            {metricSets.map((metricSet) => (
+              <button
+                className={`metric-set-card ${metricSet.id === selectedMetricSetId ? "active" : ""}`}
+                key={metricSet.id}
+                onClick={() => setSelectedMetricSetId(metricSet.id)}
+                type="button"
+              >
+                <span>{t("metrics.set.owner")}: {metricSet.owner}</span>
+                <h3>{metricSet.name}</h3>
+                <p>{t("metrics.set.admin")}: {metricSet.admin}</p>
+                <div className="metric-set-stats">
+                  <strong>{metricSet.rowIds.length}</strong>
+                  <span>L1 / L2 / L3</span>
+                </div>
+              </button>
+            ))}
+            <button className="secondary-button" onClick={openMetricSetCreateDialog} type="button">
+              <Plus size={14} />
+              {t("metrics.action.createSet")}
+            </button>
+          </aside>
+
+          <main className="metrics-table-panel">
+            <div className="metrics-toolbar">
+              <label className="metrics-search">
+                <Search size={15} />
+                <input
+                  aria-label={t("metrics.search")}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder={t("metrics.search")}
+                  value={query}
+                />
+              </label>
+              <button className="secondary-button" onClick={addMetricRow} type="button">
+                <Plus size={14} />
+                {t("metrics.action.addRow")}
+              </button>
+              <button className="primary-button" disabled={!dirty} onClick={() => setDirty(false)} type="button">
+                <Save size={14} />
+                {t("metrics.action.saveHierarchy")}
+              </button>
+            </div>
+
+            <div className="metrics-table-wrap">
+              <table className="metrics-hierarchy-table" aria-label="ShopeePay metrics hierarchy">
+                <thead>
+                  <tr>
+                    <th>{t("metrics.table.l1")}</th>
+                    <th>{t("metrics.table.l2")}</th>
+                    <th>{t("metrics.table.l3")}</th>
+                    <th>{t("metrics.table.metric")}</th>
+                    <th>{t("metrics.table.value")}</th>
+                    <th>{t("metrics.table.type")}</th>
+                    <th>{t("metrics.table.domain")}</th>
+                    <th>{t("metrics.table.permission")}</th>
+                    <th>{t("metrics.table.updated")}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleRows.length > 0 ? visibleRows.map((row) => (
+                    <tr key={row.id}>
+                      <td><strong>{row.l1}</strong></td>
+                      <td>{row.l2}</td>
+                      <td>{row.l3 || "-"}</td>
+                      <td>
+                        <div className="metric-name-cell">
+                          <strong>{row.name}</strong>
+                          <code>{row.key}</code>
+                        </div>
+                      </td>
+                      <td>
+                        <input
+                          aria-label={`${row.name} value`}
+                          className="metric-value-input"
+                          onChange={(event) => updateMetricValue(row.id, event.target.value)}
+                          value={row.value}
+                        />
+                      </td>
+                      <td><span className="metric-type-pill">{row.valueType}</span></td>
+                      <td>{row.domain}</td>
+                      <td>
+                        <div className="metric-permission-cell">
+                          <span>R: {row.read}</span>
+                          <span>W: {row.write}</span>
+                        </div>
+                      </td>
+                      <td>{row.updated}</td>
+                    </tr>
+                  )) : (
+                    <tr className="metrics-empty-row">
+                      <td colSpan={9}>{t("metrics.emptySet")}</td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </main>
+        </div>
+      ) : activeTab === "registry" ? (
+        <section className="metrics-registry-panel">
+          <div className="metrics-toolbar">
+            <h3>{t("metrics.registry.title")}</h3>
+            <label className="metrics-search">
+              <Search size={15} />
+              <input aria-label={t("metrics.search")} onChange={(event) => setQuery(event.target.value)} placeholder={t("metrics.search")} value={query} />
+            </label>
+          </div>
+          <div className="metrics-registry-list">
+            {visibleRows.map((row) => (
+              <article className="metric-definition-card" key={row.id}>
+                <div>
+                  <strong>{row.name}</strong>
+                  <code>{row.key}</code>
+                </div>
+                <p>{row.definition}</p>
+                <pre>{row.sql}</pre>
+                <span>{row.domain} · {row.owner}</span>
+              </article>
+            ))}
+          </div>
+        </section>
+      ) : (
+        <section className="metrics-keys-panel">
+          <div className="metrics-toolbar">
+            <h3>{t("metrics.keys.title")}</h3>
+            <button className="primary-button" onClick={createAccessKey} type="button">
+              <Plus size={14} />
+              {t("metrics.keys.create")}
+            </button>
+          </div>
+          <div className="metrics-access-key-list">
+            {keys.map((key) => (
+              <article className="metric-access-key-card" key={key.id}>
+                <div>
+                  <strong>{key.name}</strong>
+                  <code>{key.fingerprint}</code>
+                </div>
+                <p>{key.email}</p>
+                <div className="metric-key-scopes">
+                  {key.scopes.map((scope) => <span key={scope}>{scope}</span>)}
+                </div>
+                <small>{t("metrics.keys.created")}: {key.created} · {t("metrics.keys.lastUsed")}: {key.lastUsed}</small>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
+      {createMetricSetOpen ? (
+        <div className="confirm-dialog-backdrop">
+          <form
+            aria-labelledby="create-metric-set-title"
+            aria-modal="true"
+            className="confirm-dialog metric-set-create-dialog"
+            onSubmit={(event) => {
+              event.preventDefault();
+              createMetricSet();
+            }}
+            role="dialog"
+          >
+            <h3 id="create-metric-set-title">{t("metrics.createSet.title")}</h3>
+            <p>{t("metrics.createSet.description")}</p>
+            <div className="metric-set-dialog-form">
+              <label>
+                <span>{t("metrics.createSet.name")}</span>
+                <input
+                  autoFocus
+                  aria-label={t("metrics.createSet.name")}
+                  onChange={(event) => setMetricSetDraft((current) => ({ ...current, name: event.target.value }))}
+                  placeholder={t("metrics.createSet.namePlaceholder")}
+                  value={metricSetDraft.name}
+                />
+              </label>
+              <label>
+                <span>{t("metrics.createSet.admin")}</span>
+                <input
+                  aria-label={t("metrics.createSet.admin")}
+                  onChange={(event) => setMetricSetDraft((current) => ({ ...current, admin: event.target.value }))}
+                  placeholder={t("metrics.createSet.adminPlaceholder")}
+                  value={metricSetDraft.admin}
+                />
+              </label>
+              <label>
+                <span>{t("metrics.createSet.owner")}</span>
+                <input
+                  aria-label={t("metrics.createSet.owner")}
+                  onChange={(event) => setMetricSetDraft((current) => ({ ...current, owner: event.target.value }))}
+                  placeholder={t("metrics.createSet.ownerPlaceholder")}
+                  value={metricSetDraft.owner}
+                />
+              </label>
+            </div>
+            <div className="confirm-dialog-actions">
+              <button className="secondary-button" onClick={() => setCreateMetricSetOpen(false)} type="button">
+                {t("admin.cancel")}
+              </button>
+              <button className="primary-button" disabled={!metricSetDraft.name.trim()} type="submit">
+                {t("metrics.createSet.submit")}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+type DocsDocumentIcon = "manifesto" | "spa" | "portal" | "metrics" | "permissions" | "api" | "skill";
+type LocalizedText = Record<LanguageCode, string>;
+type DocsDocument = {
+  audience: string;
+  file: string;
+  goal: LocalizedText;
+  htmlFileName: string;
+  icon: DocsDocumentIcon;
+  key: string;
+  sections: Array<{
+    body?: string;
+    bullets?: string[];
+    chips?: string[];
+    code?: string;
+    title: string;
+  }>;
+  title: LocalizedText;
+  updateModel: string;
+};
+type DocsDocumentGroup = {
+  docs: DocsDocument[];
+  titleKey: I18nKey;
+};
+
+const docsDocumentGroups: DocsDocumentGroup[] = [
+  {
+    titleKey: "docs.group.vision",
+    docs: [
+      {
+        key: "product-manifesto",
+        title: {
+          zh: "产品宣言",
+          en: "Product Manifesto",
+          id: "Manifesto Produk"
+        },
+        file: "docs/product-manifesto.md",
+        htmlFileName: "product-manifesto.html",
+        goal: {
+          zh: "SPA、Merge Portal、指标管理和组织权限底座背后的产品运作模型。",
+          en: "The operating model behind SPA, Merge Portal, Metrics Management, and the shared organization/permission backbone.",
+          id: "Model operasi di balik SPA, Merge Portal, Metrics Management, dan fondasi organisasi/izin bersama."
+        },
+        audience: "Internal users, product owners, admins, and agent builders who need the shortest mental model for why these modules exist together.",
+        updateModel: "Update when the product philosophy, module boundaries, Topic/Domain/Metric model, permission model, or SPA simplification direction changes.",
+        icon: "manifesto",
+        sections: [
+          {
+            title: "One sentence",
+            body: "Turn personal work signals into governed organizational knowledge and metric-driven action, without forcing people to maintain a heavy knowledge system."
+          },
+          {
+            title: "Operating model",
+            chips: ["SPA captures", "Merge Portal merges", "Metrics operates", "Permissions govern", "Agents extend"]
+          },
+          {
+            title: "Current direction",
+            bullets: [
+              "SPA is simplified around capture, AI Compile, human review, local artifacts, and explicit push.",
+              "Merge Portal owns Product line / Domain / Topic / Subtopic collaboration.",
+              "Metrics Management is first-class and independent, with Metric Sets, ACL, access keys, and audit records."
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    titleKey: "docs.group.modules",
+    docs: [
+      {
+        key: "spa-guide",
+        title: {
+          zh: "SPA 功能指南",
+          en: "SPA Function Guide",
+          id: "Panduan Fungsi SPA"
+        },
+        file: "docs/spa-function-guide.md",
+        htmlFileName: "spa-function-guide.html",
+        goal: {
+          zh: "个人侧的 capture、AI Compile、review、本地 artifact 和 agent-facing memory。",
+          en: "Capture, AI Compile, review, local artifacts, and agent-facing memory on the personal side.",
+          id: "Capture, AI Compile, review, artefak lokal, dan memori untuk agent di sisi personal."
+        },
+        audience: "SPA users, agent builders, and Merge Portal contributors who need to understand the personal-side workflow.",
+        updateModel: "Update when SPA capture, artifact, Brain, MCP, or local review behavior changes.",
+        icon: "spa",
+        sections: [
+          {
+            title: "Scope",
+            bullets: [
+              "Inbox Leads from UI, API, MCP, IM, browser, clipboard, images, and skills.",
+              "AI Compile turns raw input into reviewable follow-ups, ideas, cases, insights, and reports.",
+              "Artifacts remain local until a user explicitly pushes reviewed material to another system."
+            ]
+          },
+          {
+            title: "Primary workflows",
+            chips: ["Capture", "AI Compile", "Human review", "Artifact storage", "Agent integrations"]
+          }
+        ]
+      },
+      {
+        key: "merge-portal-guide",
+        title: {
+          zh: "Merge Portal 功能指南",
+          en: "Merge Portal Function Guide",
+          id: "Panduan Fungsi Merge Portal"
+        },
+        file: "docs/merge-portal-function-guide.md",
+        htmlFileName: "merge-portal-function-guide.html",
+        goal: {
+          zh: "Product line 工作区、Topic 设置、route key、report/signal 协作、feedback 和 upward merge。",
+          en: "Product line workspaces, Topic setup, route keys, report/signal collaboration, feedback, and upward merge.",
+          id: "Workspace Product line, setup Topic, route key, kolaborasi report/signal, feedback, dan upward merge."
+        },
+        audience: "Product line super admins, PICs, contributors, and agents integrating with Topic workflows.",
+        updateModel: "Update when Topic hierarchy, report/signal lanes, feedback, route-key, or merge behavior changes.",
+        icon: "portal",
+        sections: [
+          {
+            title: "Scope",
+            bullets: [
+              "Product line URL spaces such as /shopeepay.",
+              "Hierarchy: Product line -> Domain -> Topic -> Subtopic.",
+              "Reports and Signals are the two core work lanes for shared Topic knowledge."
+            ]
+          },
+          {
+            title: "Collaboration contract",
+            chips: ["Route key", "Contributor", "PIC", "Report", "Signal", "Feedback pullback"]
+          }
+        ]
+      },
+      {
+        key: "metrics-guide",
+        title: {
+          zh: "指标管理指南",
+          en: "Metrics Management Guide",
+          id: "Panduan Metrics Management"
+        },
+        file: "docs/metrics-management-guide.md",
+        htmlFileName: "metrics-management-guide.html",
+        goal: {
+          zh: "指标定义、指标值、指标集、权限、access key 和可审计更新。",
+          en: "Metric definitions, values, Metric Sets, permissions, access keys, and auditable updates.",
+          id: "Definisi metrik, nilai, Metric Set, izin, access key, dan pembaruan yang dapat diaudit."
+        },
+        audience: "Metric admins, product owners, report authors, and API/agent users who read or update metrics.",
+        updateModel: "Update when Metric, Metric Set, Metric Update, access key, value type, or ACL behavior changes.",
+        icon: "metrics",
+        sections: [
+          {
+            title: "Scope",
+            bullets: [
+              "Metric definitions own name, natural-language口径, SQL口径, value type, Domains, current value, and ACL.",
+              "Metric Sets organize L1/L2/L3 hierarchies through table-first editing.",
+              "Metric Updates record actor email, timestamp, before/after value, source, and reason."
+            ]
+          },
+          {
+            title: "Important boundary",
+            body: "Topic and Merge Portal may reference metric ids or keys, but they should not duplicate metric definitions or own metric value changes."
+          }
+        ]
+      },
+      {
+        key: "permissions-guide",
+        title: {
+          zh: "组织与权限模型",
+          en: "Organization And Permission Model",
+          id: "Model Organisasi Dan Izin"
+        },
+        file: "docs/organization-permission-model.md",
+        htmlFileName: "organization-permission-model.html",
+        goal: {
+          zh: "共享的 Product line、Domain、PIC/admin、email principal、ACL 和 access-key 概念。",
+          en: "Shared Product line, Domain, PIC/admin, email principal, ACL, and access-key concepts.",
+          id: "Konsep bersama untuk Product line, Domain, PIC/admin, email principal, ACL, dan access key."
+        },
+        audience: "Super admins, module admins, and agent/API implementers who need to know who can read or write what.",
+        updateModel: "Update when Product line, Domain, admin/PIC, contributor, email principal, or access-key rules change.",
+        icon: "permissions",
+        sections: [
+          {
+            title: "Shared concepts",
+            chips: ["Product line", "Domain", "PIC", "Contributor", "Email principal", "Access key", "ACL"]
+          },
+          {
+            title: "Policy",
+            bullets: [
+              "Google/email identity is the human principal for product permissions.",
+              "Metrics access keys are bound to email and scoped to read/write actions.",
+              "Write actions should stay auditable with actor, reason, source, and affected ids."
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    titleKey: "docs.group.integrations",
+    docs: [
+      {
+        key: "api-catalog",
+        title: {
+          zh: "MCP 与 Open API 目录",
+          en: "MCP And Open API Catalog",
+          id: "Katalog MCP Dan Open API"
+        },
+        file: "docs/integration-api-catalog.md",
+        htmlFileName: "integration-api-catalog.html",
+        goal: {
+          zh: "面向内部 agent、automation 和产品集成可用的 MCP tools 与 HTTP APIs。",
+          en: "MCP tools and HTTP APIs available for internal agents, automations, and product integrations.",
+          id: "MCP tools dan HTTP API yang tersedia untuk agent internal, automation, dan integrasi produk."
+        },
+        audience: "Codex, Claude Code, Cursor-style skill builders, internal automation owners, and platform integrators.",
+        updateModel: "Update whenever an MCP tool, SPA HTTP endpoint, Merge Portal API, or auth rule changes.",
+        icon: "api",
+        sections: [
+          {
+            title: "SPA MCP tools",
+            chips: ["capture_lead", "capture_memory", "query_leads", "process_lead", "query_threads", "query_memory", "create_weekly_draft", "update_memory_status"]
+          },
+          {
+            title: "HTTP APIs",
+            chips: ["POST /leads", "POST /leads/image", "POST /threads/:id/compile", "GET /weekly/reports", "GET /metrics", "GET /metric-sets/:id/tree", "POST /api/merge-requests"]
+          }
+        ]
+      }
+    ]
+  },
+  {
+    titleKey: "docs.group.skills",
+    docs: [
+      {
+        key: "topicswork-skill",
+        title: {
+          zh: "/topicswork Skill 蓝图",
+          en: "/topicswork Skill Blueprint",
+          id: "Blueprint Skill /topicswork"
+        },
+        file: "docs/skill-topicswork.md",
+        htmlFileName: "skill-topicswork.html",
+        goal: {
+          zh: "用于 SPA 与 Merge Portal Topic 协作的 skill 创建蓝图。",
+          en: "A skill creation blueprint for Topic collaboration across SPA and Merge Portal.",
+          id: "Blueprint pembuatan skill untuk kolaborasi Topic di SPA dan Merge Portal."
+        },
+        audience: "Agent builders creating a reusable skill for Topic work, report/signal preparation, route preview, and feedback pullback.",
+        updateModel: "Update when Topic APIs, route-key behavior, report/signal contracts, or approval gates change.",
+        icon: "skill",
+        sections: [
+          {
+            title: "Creation instruction",
+            code: "Create an agent skill with user-facing name /topicswork. Use folder/id topicswork if the runtime does not allow slashes in skill package names."
+          },
+          {
+            title: "Implementation surfaces",
+            chips: ["query_leads", "query_threads", "process_lead", "create_weekly_draft", "POST /integrations/merge-portal/pair/preview", "POST /api/merge-requests", "GET /api/feedbacks"]
+          },
+          {
+            title: "Operating rules",
+            bullets: [
+              "Load only approved local SPA evidence before drafting.",
+              "Never invent Product line, Domain, Topic, contributor, or route key from free text.",
+              "Require explicit human approval before pushing or merging upward."
+            ]
+          }
+        ]
+      },
+      {
+        key: "metricsync-skill",
+        title: {
+          zh: "/metricsync Skill 蓝图",
+          en: "/metricsync Skill Blueprint",
+          id: "Blueprint Skill /metricsync"
+        },
+        file: "docs/skill-metricsync.md",
+        htmlFileName: "skill-metricsync.html",
+        goal: {
+          zh: "用于指标读取、层级查看、值更新和 report sync 的 skill 创建蓝图。",
+          en: "A skill creation blueprint for Metrics reads, hierarchy inspection, value updates, and report sync.",
+          id: "Blueprint pembuatan skill untuk membaca metrik, melihat hierarki, memperbarui nilai, dan sinkronisasi laporan."
+        },
+        audience: "Agent builders who need reliable metric reads, hierarchy inspection, value updates, and report metric sync.",
+        updateModel: "Update when Metrics APIs, access-key scopes, Metric Update audit fields, or Metric Set contracts change.",
+        icon: "skill",
+        sections: [
+          {
+            title: "Creation instruction",
+            code: "Create an agent skill with user-facing name /metricsync. Use folder/id metricsync."
+          },
+          {
+            title: "Implementation surfaces",
+            chips: ["GET /metrics", "GET /metric-sets/:id/tree", "POST /metric-access-keys", "MetricUpdate audit record"]
+          },
+          {
+            title: "Operating rules",
+            bullets: [
+              "Authenticate as an email principal through an email-bound access key.",
+              "Preserve natural-language口径, SQL口径, value type, Domains, ACLs, and L1/L2/L3 hierarchy.",
+              "Block writes when actor email, key scope, write permission, source, or reason is missing."
+            ]
+          }
+        ]
+      },
+      {
+        key: "spa-capture-skill",
+        title: {
+          zh: "/spa-capture Skill 蓝图",
+          en: "/spa-capture Skill Blueprint",
+          id: "Blueprint Skill /spa-capture"
+        },
+        file: "docs/skill-spa-capture.md",
+        htmlFileName: "skill-spa-capture.html",
+        goal: {
+          zh: "用于把 agent session 中明确指定的内容保存到 SPA Inbox 或 memory 的 skill 创建蓝图。",
+          en: "A skill creation blueprint for explicit agent-session capture into SPA Inbox or memory.",
+          id: "Blueprint pembuatan skill untuk menyimpan poin eksplisit dari sesi agent ke SPA Inbox atau memory."
+        },
+        audience: "Agent builders who want a safe handoff from an agent session into SPA Inbox or memory.",
+        updateModel: "Update when SPA capture APIs, MCP capture tools, redaction rules, or provenance fields change.",
+        icon: "skill",
+        sections: [
+          {
+            title: "Creation instruction",
+            code: "Create an agent skill with user-facing name /spa-capture. Use folder/id spa-capture."
+          },
+          {
+            title: "Implementation surfaces",
+            chips: ["capture_lead", "capture_memory", "query_leads", "query_memory", "POST /leads", "POST /leads/image"]
+          },
+          {
+            title: "Operating rules",
+            bullets: [
+              "Capture only the referenced point, not the whole conversation.",
+              "Ask one concise clarification if the target point, destination, tags, or artifact type is ambiguous.",
+              "Return the SPA lead/memory id, saved title, warnings/redactions, and suggested next action."
+            ]
+          }
+        ]
+      }
+    ]
+  }
+];
+
+const docsDocuments = docsDocumentGroups.flatMap((group) => group.docs);
+const defaultDocsDocument = docsDocuments[0] as DocsDocument;
+
+function localizedText(text: LocalizedText, language: LanguageCode) {
+  return text[language] ?? text.en;
+}
+
+function docsHtmlPath(document: DocsDocument, language: LanguageCode) {
+  return `/docs/${language}/${document.htmlFileName}`;
+}
+
+function DocsDirectorySurface({
+  language,
+  productLine,
+  t
+}: {
+  language: LanguageCode;
+  productLine: ProductLine;
+  t: TFunction;
+}) {
+  const [selectedDocKey, setSelectedDocKey] = useState(defaultDocsDocument.key);
+  const selectedDocument = docsDocuments.find((document) => document.key === selectedDocKey) ?? defaultDocsDocument;
+
+  return (
+    <section className="docs-directory-surface" aria-label={t("docs.surface.aria")}>
+      <header className="docs-hero">
+        <div>
+          <p className="eyebrow">{productLine.name} / Docs</p>
+          <h2>{t("docs.hero.title")}</h2>
+          <p>{t("docs.hero.description")}</p>
+        </div>
+        <div className="docs-hero-actions">
+          <span>{t("docs.skills.label")}</span>
+          <code>/topicswork</code>
+          <code>/metricsync</code>
+          <code>/spa-capture</code>
+        </div>
+      </header>
+
+      <div className="docs-layout">
+        <aside className="docs-index-card" aria-label={t("docs.index.title")}>
+          <h3>{t("docs.index.title")}</h3>
+          {docsDocumentGroups.map((group) => (
+            <div className="docs-nav-group" key={group.titleKey}>
+              <p>{t(group.titleKey)}</p>
+              {group.docs.map((document) => (
+                <button
+                  className={document.key === selectedDocument.key ? "active" : ""}
+                  key={document.key}
+                  onClick={() => setSelectedDocKey(document.key)}
+                  type="button"
+                >
+                  {localizedText(document.title, language)}
+                </button>
+              ))}
+            </div>
+          ))}
+        </aside>
+
+        <DocsDocumentReader
+          document={selectedDocument}
+          key={`${selectedDocument.key}-${language}`}
+          language={language}
+          productLine={productLine}
+          t={t}
+        />
+      </div>
+    </section>
+  );
+}
+
+function DocsDocumentReader({
+  document,
+  language,
+  productLine,
+  t
+}: {
+  document: DocsDocument;
+  language: LanguageCode;
+  productLine: ProductLine;
+  t: TFunction;
+}) {
+  const documentTitle = localizedText(document.title, language);
+  const htmlPath = docsHtmlPath(document, language);
+
+  return (
+    <article className="docs-section docs-document-reader">
+      <div className="docs-document-title">
+        <DocsIcon icon={document.icon} />
+        <div>
+          <p className="eyebrow">{t("docs.reader.eyebrow", { productLine: productLine.name })}</p>
+          <h2>{documentTitle}</h2>
+          <p>{localizedText(document.goal, language)}</p>
+        </div>
+      </div>
+
+      <div className="docs-html-preview">
+        <div>
+          <span>{t("docs.preview.label")}</span>
+          <a href={htmlPath} key={htmlPath} rel="noreferrer" target="_blank">
+            {t("docs.preview.openFullPage")}
+            <ExternalLink size={12} />
+          </a>
+        </div>
+        <DocsInlinePreview document={document} documentTitle={documentTitle} language={language} />
+      </div>
+    </article>
+  );
+}
+
+function DocsInlinePreview({
+  document,
+  documentTitle,
+  language
+}: {
+  document: DocsDocument;
+  documentTitle: string;
+  language: LanguageCode;
+}) {
+  return (
+    <section className="docs-inline-preview" aria-label={`${documentTitle} preview`}>
+      <div className="docs-inline-hero">
+        <p className="eyebrow">{documentTitle}</p>
+        <h3>{localizedText(document.title, language)}</h3>
+        <p>{localizedText(document.goal, language)}</p>
+      </div>
+      <div className="docs-inline-sections">
+        {document.sections.map((section) => (
+          <article className="docs-inline-card" key={section.title}>
+            <h4>{section.title}</h4>
+            {section.body && <p>{section.body}</p>}
+            {section.code && <code>{section.code}</code>}
+            {section.chips && (
+              <div className="docs-inline-chip-row">
+                {section.chips.map((chip) => (
+                  <span key={chip}>{chip}</span>
+                ))}
+              </div>
+            )}
+            {section.bullets && (
+              <ul>
+                {section.bullets.map((bullet) => (
+                  <li key={bullet}>{bullet}</li>
+                ))}
+              </ul>
+            )}
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function DocsIcon({ icon }: { icon: DocsDocumentIcon }) {
+  const size = 20;
+
+  if (icon === "portal") return <GitMerge size={size} />;
+  if (icon === "metrics") return <Database size={size} />;
+  if (icon === "permissions") return <ShieldCheck size={size} />;
+  if (icon === "api") return <PlugZap size={size} />;
+  if (icon === "skill") return <Braces size={size} />;
+  if (icon === "manifesto") return <Lightbulb size={size} />;
+  return <BookOpen size={size} />;
 }
 
 function ReportSharingSurface({
@@ -2369,11 +3383,15 @@ function productLineKeyFromPath(pathname: string): string {
 function surfaceFromPath(pathname: string): Surface {
   const [, surfaceSegment] = pathname.split("/").filter(Boolean);
   if (surfaceSegment === "account") return "account";
+  if (surfaceSegment === "docs") return "docs";
+  if (surfaceSegment === "metrics") return "metrics";
   return surfaceSegment === "reports" ? "reports" : "desk";
 }
 
 function pathForSurface(productLineKey: string, surface: Surface): string {
   if (surface === "account") return `/${productLineKey}/account`;
+  if (surface === "docs") return `/${productLineKey}/docs`;
+  if (surface === "metrics") return `/${productLineKey}/metrics`;
   return surface === "reports" ? `/${productLineKey}/reports` : `/${productLineKey}`;
 }
 

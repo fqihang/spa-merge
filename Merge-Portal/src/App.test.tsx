@@ -40,6 +40,28 @@ function getReportsEntryButton() {
   return button as HTMLElement;
 }
 
+function getMetricsEntryButton() {
+  const button = screen
+    .getAllByRole("button", { name: "Metrics" })
+    .find((candidate: HTMLElement) => candidate.classList.contains("metrics-entry"));
+  expect(button).toBeDefined();
+  return button as HTMLElement;
+}
+
+function getDocsEntryButton() {
+  const button = screen
+    .getAllByRole("button", { name: "Docs" })
+    .find((candidate: HTMLElement) => candidate.classList.contains("docs-entry"));
+  expect(button).toBeDefined();
+  return button as HTMLElement;
+}
+
+function getDocsPreviewLink(expectedHref: string) {
+  const link = screen.getAllByRole("link").find((candidate) => candidate.getAttribute("href") === expectedHref);
+  expect(link).toBeDefined();
+  return link as HTMLAnchorElement;
+}
+
 describe("Merge Portal App", () => {
   afterEach(() => {
     window.localStorage.clear();
@@ -172,6 +194,116 @@ describe("Merge Portal App", () => {
     expect(screen.getByText("Topic directory")).toBeInTheDocument();
     expect(screen.getByText("No published reports yet")).toBeInTheDocument();
     expect(screen.getByText("No published report for this Topic yet")).toBeInTheDocument();
+  });
+
+  it("opens Docs as a product-line documentation directory with skill creation blueprints", async () => {
+    const { user } = renderPortal();
+
+    await user.click(getDocsEntryButton());
+
+    expect(screen.getByRole("heading", { level: 1, name: "Docs" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/shopeepay/docs");
+    expect(screen.getByRole("heading", { level: 2, name: "Product Docs Directory" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Product Manifesto" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "SPA Function Guide" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "MCP And Open API Catalog" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Product Manifesto" })).toBeInTheDocument();
+    expect(screen.getByText("Document preview")).toBeInTheDocument();
+    expect(screen.queryByText("docs/product-manifesto.md")).not.toBeInTheDocument();
+    expect(screen.queryByText("Content brief")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Product Manifesto preview")).toBeInTheDocument();
+    expect(getDocsPreviewLink("/docs/en/product-manifesto.html")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "SPA Function Guide" }));
+
+    expect(screen.getByRole("heading", { level: 2, name: "SPA Function Guide" })).toBeInTheDocument();
+    expect(screen.queryByText("docs/spa-function-guide.md")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("SPA Function Guide preview")).toBeInTheDocument();
+    expect(getDocsPreviewLink("/docs/en/spa-function-guide.html")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "MCP And Open API Catalog" }));
+
+    expect(screen.getByRole("heading", { level: 2, name: "MCP And Open API Catalog" })).toBeInTheDocument();
+    expect(getDocsPreviewLink("/docs/en/integration-api-catalog.html")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "/spa-capture Skill Blueprint" }));
+
+    expect(screen.getAllByText("/topicswork").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("/metricsync").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("/spa-capture").length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { level: 2, name: "/spa-capture Skill Blueprint" })).toBeInTheDocument();
+    expect(screen.queryByText("docs/skill-spa-capture.md")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("/spa-capture Skill Blueprint preview")).toBeInTheDocument();
+    expect(getDocsPreviewLink("/docs/en/skill-spa-capture.html")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Interface language"), "zh");
+
+    expect(screen.getByRole("heading", { level: 2, name: "产品文档目录" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "/spa-capture Skill 蓝图" })).toBeInTheDocument();
+    expect(screen.getByLabelText("/spa-capture Skill 蓝图 preview")).toBeInTheDocument();
+    expect(getDocsPreviewLink("/docs/zh/skill-spa-capture.html")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Interface language"), "id");
+
+    expect(screen.getByRole("heading", { level: 2, name: "Direktori Dokumen Produk" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Blueprint Skill /spa-capture" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Blueprint Skill /spa-capture preview")).toBeInTheDocument();
+    expect(getDocsPreviewLink("/docs/id/skill-spa-capture.html")).toBeInTheDocument();
+  });
+
+  it("opens Metrics Management as a first-level product-line module entry", async () => {
+    const { user } = renderPortal();
+
+    await user.click(getMetricsEntryButton());
+
+    expect(screen.getByRole("heading", { level: 1, name: "Metrics" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/shopeepay/metrics");
+    expect(screen.getByRole("heading", { level: 2, name: "Metrics Management" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Metric Sets" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "ShopeePay metrics hierarchy" })).toBeInTheDocument();
+    expect(screen.getByText("ShopeePay Growth & PnL")).toBeInTheDocument();
+    expect(screen.getAllByText("App Growth").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("MAU").length).toBeGreaterThan(0);
+    expect(screen.getByDisplayValue("18.6M")).toBeInTheDocument();
+
+    await user.clear(screen.getByLabelText("MAU value"));
+    await user.type(screen.getByLabelText("MAU value"), "19.1M");
+
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Save hierarchy" }));
+
+    expect(screen.getByText("Saved")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create Metric Set" }));
+    await user.type(screen.getByLabelText("Metric Set name"), "ShopeePay Metric Set 2");
+    await user.click(screen.getByRole("button", { name: "Create" }));
+
+    expect(screen.getByText("ShopeePay Metric Set 2")).toBeInTheDocument();
+    expect(screen.getByText("No metrics in this set yet. Add a metric row to start.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Add metric row" }));
+
+    expect(screen.getAllByText("New metric").length).toBeGreaterThan(0);
+    expect(screen.getByDisplayValue("0")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /ShopeePay Growth & PnL/ }));
+
+    await user.click(screen.getByRole("tab", { name: "Metrics" }));
+
+    expect(screen.getByRole("heading", { level: 3, name: "Metric registry" })).toBeInTheDocument();
+    expect(screen.getByText("Monthly active users across ShopeePay App.")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "Access Keys" }));
+
+    expect(screen.getByRole("heading", { level: 3, name: "Access Keys" })).toBeInTheDocument();
+    expect(screen.getByText("Codex Metrics Read Key")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("Interface language"), "zh");
+
+    expect(screen.getByRole("heading", { level: 1, name: "指标" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "指标管理" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "指标集" })).toBeInTheDocument();
   });
 
   it("uploads and parses a weekly report template in Topic setup", async () => {
