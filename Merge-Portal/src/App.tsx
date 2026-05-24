@@ -1095,10 +1095,16 @@ function TopicGroupAdmin({
                     <h3>{t("admin.contributors.title")}</h3>
                     <p>{t("admin.contributors.description")}</p>
                   </div>
-                  <button className="secondary-button" onClick={addDraftMember} type="button">
-                    <Plus size={15} />
-                    {t("admin.contributors.add")}
-                  </button>
+                  <div className="member-key-actions">
+                    <button className="secondary-button" onClick={addDraftMember} type="button">
+                      <Plus size={15} />
+                      {t("admin.contributors.add")}
+                    </button>
+                    <button className="primary-button" onClick={saveTopicGroup} type="button">
+                      <Save size={15} />
+                      {t("admin.saveTopicSettings")}
+                    </button>
+                  </div>
                 </div>
                 <div className="member-key-table" aria-label={t("admin.contributors.table.aria")}>
                   <div className="member-key-row member-key-header">

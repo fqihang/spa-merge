@@ -2021,6 +2021,7 @@ textarea {
 
 .small-action-button,
 .secondary-button,
+.primary-button,
 .danger-button {
   align-items: center;
   border-radius: 7px;
@@ -2042,6 +2043,16 @@ textarea {
 .secondary-button:disabled {
   color: #98a2b3;
   cursor: not-allowed;
+}
+
+.primary-button {
+  background: #1f2937;
+  border: 1px solid #1f2937;
+  color: #ffffff;
+}
+
+.primary-button:hover {
+  background: #111827;
 }
 
 .danger-button {
@@ -2253,6 +2264,14 @@ textarea {
   display: grid;
   gap: 12px;
   grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.member-key-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
 }
 
 .member-key-head p {

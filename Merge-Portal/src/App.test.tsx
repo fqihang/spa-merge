@@ -144,6 +144,7 @@ describe("Merge Portal App", () => {
     expect(screen.queryByText("Report cadence")).not.toBeInTheDocument();
     expect(screen.queryByText("PIC owner")).not.toBeInTheDocument();
     expect(screen.queryByLabelText("Search Topic Groups")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Save Topic settings" })).toBeInTheDocument();
   });
 
   it("uploads and parses a weekly report template in Topic setup", async () => {
