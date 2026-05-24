@@ -52,6 +52,22 @@ function getParentTopicOption(name: RegExp) {
   return button as HTMLElement;
 }
 
+function getReportsEntryButton() {
+  const button = screen
+    .getAllByRole("button", { name: "Reports" })
+    .find((candidate: HTMLElement) => candidate.classList.contains("reports-entry"));
+  expect(button).toBeDefined();
+  return button as HTMLElement;
+}
+
+function getReportTopicButton(name: RegExp) {
+  const button = screen
+    .getAllByRole("button", { name })
+    .find((candidate: HTMLElement) => candidate.classList.contains("report-topic-select"));
+  expect(button).toBeDefined();
+  return button as HTMLElement;
+}
+
 describe("Merge Portal App", () => {
   afterEach(() => {
     window.localStorage.clear();
@@ -165,6 +181,34 @@ describe("Merge Portal App", () => {
     expect(screen.getByText("No reports in this Topic yet")).toBeInTheDocument();
   });
 
+  it("opens Reports as a product-line top-level reader entry", async () => {
+    const { user } = renderPortal();
+
+    await user.click(getReportsEntryButton());
+
+    expect(screen.getByRole("heading", { level: 1, name: "Reports" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/growth-platform/reports");
+    expect(screen.getByRole("table", { name: "Recent 100 reports" })).toBeInTheDocument();
+    expect(screen.getByText("Topic directory")).toBeInTheDocument();
+    expect(screen.getByText("Recent 100 reports")).toBeInTheDocument();
+    expect(screen.getByText("Checkout final report · 2026-W20")).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Published report HTML")).getByText(/Refund-risk evidence is still thin/)).toBeInTheDocument();
+  });
+
+  it("supports direct Reports URL and Topic-directory report reading", async () => {
+    window.history.replaceState(null, "", "/growth-platform/reports");
+    const { user } = renderPortal();
+
+    expect(screen.getByRole("heading", { level: 1, name: "Reports" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("tab", { name: "By Topic" }));
+    await user.click(getReportTopicButton(/Report Reminders/));
+
+    expect(window.location.pathname).toBe("/growth-platform/reports/topic/growth.ops.reminders");
+    expect(screen.getByText("Report Reminders closing report · 2026-W20")).toBeInTheDocument();
+    expect(screen.getByText("Archive", { selector: ".report-archive-chip" })).toBeInTheDocument();
+  });
+
   it("uploads and parses a weekly report template in Topic setup", async () => {
     const { user } = renderPortal();
 
@@ -180,7 +224,6 @@ describe("Merge Portal App", () => {
     expect(screen.getByLabelText("Template document text")).toHaveValue(
       "Weekly Checkout Update\nProgress:\nRefund risk evidence"
     );
-
     await user.click(screen.getByRole("button", { name: "Parse Template" }));
 
     expect(screen.getByText("Parsed report template prompt")).toBeInTheDocument();

@@ -4,6 +4,8 @@ export type TopicCadence = "daily" | "3day" | "weekly" | "biweekly" | "monthly" 
 
 export type TopicContributorRole = "pic" | "member" | "subtopic";
 
+export type TopicLifecycleStatus = "ongoing" | "completed";
+
 export type ProductLine = {
   key: string;
   name: string;
@@ -47,6 +49,7 @@ export type TopicGroup = {
   description: string;
   mergeTargetKey?: string;
   cadence: TopicCadence;
+  lifecycleStatus?: TopicLifecycleStatus;
   reportTemplate?: TopicReportTemplate;
   inboxStatus: {
     newReports: number;
@@ -119,4 +122,31 @@ export type CompiledReport = {
   feedbackContextIds: string[];
   status: "draft" | "ready" | "pushed_up";
   createdAt: string;
+};
+
+export type PublishedReportStatus = "published" | "superseded" | "archived";
+
+export type PublishedReportSourceSystem = "merge_portal" | "spa" | "codex" | "claude" | "api";
+
+export type PublishedReport = {
+  id: string;
+  productLineKey: string;
+  domainKey: string;
+  topicKey: string;
+  title: string;
+  periodLabel: string;
+  periodStart: string;
+  periodEnd: string;
+  outputAt: string;
+  publishedAt: string;
+  publishedBy: string;
+  picContributorKey: string;
+  status: PublishedReportStatus;
+  topicLifecycleStatus: TopicLifecycleStatus;
+  htmlArtifact: string;
+  markdownSource: string;
+  structuredSource?: Record<string, unknown>;
+  sourceSystem: PublishedReportSourceSystem;
+  version: number;
+  viewUrl: string;
 };

@@ -1,6 +1,6 @@
 import { createMergePortalRouteKey } from "./route-key";
 import { syncSubtopicContributors } from "./topic-model";
-import type { CompiledReport, Feedback, ProductLine, Push, TopicGroup } from "./types";
+import type { CompiledReport, Feedback, ProductLine, PublishedReport, Push, TopicGroup } from "./types";
 
 export const productLines: ProductLine[] = [
   {
@@ -135,6 +135,7 @@ const baseTopicGroups: TopicGroup[] = [
     description: "Operational reminders for report push completion.",
     mergeTargetKey: "growth.ops",
     cadence: "weekly",
+    lifecycleStatus: "completed",
     inboxStatus: { newReports: 0, newSignals: 1, pendingFeedback: 0 }
   }
 ];
@@ -370,5 +371,100 @@ export const compiledReports: CompiledReport[] = [
     feedbackContextIds: ["fb-001"],
     status: "draft",
     createdAt: "2026-05-18 09:00"
+  }
+];
+
+export const publishedReports: PublishedReport[] = [
+  {
+    id: "pub-001",
+    productLineKey: "growth-platform",
+    domainKey: "growth",
+    topicKey: "growth.checkout",
+    title: "Checkout final report · 2026-W20",
+    periodLabel: "2026-W20",
+    periodStart: "2026-05-11",
+    periodEnd: "2026-05-17",
+    outputAt: "2026-05-18 10:30",
+    publishedAt: "2026-05-18 10:34",
+    publishedBy: "Mina",
+    picContributorKey: "mina",
+    status: "published",
+    topicLifecycleStatus: "ongoing",
+    htmlArtifact:
+      "<article class=\"report-artifact\"><header><h2>Checkout final report · 2026-W20</h2><p>Checkout funnel, payment success, refund risk, and order-state reliability.</p></header><section><h3>Progress</h3><p>Checkout stability improved after two fixes shipped this week. Payment success recovered to the expected range after retry logic cleanup.</p></section><section><h3>Risk</h3><p>Refund-risk evidence is still thin. The current concern comes from one support thread and needs two more concrete cases before release review.</p></section><section><h3>Next focus</h3><ul><li>Validate refund-risk impact with Aria.</li><li>Close the payment retry dashboard gap.</li><li>Prepare a small order-state reliability note for the parent Topic.</li></ul></section></article>",
+    markdownSource:
+      "## Checkout final report · 2026-W20\n\n### Progress\nCheckout stability improved after two fixes shipped this week.\n\n### Risk\nRefund-risk evidence is still thin.\n\n### Next focus\n- Validate refund-risk impact with Aria.\n- Close the payment retry dashboard gap.",
+    sourceSystem: "merge_portal",
+    version: 1,
+    viewUrl: "/growth-platform/reports/report/pub-001"
+  },
+  {
+    id: "pub-002",
+    productLineKey: "growth-platform",
+    domainKey: "growth",
+    topicKey: "growth.search",
+    title: "Search relevance report · 2026-W20",
+    periodLabel: "2026-W20",
+    periodStart: "2026-05-11",
+    periodEnd: "2026-05-17",
+    outputAt: "2026-05-17 18:20",
+    publishedAt: "2026-05-17 18:25",
+    publishedBy: "Kai",
+    picContributorKey: "kai",
+    status: "published",
+    topicLifecycleStatus: "ongoing",
+    htmlArtifact:
+      "<article class=\"report-artifact\"><header><h2>Search relevance report · 2026-W20</h2><p>Ranking experiment offline checks are complete, but the data dependency remains unresolved.</p></header><section><h3>What changed</h3><p>The zero-result review found two query classes that need reranking before the next experiment window.</p></section><section><h3>Open dependency</h3><p>Ranking data owner and unblock date are not yet clear, so this remains the main follow-up for the next period.</p></section></article>",
+    markdownSource:
+      "## Search relevance report · 2026-W20\n\nRanking experiment offline checks are complete.\n\n### Open dependency\nRanking data owner and unblock date are not yet clear.",
+    sourceSystem: "merge_portal",
+    version: 1,
+    viewUrl: "/growth-platform/reports/report/pub-002"
+  },
+  {
+    id: "pub-003",
+    productLineKey: "growth-platform",
+    domainKey: "growth",
+    topicKey: "growth.ops",
+    title: "Growth Ops report · 2026-W20",
+    periodLabel: "2026-W20",
+    periodStart: "2026-05-11",
+    periodEnd: "2026-05-17",
+    outputAt: "2026-05-17 16:10",
+    publishedAt: "2026-05-17 16:18",
+    publishedBy: "Noah",
+    picContributorKey: "noah",
+    status: "published",
+    topicLifecycleStatus: "ongoing",
+    htmlArtifact:
+      "<article class=\"report-artifact\"><header><h2>Growth Ops report · 2026-W20</h2><p>Report completion improved, but late pushes still block PIC synthesis on Friday afternoon.</p></header><section><h3>Operational finding</h3><p>Earlier reminders create a better merge window than end-of-day reminders.</p></section><section><h3>Decision request</h3><p>Adopt Friday 15:00 as the default reminder trigger for missing report pushes.</p></section></article>",
+    markdownSource:
+      "## Growth Ops report · 2026-W20\n\nReport completion improved, but late pushes still block PIC synthesis.\n\n### Decision request\nAdopt Friday 15:00 as the default reminder trigger.",
+    sourceSystem: "merge_portal",
+    version: 1,
+    viewUrl: "/growth-platform/reports/report/pub-003"
+  },
+  {
+    id: "pub-004",
+    productLineKey: "growth-platform",
+    domainKey: "growth",
+    topicKey: "growth.ops.reminders",
+    title: "Report Reminders closing report · 2026-W20",
+    periodLabel: "2026-W20",
+    periodStart: "2026-05-11",
+    periodEnd: "2026-05-17",
+    outputAt: "2026-05-16 20:50",
+    publishedAt: "2026-05-16 20:54",
+    publishedBy: "Noah",
+    picContributorKey: "noah",
+    status: "published",
+    topicLifecycleStatus: "completed",
+    htmlArtifact:
+      "<article class=\"report-artifact\"><header><h2>Report Reminders closing report · 2026-W20</h2><p>This subtopic is complete for the current operating rule proposal.</p></header><section><h3>Conclusion</h3><p>Missing report pushes should be surfaced earlier on Friday, then merged into Growth Ops as an operating rule rather than kept as a separate long-running subtopic.</p></section></article>",
+    markdownSource:
+      "## Report Reminders closing report · 2026-W20\n\nThis subtopic is complete for the current operating rule proposal.",
+    sourceSystem: "merge_portal",
+    version: 1,
+    viewUrl: "/growth-platform/reports/report/pub-004"
   }
 ];

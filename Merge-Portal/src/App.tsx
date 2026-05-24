@@ -4,6 +4,8 @@ import {
   ChevronRight,
   Check,
   Copy,
+  ExternalLink,
+  FileText,
   GitMerge,
   Lightbulb,
   Plus,
@@ -15,7 +17,7 @@ import {
   Upload
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
-import { compiledReports, feedbacks, productLines, pushes, topicGroups as seedTopicGroups } from "./data";
+import { compiledReports, feedbacks, productLines, publishedReports, pushes, topicGroups as seedTopicGroups } from "./data";
 import {
   createTranslator,
   getInitialLanguage,
@@ -36,17 +38,20 @@ import {
 } from "./topic-model";
 import type {
   Feedback,
+  PublishedReport,
   Push,
   SignalKind,
   TopicCadence,
   ProductLine,
   TopicGroup,
+  TopicLifecycleStatus,
   TopicLevel,
   TopicContributor
 } from "./types";
 
-type Surface = "desk" | "topicSetup" | "superAdmin";
+type Surface = "desk" | "reports" | "topicSetup" | "superAdmin";
 type InboxTab = "reports" | "signals";
+type ReportViewMode = "recent" | "topic";
 
 const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
   idea: "push.kind.idea",
@@ -58,6 +63,7 @@ const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
 
 const surfaceTitleKeys: Record<Surface, I18nKey> = {
   desk: "surface.desk.title",
+  reports: "surface.reports.title",
   topicSetup: "surface.topicSetup.title",
   superAdmin: "surface.superAdmin.title"
 };
@@ -72,7 +78,7 @@ export function App() {
   const [language, setLanguage] = useState<LanguageCode>(() => getInitialLanguage());
   const t = useMemo(() => createTranslator(language), [language]);
   const [productLineKey, setProductLineKey] = useState(() => productLineKeyFromPath(window.location.pathname));
-  const [surface, setSurface] = useState<Surface>("desk");
+  const [surface, setSurface] = useState<Surface>(() => surfaceFromPath(window.location.pathname));
   const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(seedTopicGroups);
   const [portalPushes, setPortalPushes] = useState<Push[]>(pushes);
   const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
@@ -82,6 +88,19 @@ export function App() {
   const [adminLaunch, setAdminLaunch] = useState({ detailOpen: false, token: 0 });
   const [inboxTab, setInboxTab] = useState<InboxTab>("reports");
   const [selectedPushId, setSelectedPushId] = useState<string | null>("push-001");
+  const initialReportRoute = useMemo(() => reportRouteFromPath(window.location.pathname), []);
+  const [reportViewMode, setReportViewMode] = useState<ReportViewMode>(
+    () => (initialReportRoute.kind === "topic" ? "topic" : "recent")
+  );
+  const [selectedReportTopicKey, setSelectedReportTopicKey] = useState(
+    () =>
+      initialReportRoute.kind === "topic"
+        ? initialReportRoute.topicKey
+        : productLines.find((line) => line.key === productLineKeyFromPath(window.location.pathname))?.defaultTopicKey ?? "growth.checkout"
+  );
+  const [selectedPublishedReportId, setSelectedPublishedReportId] = useState<string | null>(
+    () => (initialReportRoute.kind === "report" ? initialReportRoute.reportId : null)
+  );
   const [draftBody, setDraftBody] = useState<string>("");
   const [newComment, setNewComment] = useState("");
   const [commentVisibility, setCommentVisibility] = useState<"private" | "topic_visible">("private");
@@ -92,6 +111,14 @@ export function App() {
   const productLineTopicGroups = useMemo(
     () => topicGroups.filter((group) => group.productLineKey === currentProductLine.key),
     [currentProductLine.key, topicGroups]
+  );
+  const productLinePublishedReports = useMemo(
+    () =>
+      publishedReports
+        .filter((report) => report.productLineKey === currentProductLine.key)
+        .sort((a, b) => b.outputAt.localeCompare(a.outputAt))
+        .slice(0, 100),
+    [currentProductLine.key]
   );
   const selectedTopicGroup =
     productLineTopicGroups.find((g) => g.key === selectedTopicKey) ?? productLineTopicGroups[0];
@@ -108,18 +135,30 @@ export function App() {
 
   useEffect(() => {
     function handleProductLinePathChange() {
+      const route = reportRouteFromPath(window.location.pathname);
       setProductLineKey(productLineKeyFromPath(window.location.pathname));
+      setSurface(surfaceFromPath(window.location.pathname));
+      if (route.kind === "topic" && route.topicKey) {
+        setReportViewMode("topic");
+        setSelectedReportTopicKey(route.topicKey);
+      }
+      if (route.kind === "report" && route.reportId) {
+        setReportViewMode("recent");
+        setSelectedPublishedReportId(route.reportId);
+      }
     }
     window.addEventListener("popstate", handleProductLinePathChange);
     return () => window.removeEventListener("popstate", handleProductLinePathChange);
   }, []);
 
   useEffect(() => {
-    const targetPath = `/${currentProductLine.key}`;
-    if (window.location.pathname !== targetPath) {
+    const targetPath = pathForSurface(currentProductLine.key, surface);
+    const pathname = window.location.pathname;
+    const isValidReportsPath = surface === "reports" && pathname.startsWith(`/${currentProductLine.key}/reports`);
+    if (pathname !== targetPath && !isValidReportsPath) {
       window.history.replaceState(null, "", `${targetPath}${window.location.search}${window.location.hash}`);
     }
-  }, [currentProductLine.key]);
+  }, [currentProductLine.key, surface]);
 
   useEffect(() => {
     const fallbackTopicKey = currentProductLine.defaultTopicKey ?? productLineTopicGroups[0]?.key ?? "";
@@ -135,6 +174,20 @@ export function App() {
       setInboxTab("reports");
     }
   }, [currentProductLine.defaultTopicKey, productLineTopicGroups, selectedTopicKey]);
+
+  useEffect(() => {
+    const fallbackTopicKey = currentProductLine.defaultTopicKey ?? productLineTopicGroups[0]?.key ?? "";
+    if (fallbackTopicKey && !productLineTopicGroups.some((group) => group.key === selectedReportTopicKey)) {
+      setSelectedReportTopicKey(fallbackTopicKey);
+    }
+  }, [currentProductLine.defaultTopicKey, productLineTopicGroups, selectedReportTopicKey]);
+
+  useEffect(() => {
+    if (selectedPublishedReportId && productLinePublishedReports.some((report) => report.id === selectedPublishedReportId)) {
+      return;
+    }
+    setSelectedPublishedReportId(productLinePublishedReports[0]?.id ?? null);
+  }, [productLinePublishedReports, selectedPublishedReportId]);
 
   function updateProductLineTopicGroups(action: SetStateAction<TopicGroup[]>) {
     setTopicGroups((current) => {
@@ -195,14 +248,37 @@ export function App() {
     setSelectedPushId(null);
   }
 
+  function openSurface(nextSurface: Surface) {
+    setSurface(nextSurface);
+    window.history.pushState(null, "", pathForSurface(currentProductLine.key, nextSurface));
+  }
+
   function openTopicSetup() {
     setAdminLaunch((current) => ({ detailOpen: true, token: current.token + 1 }));
-    setSurface("topicSetup");
+    openSurface("topicSetup");
   }
 
   function openSuperAdmin() {
     setAdminLaunch((current) => ({ detailOpen: false, token: current.token + 1 }));
-    setSurface("superAdmin");
+    openSurface("superAdmin");
+  }
+
+  function openReports() {
+    openSurface("reports");
+  }
+
+  function selectReportTopic(topicKey: string) {
+    setReportViewMode("topic");
+    setSelectedReportTopicKey(topicKey);
+    const latestReport = latestPublishedReportForTopic(productLinePublishedReports, topicKey);
+    setSelectedPublishedReportId(latestReport?.id ?? null);
+    window.history.pushState(null, "", `/${currentProductLine.key}/reports/topic/${encodeURIComponent(topicKey)}`);
+  }
+
+  function selectPublishedReport(reportId: string) {
+    setReportViewMode("recent");
+    setSelectedPublishedReportId(reportId);
+    window.history.pushState(null, "", `/${currentProductLine.key}/reports/report/${encodeURIComponent(reportId)}`);
   }
 
   function handleMergeUp(push: Push) {
@@ -310,11 +386,19 @@ export function App() {
         )}
         <button
           className={`desk-entry ${surface === "desk" ? "active" : ""}`}
-          onClick={() => setSurface("desk")}
+          onClick={() => openSurface("desk")}
           type="button"
         >
           <GitMerge size={16} />
           {t("nav.desk")}
+        </button>
+        <button
+          className={`reports-entry ${surface === "reports" ? "active" : ""}`}
+          onClick={openReports}
+          type="button"
+        >
+          <FileText size={16} />
+          {t("nav.reports")}
         </button>
         <button
           className="topic-setup-entry"
@@ -356,6 +440,19 @@ export function App() {
           openDetailOnLaunch={adminLaunch.detailOpen}
           productLine={currentProductLine}
           productLines={productLines}
+          t={t}
+        />
+      ) : surface === "reports" ? (
+        <ReportSharingSurface
+          groups={productLineTopicGroups}
+          mode={reportViewMode}
+          onModeChange={setReportViewMode}
+          onReportSelect={selectPublishedReport}
+          onTopicSelect={selectReportTopic}
+          productLine={currentProductLine}
+          reports={productLinePublishedReports}
+          selectedReportId={selectedPublishedReportId}
+          selectedTopicKey={selectedReportTopicKey}
           t={t}
         />
       ) : (
@@ -513,6 +610,362 @@ export function App() {
         </section>
       )}
     </main>
+  );
+}
+
+function ReportSharingSurface({
+  groups,
+  mode,
+  onModeChange,
+  onReportSelect,
+  onTopicSelect,
+  productLine,
+  reports,
+  selectedReportId,
+  selectedTopicKey,
+  t
+}: {
+  groups: TopicGroup[];
+  mode: ReportViewMode;
+  onModeChange: (mode: ReportViewMode) => void;
+  onReportSelect: (reportId: string) => void;
+  onTopicSelect: (topicKey: string) => void;
+  productLine: ProductLine;
+  reports: PublishedReport[];
+  selectedReportId: string | null;
+  selectedTopicKey: string;
+  t: TFunction;
+}) {
+  const selectedTopic = groups.find((group) => group.key === selectedTopicKey) ?? groups[0];
+  const selectedReport = reports.find((report) => report.id === selectedReportId) ?? reports[0] ?? null;
+  const topicReport = selectedTopic ? latestPublishedReportForTopic(reports, selectedTopic.key) : null;
+  const reportForViewer = mode === "topic" ? topicReport : selectedReport;
+  const reportTopic = reportForViewer ? groups.find((group) => group.key === reportForViewer.topicKey) : selectedTopic;
+
+  return (
+    <section className="report-sharing-surface" aria-label={t("reports.surface.aria")}>
+      <aside className="report-directory-panel" aria-label={t("reports.directory.title")}>
+        <div className="report-directory-head">
+          <p className="eyebrow">{productLine.name}</p>
+          <h2>{t("reports.directory.title")}</h2>
+          <p>{t("reports.directory.description")}</p>
+        </div>
+        <ReportDirectoryTree
+          groups={groups}
+          onTopicSelect={onTopicSelect}
+          selectedTopicKey={selectedTopic?.key ?? selectedTopicKey}
+          t={t}
+        />
+      </aside>
+
+      <section className="report-reader-panel" aria-label={t("reports.detail.title")}>
+        <div className="report-reader-head">
+          <div>
+            <p className="eyebrow">{t("surface.reports.title")}</p>
+            <h2>{mode === "topic" ? t("reports.latestForTopic") : t("reports.recent.title")}</h2>
+          </div>
+          <div className="report-mode-tabs" role="tablist" aria-label={t("reports.mode.aria")}>
+            <button
+              aria-selected={mode === "recent"}
+              className={mode === "recent" ? "active" : ""}
+              onClick={() => onModeChange("recent")}
+              role="tab"
+              type="button"
+            >
+              {t("reports.mode.recent")}
+            </button>
+            <button
+              aria-selected={mode === "topic"}
+              className={mode === "topic" ? "active" : ""}
+              onClick={() => onModeChange("topic")}
+              role="tab"
+              type="button"
+            >
+              {t("reports.mode.topic")}
+            </button>
+          </div>
+        </div>
+
+        {mode === "recent" && (
+          <section className="recent-report-section" aria-label={t("reports.recent.title")}>
+            <p className="report-section-copy">{t("reports.recent.description")}</p>
+            <div className="published-report-table" role="table" aria-label={t("reports.recent.title")}>
+              <div className="published-report-row published-report-header" role="row">
+                <span role="columnheader">{t("reports.table.topic")}</span>
+                <span role="columnheader">{t("reports.table.outputAt")}</span>
+                <span role="columnheader">{t("reports.table.period")}</span>
+                <span role="columnheader">{t("reports.table.link")}</span>
+              </div>
+              {reports.length === 0 ? (
+                <div className="empty-state compact">{t("reports.noRecent")}</div>
+              ) : (
+                reports.map((report) => {
+                  const topic = groups.find((group) => group.key === report.topicKey);
+                  return (
+                    <div
+                      className={`published-report-row ${report.id === selectedReportId ? "selected" : ""}`}
+                      key={report.id}
+                      role="row"
+                    >
+                      <span role="cell">
+                        <strong>{topic?.name ?? report.topicKey}</strong>
+                        <code>{report.topicKey}</code>
+                      </span>
+                      <span role="cell">{report.outputAt}</span>
+                      <span role="cell">{report.periodLabel}</span>
+                      <span role="cell">
+                        <button className="report-link-button" onClick={() => onReportSelect(report.id)} type="button">
+                          <ExternalLink size={14} />
+                          {t("reports.table.view")}
+                        </button>
+                      </span>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </section>
+        )}
+
+        {mode === "topic" && (
+          <section className="topic-report-section" aria-label={t("reports.mode.topic")}>
+            <div className="topic-report-summary">
+              <span>{t("reports.topicPath")}</span>
+              <strong>{selectedTopic ? topicGroupBreadcrumb(selectedTopic, groups).join(" / ") : selectedTopicKey}</strong>
+              {selectedTopic && <code>{selectedTopic.key}</code>}
+            </div>
+          </section>
+        )}
+
+        <ReportArtifactViewer report={reportForViewer} topic={reportTopic} t={t} />
+      </section>
+    </section>
+  );
+}
+
+function ReportDirectoryTree({
+  groups,
+  onTopicSelect,
+  selectedTopicKey,
+  t
+}: {
+  groups: TopicGroup[];
+  onTopicSelect: (topicKey: string) => void;
+  selectedTopicKey: string;
+  t: TFunction;
+}) {
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => topicKeysWithChildren(groups));
+  const ongoingRoots = useMemo(
+    () => sortTopicGroups(groups.filter((group) => !group.parentKey && reportScopeMatches(group, groups, "ongoing"))),
+    [groups]
+  );
+  const archiveRoots = useMemo(
+    () => sortTopicGroups(groups.filter((group) => !group.parentKey && reportScopeMatches(group, groups, "completed"))),
+    [groups]
+  );
+
+  function toggleTopicGroup(key: string) {
+    setExpandedKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  return (
+    <div className="report-directory-groups">
+      <ReportDirectorySection
+        expandedKeys={expandedKeys}
+        groups={groups}
+        onSelect={onTopicSelect}
+        onToggle={toggleTopicGroup}
+        roots={ongoingRoots}
+        scope="ongoing"
+        selectedTopicKey={selectedTopicKey}
+        title={t("reports.directory.ongoing")}
+        t={t}
+      />
+      <ReportDirectorySection
+        expandedKeys={expandedKeys}
+        groups={groups}
+        onSelect={onTopicSelect}
+        onToggle={toggleTopicGroup}
+        roots={archiveRoots}
+        scope="completed"
+        selectedTopicKey={selectedTopicKey}
+        title={t("reports.directory.archive")}
+        t={t}
+      />
+    </div>
+  );
+}
+
+function ReportDirectorySection({
+  expandedKeys,
+  groups,
+  onSelect,
+  onToggle,
+  roots,
+  scope,
+  selectedTopicKey,
+  title,
+  t
+}: {
+  expandedKeys: Set<string>;
+  groups: TopicGroup[];
+  onSelect: (topicKey: string) => void;
+  onToggle: (topicKey: string) => void;
+  roots: TopicGroup[];
+  scope: TopicLifecycleStatus;
+  selectedTopicKey: string;
+  title: string;
+  t: TFunction;
+}) {
+  return (
+    <section className="report-directory-section">
+      <h3>{title}</h3>
+      {roots.length === 0 ? (
+        <div className="empty-state compact">{t("reports.directory.empty")}</div>
+      ) : (
+        <div className="report-topic-tree" role="tree" aria-label={title}>
+          {roots.map((group) => (
+            <ReportTopicTreeNode
+              depth={0}
+              expandedKeys={expandedKeys}
+              group={group}
+              groups={groups}
+              key={`${scope}-${group.id}`}
+              onSelect={onSelect}
+              onToggle={onToggle}
+              scope={scope}
+              selectedTopicKey={selectedTopicKey}
+              t={t}
+            />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ReportTopicTreeNode({
+  depth,
+  expandedKeys,
+  group,
+  groups,
+  onSelect,
+  onToggle,
+  scope,
+  selectedTopicKey,
+  t
+}: {
+  depth: number;
+  expandedKeys: Set<string>;
+  group: TopicGroup;
+  groups: TopicGroup[];
+  onSelect: (topicKey: string) => void;
+  onToggle: (topicKey: string) => void;
+  scope: TopicLifecycleStatus;
+  selectedTopicKey: string;
+  t: TFunction;
+}) {
+  const children = sortTopicGroups(
+    groups.filter((candidate) => candidate.parentKey === group.key && reportScopeMatches(candidate, groups, scope))
+  );
+  const isExpanded = expandedKeys.has(group.key);
+  const hasChildren = children.length > 0;
+  const lifecycle = group.lifecycleStatus ?? "ongoing";
+
+  return (
+    <div className="report-topic-node" role="treeitem" aria-expanded={hasChildren ? isExpanded : undefined}>
+      <div className={`report-topic-row ${selectedTopicKey === group.key ? "selected" : ""}`}>
+        <button
+          aria-label={t(isExpanded ? "admin.disclosure.collapse" : "admin.disclosure.expand", { name: group.name })}
+          className="topic-disclosure"
+          disabled={!hasChildren}
+          onClick={() => onToggle(group.key)}
+          style={{ marginLeft: depth * 18 }}
+          type="button"
+        >
+          {hasChildren ? isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} /> : null}
+        </button>
+        <button className="report-topic-select" onClick={() => onSelect(group.key)} type="button">
+          <span className="topic-level">{t(domainTaxonomyLabelKeys[group.level])}</span>
+          <span className="topic-tree-label">
+            <strong>{group.name}</strong>
+            <code>{group.key}</code>
+          </span>
+          {lifecycle === "completed" && <span className="report-archive-chip">{t("reports.directory.archive")}</span>}
+        </button>
+      </div>
+      {isExpanded && children.length > 0 && (
+        <div className="report-topic-children">
+          {children.map((child) => (
+            <ReportTopicTreeNode
+              depth={depth + 1}
+              expandedKeys={expandedKeys}
+              group={child}
+              groups={groups}
+              key={`${scope}-${child.id}`}
+              onSelect={onSelect}
+              onToggle={onToggle}
+              scope={scope}
+              selectedTopicKey={selectedTopicKey}
+              t={t}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReportArtifactViewer({
+  report,
+  topic,
+  t
+}: {
+  report: PublishedReport | null;
+  topic?: TopicGroup;
+  t: TFunction;
+}) {
+  if (!report) {
+    return <div className="empty-state report-empty-state">{t("reports.detail.empty")}</div>;
+  }
+
+  return (
+    <section className="report-detail-card" aria-label={t("reports.detail.title")}>
+      <div className="report-detail-meta">
+        <span>
+          {t("reports.detail.meta.topic")}
+          <strong>{topic?.name ?? report.topicKey}</strong>
+        </span>
+        <span>
+          {t("reports.detail.meta.period")}
+          <strong>{report.periodLabel}</strong>
+        </span>
+        <span>
+          {t("reports.detail.meta.outputAt")}
+          <strong>{report.outputAt}</strong>
+        </span>
+        <span>
+          {t("reports.detail.meta.pic")}
+          <strong>{report.publishedBy}</strong>
+        </span>
+        <span>
+          {t("reports.detail.meta.source")}
+          <strong>{report.sourceSystem}</strong>
+        </span>
+        <span className={`published-report-status ${report.status}`}>
+          {t(`reports.status.${report.status}` as I18nKey)}
+        </span>
+      </div>
+      <div
+        aria-label={t("reports.viewer.aria")}
+        className="report-artifact-viewer"
+        dangerouslySetInnerHTML={{ __html: report.htmlArtifact }}
+      />
+    </section>
   );
 }
 
@@ -993,15 +1446,23 @@ function TopicGroupAdmin({
     setNotice({ key: "admin.notice.templateParsed" });
   }
 
-  async function uploadTemplateFile(event: ChangeEvent<HTMLInputElement>) {
+  async function importTemplateFile(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
     const rawText = await file.text();
+    const parsed = parseTopicReportTemplate({
+      rawText,
+      topicName: draft.name || selectedGroup?.name || "Topic",
+      metrics: draft.metricsText.split(/[,，\n]/).map((item) => item.trim()).filter(Boolean),
+      sourceFileName: file.name
+    });
     setDraft((current) => ({
       ...current,
       templateSourceFileName: file.name,
-      templateRawText: rawText
+      templateRawText: rawText,
+      templateMarkdown: parsed.markdown,
+      templatePrompt: parsed.prompt
     }));
     setNotice({ key: "admin.notice.templateUploaded", values: { name: file.name } });
   }
@@ -1277,10 +1738,10 @@ function TopicGroupAdmin({
                       <Upload size={15} />
                       {t("admin.template.upload")}
                       <input
-                        accept=".md,.markdown,.txt,.text,.rtf,.doc,.docx"
+                        accept=".md,.markdown,.txt,.text"
                         aria-label={t("admin.template.upload.aria")}
                         className="template-upload-input"
-                        onChange={uploadTemplateFile}
+                        onChange={importTemplateFile}
                         type="file"
                       />
                     </label>
@@ -1704,6 +2165,26 @@ function productLineKeyFromPath(pathname: string): string {
   return productLines.some((line) => line.key === slug) ? slug : productLines[0].key;
 }
 
+function surfaceFromPath(pathname: string): Surface {
+  const [, surfaceSegment] = pathname.split("/").filter(Boolean);
+  return surfaceSegment === "reports" ? "reports" : "desk";
+}
+
+function pathForSurface(productLineKey: string, surface: Surface): string {
+  return surface === "reports" ? `/${productLineKey}/reports` : `/${productLineKey}`;
+}
+
+function reportRouteFromPath(pathname: string):
+  | { kind: "none" }
+  | { kind: "topic"; topicKey: string }
+  | { kind: "report"; reportId: string } {
+  const segments = pathname.split("/").filter(Boolean);
+  if (segments[1] !== "reports") return { kind: "none" };
+  if (segments[2] === "topic" && segments[3]) return { kind: "topic", topicKey: decodeURIComponent(segments[3]) };
+  if (segments[2] === "report" && segments[3]) return { kind: "report", reportId: decodeURIComponent(segments[3]) };
+  return { kind: "none" };
+}
+
 function nextTopicLevel(level: TopicLevel): TopicLevel | undefined {
   return topicLevelOrder[topicLevelOrder.indexOf(level) + 1];
 }
@@ -1719,6 +2200,20 @@ function makeUniqueTopicGroupKey(groups: TopicGroup[], baseKey: string): string 
 
 function sortTopicGroups(groups: TopicGroup[]): TopicGroup[] {
   return [...groups].sort((a, b) => a.key.localeCompare(b.key));
+}
+
+function latestPublishedReportForTopic(reports: PublishedReport[], topicKey: string): PublishedReport | null {
+  return reports
+    .filter((report) => report.topicKey === topicKey && report.status === "published")
+    .sort((a, b) => b.outputAt.localeCompare(a.outputAt))[0] ?? null;
+}
+
+function reportScopeMatches(group: TopicGroup, groups: TopicGroup[], scope: TopicLifecycleStatus): boolean {
+  const lifecycle = group.lifecycleStatus ?? "ongoing";
+  if (lifecycle === scope) return true;
+  return groups
+    .filter((candidate) => candidate.parentKey === group.key)
+    .some((child) => reportScopeMatches(child, groups, scope));
 }
 
 function topicKeysWithChildren(groups: TopicGroup[]): Set<string> {

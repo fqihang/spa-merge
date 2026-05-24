@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compiledReports, feedbacks, productLines, pushes, topicGroups } from "./data";
+import { compiledReports, feedbacks, productLines, publishedReports, pushes, topicGroups } from "./data";
 import { createMergePortalRouteKey, isMergePortalRouteKey } from "./route-key";
 
 describe("Merge Portal fixture data", () => {
@@ -100,6 +100,22 @@ describe("Merge Portal fixture data", () => {
       for (const fid of report.feedbackContextIds) expect(feedbackIds.has(fid)).toBe(true);
       expect(["draft", "ready", "pushed_up"]).toContain(report.status);
       expect(report.draftBody.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("includes published reports for the product-line sharing surface", () => {
+    const productLineKeys = new Set(productLines.map((line) => line.key));
+    const topicKeys = new Set(topicGroups.map((group) => group.key));
+
+    expect(publishedReports.length).toBeGreaterThan(0);
+    for (const report of publishedReports) {
+      expect(productLineKeys.has(report.productLineKey)).toBe(true);
+      expect(topicKeys.has(report.topicKey)).toBe(true);
+      expect(["published", "superseded", "archived"]).toContain(report.status);
+      expect(["ongoing", "completed"]).toContain(report.topicLifecycleStatus);
+      expect(report.htmlArtifact).toContain("<");
+      expect(report.markdownSource.length).toBeGreaterThan(0);
+      expect(report.viewUrl).toContain(`/reports/report/${report.id}`);
     }
   });
 });

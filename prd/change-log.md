@@ -2,6 +2,7 @@
 
 ## 2026-05-24
 
+- Implemented the Merge Portal `Reports` / `汇报` top-level product-line entry direction: the reader surface sits beside the Desk, uses `/<product-line-key>/reports`, and keeps Super Admin as management-only.
 - Added the Merge Portal Report Sharing Surface opportunity and PRD direction: product-line readers can browse final PIC-published reports by Topic directory or latest-100 report table, using a unified HTML-first report viewer with Markdown/structured source fallback and future Codex/Claude/API compatibility.
 - Added Merge Portal Product line space management: a hard-coded Product line registry maps each Product line URL slug to a super admin email, the app derives the current Product line from `/<product-line-key>`, and Super Admin now presents the hierarchy as Product line -> Domain -> Topic -> Subtopic.
 - Added an explicit `Save Topic settings` action inside the Merge Portal Contributors configuration header so contributor, route-key, and related Topic setup edits have a clear save affordance at the point of editing instead of relying only on the page-level toolbar.
