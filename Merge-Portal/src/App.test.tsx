@@ -110,8 +110,6 @@ describe("Merge Portal App", () => {
     renderPortal();
 
     expect(screen.getByRole("heading", { level: 1, name: "Topic Desk" })).toBeInTheDocument();
-    expect(screen.getAllByText("ShopeePay").length).toBeGreaterThan(0);
-    expect(screen.getByText("/shopeepay")).toBeInTheDocument();
     expect(getTopicScopeSelect()).toHaveValue("payment-processing");
     expect(screen.getAllByText("Payment Processing").length).toBeGreaterThan(0);
     expect(screen.getByText("No reports in this Topic yet")).toBeInTheDocument();
@@ -121,8 +119,6 @@ describe("Merge Portal App", () => {
   it("derives the DP product-line space from the URL path", async () => {
     renderPortal("/dp?mock=email");
 
-    expect(screen.getAllByText("DP").length).toBeGreaterThan(0);
-    expect(screen.getByText("/dp")).toBeInTheDocument();
     expect(screen.getByText("No Domain yet")).toBeInTheDocument();
     await waitFor(() => expect(getTopicScopeSelect()).toHaveValue(""));
   });
@@ -204,6 +200,8 @@ describe("Merge Portal App", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Docs" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/shopeepay/docs");
     expect(screen.getByRole("heading", { level: 2, name: "Product Docs Directory" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Topic scope")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Interface language")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Product Manifesto" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "SPA Function Guide" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "MCP And Open API Catalog" })).toBeInTheDocument();
@@ -258,6 +256,8 @@ describe("Merge Portal App", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Metrics" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/shopeepay/metrics");
+    expect(screen.queryByLabelText("Topic scope")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Interface language")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Metrics Management" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Metric Sets" })).toBeInTheDocument();
     expect(screen.getByRole("table", { name: "ShopeePay metrics hierarchy" })).toBeInTheDocument();

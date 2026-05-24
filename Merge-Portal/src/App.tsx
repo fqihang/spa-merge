@@ -434,6 +434,18 @@ export function App() {
         </div>
 
         <div className="header-actions" aria-label="Primary actions">
+          <label className="topic-scope-control language-control header-language-control">
+            <span>{t("language.selector.label")}</span>
+            <select
+              aria-label={t("language.selector.aria")}
+              onChange={(e) => setLanguage(e.target.value as LanguageCode)}
+              value={language}
+            >
+              {languageOptions.map((opt) => (
+                <option key={opt.code} value={opt.code}>{opt.label}</option>
+              ))}
+            </select>
+          </label>
           <button
             className={`desk-entry ${surface === "desk" ? "active" : ""}`}
             onClick={() => openSurface("desk")}
@@ -505,51 +517,6 @@ export function App() {
             <UserCircle size={16} />
             <span>{authUser.email}</span>
           </button>
-        </div>
-
-        <div className="scope-context-row">
-          <div className="scope-controls" aria-label={t("scope.aria")}>
-            <label className="topic-scope-control language-control">
-              <span>{t("language.selector.label")}</span>
-              <select
-                aria-label={t("language.selector.aria")}
-                onChange={(e) => setLanguage(e.target.value as LanguageCode)}
-                value={language}
-              >
-                {languageOptions.map((opt) => (
-                  <option key={opt.code} value={opt.code}>{opt.label}</option>
-                ))}
-              </select>
-            </label>
-            <label className="topic-scope-control">
-              <span>{t("scope.topic.label")}</span>
-              <select
-                aria-label={t("scope.topic.aria")}
-                onChange={(e) => chooseTopicGroup(e.target.value)}
-                value={selectedTopicKey}
-              >
-                {productLineTopicGroups.length === 0 ? (
-                  <option value="">{t("scope.topic.empty")}</option>
-                ) : (
-                  productLineTopicGroups.map((g) => (
-                    <option key={g.id} value={g.key}>{g.key}</option>
-                  ))
-                )}
-              </select>
-            </label>
-            <span className="product-line-scope">
-              {currentProductLine.name}
-              <code>/{currentProductLine.key}</code>
-            </span>
-            <span>{topicBreadcrumb}</span>
-          </div>
-          {surface === "desk" && (
-            <div className="push-summary" aria-label="Inbox summary">
-              <StatusPill label={t("scope.summary.reports")} value={inboxSummary.reports} tone="blue" />
-              <StatusPill label={t("scope.summary.signals")} value={inboxSummary.signals} tone="amber" />
-              <StatusPill label={t("scope.summary.feedback")} value={inboxSummary.pendingFeedback} tone="red" />
-            </div>
-          )}
         </div>
       </header>
 
@@ -657,6 +624,30 @@ export function App() {
           </aside>
 
           <section className="topic-workbench" aria-label="Topic workbench">
+            <div className="topic-workbench-context" aria-label={t("scope.aria")}>
+              <label className="topic-scope-control desk-topic-scope-control">
+                <span>{t("scope.topic.label")}</span>
+                <select
+                  aria-label={t("scope.topic.aria")}
+                  onChange={(e) => chooseTopicGroup(e.target.value)}
+                  value={selectedTopicKey}
+                >
+                  {productLineTopicGroups.length === 0 ? (
+                    <option value="">{t("scope.topic.empty")}</option>
+                  ) : (
+                    productLineTopicGroups.map((g) => (
+                      <option key={g.id} value={g.key}>{g.key}</option>
+                    ))
+                  )}
+                </select>
+              </label>
+              <span className="topic-breadcrumb-chip">{topicBreadcrumb}</span>
+              <div className="push-summary" aria-label="Inbox summary">
+                <StatusPill label={t("scope.summary.reports")} value={inboxSummary.reports} tone="blue" />
+                <StatusPill label={t("scope.summary.signals")} value={inboxSummary.signals} tone="amber" />
+                <StatusPill label={t("scope.summary.feedback")} value={inboxSummary.pendingFeedback} tone="red" />
+              </div>
+            </div>
             <div className="workbench-head">
               <div>
                 <p className="eyebrow">{selectedTopicGroup?.name ?? selectedTopicKey}</p>

@@ -49,11 +49,9 @@ button {
   border-radius: 8px;
   display: grid;
   gap: 16px 24px;
-  grid-template-areas:
-    "title actions"
-    "context context";
+  grid-template-areas: "title actions";
   grid-template-columns: minmax(220px, 1fr) auto;
-  padding: 20px 22px 18px;
+  padding: 20px 22px;
 }
 
 .scope-title {
@@ -70,17 +68,6 @@ button {
   gap: 10px;
   grid-area: actions;
   justify-content: flex-end;
-}
-
-.scope-context-row {
-  align-items: center;
-  border-top: 1px solid #edf1f6;
-  display: flex;
-  gap: 18px;
-  grid-area: context;
-  justify-content: space-between;
-  min-width: 0;
-  padding-top: 15px;
 }
 
 .eyebrow {
@@ -288,6 +275,10 @@ h3 {
 
 .language-control select {
   max-width: 150px;
+}
+
+.header-language-control {
+  flex: 0 0 auto;
 }
 
 .auth-shell {
@@ -2000,6 +1991,38 @@ h3 {
   padding: 18px;
   position: sticky;
   top: 18px;
+}
+
+.topic-workbench-context {
+  align-items: center;
+  border-bottom: 1px solid #edf1f6;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: -2px -2px 0;
+  padding: 0 0 14px;
+}
+
+.desk-topic-scope-control select {
+  max-width: 260px;
+}
+
+.topic-breadcrumb-chip {
+  background: #f0f2f5;
+  border: 1px solid #e3e6ec;
+  border-radius: 999px;
+  color: #344054;
+  display: inline-block;
+  font-size: 12px;
+  max-width: 320px;
+  overflow: hidden;
+  padding: 6px 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topic-workbench-context .push-summary {
+  margin-left: auto;
 }
 
 .workbench-head {
