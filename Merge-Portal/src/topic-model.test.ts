@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { topicGroups } from "./data";
+import type { TopicGroup } from "./types";
 import {
   contributorRouteKey,
   parseTopicReportTemplate,
@@ -7,42 +7,113 @@ import {
   validateParentChange
 } from "./topic-model";
 
+const hierarchyFixture: TopicGroup[] = [
+  {
+    id: "domain-payment",
+    productLineKey: "shopeepay",
+    key: "payment-processing",
+    name: "Payment Processing",
+    level: "L1",
+    theme: "Payment Processing",
+    metrics: [],
+    pic: "Jenson",
+    memberCount: 1,
+    contributors: [{ id: "mem-jenson", key: "jenson", name: "Jenson", role: "pic", active: true }],
+    description: "",
+    cadence: "weekly",
+    inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
+  },
+  {
+    id: "topic-risk",
+    productLineKey: "shopeepay",
+    key: "payment-processing.risk",
+    name: "Risk",
+    level: "L2",
+    parentKey: "payment-processing",
+    theme: "Risk",
+    metrics: [],
+    pic: "Jenson",
+    memberCount: 1,
+    contributors: [{ id: "mem-risk-jenson", key: "jenson", name: "Jenson", role: "pic", active: true }],
+    description: "",
+    mergeTargetKey: "payment-processing",
+    cadence: "weekly",
+    inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
+  },
+  {
+    id: "subtopic-refunds",
+    productLineKey: "shopeepay",
+    key: "payment-processing.risk.refunds",
+    name: "Refunds",
+    level: "L3",
+    parentKey: "payment-processing.risk",
+    theme: "Refunds",
+    metrics: [],
+    pic: "Jenson",
+    memberCount: 1,
+    contributors: [{ id: "mem-refunds-jenson", key: "jenson", name: "Jenson", role: "pic", active: true }],
+    description: "",
+    mergeTargetKey: "payment-processing.risk",
+    cadence: "weekly",
+    inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
+  },
+  {
+    id: "topic-settlement",
+    productLineKey: "shopeepay",
+    key: "payment-processing.settlement",
+    name: "Settlement",
+    level: "L2",
+    parentKey: "payment-processing",
+    theme: "Settlement",
+    metrics: [],
+    pic: "Jenson",
+    memberCount: 1,
+    contributors: [{ id: "mem-settlement-jenson", key: "jenson", name: "Jenson", role: "pic", active: true }],
+    description: "",
+    mergeTargetKey: "payment-processing",
+    cadence: "weekly",
+    inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
+  }
+];
+
 describe("Topic model helpers", () => {
   it("rejects parent changes that exceed the default 3-level depth", () => {
-    const search = topicGroups.find((group) => group.key === "growth.search");
-    const refunds = topicGroups.find((group) => group.key === "growth.checkout.refunds");
+    const settlement = hierarchyFixture.find((group) => group.key === "payment-processing.settlement");
+    const refunds = hierarchyFixture.find((group) => group.key === "payment-processing.risk.refunds");
 
-    expect(search).toBeTruthy();
+    expect(settlement).toBeTruthy();
     expect(refunds).toBeTruthy();
-    expect(validateParentChange(topicGroups, search!.id, refunds!.key)).toEqual({
+    expect(validateParentChange(hierarchyFixture, settlement!.id, refunds!.key)).toEqual({
       ok: false,
       reason: "max_depth"
     });
   });
 
   it("syncs child topics as subtopic contributors", () => {
-    const synced = syncSubtopicContributors(topicGroups);
-    const checkout = synced.find((group) => group.key === "growth.checkout");
-    const refunds = checkout?.contributors.find((contributor) => contributor.key === "growth.checkout.refunds");
+    const synced = syncSubtopicContributors(hierarchyFixture);
+    const paymentProcessing = synced.find((group) => group.key === "payment-processing");
+    const risk = paymentProcessing?.contributors.find((contributor) => contributor.key === "payment-processing.risk");
 
-    expect(refunds).toMatchObject({
+    expect(risk).toMatchObject({
       role: "subtopic",
-      name: "Refunds",
-      topicKey: "growth.checkout.refunds"
+      name: "Risk",
+      topicKey: "payment-processing.risk"
     });
-    expect(contributorRouteKey("growth.checkout", refunds!)).toBe("merge-t-growth-checkout-growth-checkout-refunds");
+    expect(contributorRouteKey("payment-processing", risk!)).toBe(
+      "merge-t-payment-processing-payment-processing-payment-processing-risk"
+    );
   });
 
   it("parses a topic report template into markdown and prompt artifacts", () => {
     const parsed = parseTopicReportTemplate({
-      rawText: "Weekly Checkout Update\nProgress:\nRefund risk evidence",
-      topicName: "Checkout",
+      rawText: "Payment Processing Weekly Update\nProgress:\nRisk evidence",
+      topicName: "Payment Processing",
       metrics: ["payment success rate"]
     });
 
-    expect(parsed.markdown).toContain("# Weekly Checkout Update");
+    expect(parsed.markdown).toContain("# Payment Processing Weekly Update");
     expect(parsed.markdown).toContain("## Progress");
-    expect(parsed.prompt).toContain("Checkout");
+    expect(parsed.prompt).toContain("Payment Processing");
     expect(parsed.prompt).toContain("payment success rate");
   });
 });

@@ -2,6 +2,7 @@
 
 ## 2026-05-24
 
+- Replaced the Merge Portal V0 fixture data with the user's trial structure: Product lines are now ShopeePay and DP with `qihang.feng@shopee.com` as super admin, ShopeePay starts with Payment Processing, Acquire Services, Merchant Services, and Promotion Domains plus the provided PIC emails, and old Growth mock pushes/reports are removed so UI trial data can be added from the product.
 - Implemented the Merge Portal `Reports` / `汇报` top-level product-line entry direction: the reader surface sits beside the Desk, uses `/<product-line-key>/reports`, and keeps Super Admin as management-only.
 - Added the Merge Portal Report Sharing Surface opportunity and PRD direction: product-line readers can browse final PIC-published reports by Topic directory or latest-100 report table, using a unified HTML-first report viewer with Markdown/structured source fallback and future Codex/Claude/API compatibility.
 - Added Merge Portal Product line space management: a hard-coded Product line registry maps each Product line URL slug to a super admin email, the app derives the current Product line from `/<product-line-key>`, and Super Admin now presents the hierarchy as Product line -> Domain -> Topic -> Subtopic.
