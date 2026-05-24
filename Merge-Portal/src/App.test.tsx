@@ -2,12 +2,14 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { AUTH_SESSION_STORAGE_KEY } from "./auth";
 import { LANGUAGE_STORAGE_KEY } from "./i18n";
 
 const originalClipboard = navigator.clipboard;
 
-function renderPortal() {
+function renderPortal(path = "/shopeepay?mock=email") {
   window.localStorage.clear();
+  window.history.replaceState(null, "", path);
   return {
     user: userEvent.setup(),
     ...render(<App />)
@@ -49,6 +51,39 @@ describe("Merge Portal App", () => {
     vi.restoreAllMocks();
   });
 
+  it("shows Google login when no session or mock URL is present", async () => {
+    const { user } = renderPortal("/shopeepay");
+
+    expect(screen.getByRole("heading", { level: 1, name: "Sign in to Merge Portal" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Continue with Google" })).toBeInTheDocument();
+    expect(screen.getByText(/append \?mock=qihang.feng@shopee.com/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Google OAuth client ID is not configured");
+  });
+
+  it("accepts mock=email in the URL as completed Google authorization", () => {
+    renderPortal("/shopeepay?mock=email");
+
+    expect(window.location.pathname).toBe("/shopeepay");
+    expect(window.location.search).toBe("");
+    expect(window.localStorage.getItem(AUTH_SESSION_STORAGE_KEY)).toContain("qihang.feng@shopee.com");
+    expect(screen.getByRole("button", { name: "Open user page" })).toHaveTextContent("qihang.feng@shopee.com");
+  });
+
+  it("shows a simple user page for the authenticated Google identity", async () => {
+    const { user } = renderPortal();
+
+    await user.click(screen.getByRole("button", { name: "Open user page" }));
+
+    expect(screen.getByRole("heading", { level: 1, name: "User" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "User" })).toBeInTheDocument();
+    expect(screen.getAllByText("qihang.feng@shopee.com").length).toBeGreaterThan(0);
+    expect(screen.getByText("Google OAuth · Mock authorization")).toBeInTheDocument();
+    expect(screen.getAllByText("Super admin").length).toBeGreaterThan(0);
+  });
+
   it("opens on ShopeePay with the real Domain seed data and empty cowork lanes", () => {
     renderPortal();
 
@@ -62,8 +97,7 @@ describe("Merge Portal App", () => {
   });
 
   it("derives the DP product-line space from the URL path", async () => {
-    window.history.replaceState(null, "", "/dp");
-    renderPortal();
+    renderPortal("/dp?mock=email");
 
     expect(screen.getAllByText("DP").length).toBeGreaterThan(0);
     expect(screen.getByText("/dp")).toBeInTheDocument();

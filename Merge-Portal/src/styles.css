@@ -49,7 +49,7 @@ button {
   border-radius: 8px;
   display: grid;
   gap: 16px;
-  grid-template-columns: minmax(220px, 1fr) auto auto auto auto auto auto auto;
+  grid-template-columns: minmax(220px, 1fr) auto auto auto auto auto auto auto auto;
   padding: 14px 16px;
 }
 
@@ -97,7 +97,8 @@ h3 {
 .desk-entry,
 .reports-entry,
 .settings-entry,
-.super-admin-entry {
+.super-admin-entry,
+.user-entry {
   align-items: center;
   background: #f7f9fc;
   border: 1px solid #dce2eb;
@@ -114,7 +115,8 @@ h3 {
 
 .desk-entry,
 .reports-entry,
-.super-admin-entry {
+.super-admin-entry,
+.user-entry {
   border-radius: 8px;
   font-size: 12px;
   font-weight: 850;
@@ -151,11 +153,30 @@ h3 {
 .reports-entry:hover,
 .reports-entry.active,
 .super-admin-entry:hover,
-.super-admin-entry.active {
+.super-admin-entry.active,
+.user-entry:hover,
+.user-entry.active {
   background: #ffffff;
   border-color: #b9c4d6;
   color: var(--ink);
   box-shadow: 0 1px 2px rgba(20, 30, 55, 0.12);
+}
+
+.super-admin-entry:disabled {
+  cursor: not-allowed;
+  opacity: 0.46;
+}
+
+.user-entry {
+  max-width: 220px;
+}
+
+.user-entry span {
+  display: inline-block;
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .scope-controls span {
@@ -213,6 +234,170 @@ h3 {
 
 .language-control select {
   max-width: 150px;
+}
+
+.auth-shell {
+  align-items: center;
+  background: #f5f6f8;
+  display: flex;
+  min-height: 100vh;
+  padding: 28px;
+}
+
+.login-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: grid;
+  gap: 28px;
+  grid-template-columns: minmax(360px, 1fr) 360px;
+  margin: 0 auto;
+  max-width: 980px;
+  padding: 32px;
+  width: 100%;
+}
+
+.login-copy h1 {
+  font-size: 30px;
+  margin-bottom: 10px;
+}
+
+.login-copy p {
+  color: var(--muted);
+  line-height: 1.55;
+  margin-bottom: 0;
+}
+
+.login-product-line {
+  align-items: center;
+  background: #f7f9fc;
+  border: 1px solid #dce2eb;
+  border-radius: 8px;
+  display: inline-flex;
+  gap: 8px;
+  margin-top: 22px;
+  padding: 10px 12px;
+}
+
+.login-product-line span {
+  font-weight: 850;
+}
+
+.login-product-line code {
+  color: var(--muted);
+}
+
+.login-actions {
+  align-self: center;
+  display: grid;
+  gap: 12px;
+}
+
+.google-login-button {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #cfd7e6;
+  border-radius: 8px;
+  color: var(--ink);
+  display: inline-flex;
+  font-weight: 850;
+  gap: 10px;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 14px;
+}
+
+.google-login-button:hover {
+  border-color: #9fb0c9;
+  box-shadow: 0 1px 3px rgba(20, 30, 55, 0.14);
+}
+
+.google-mark {
+  align-items: center;
+  border: 1px solid #d9dde5;
+  border-radius: 999px;
+  display: inline-flex;
+  font-weight: 900;
+  height: 24px;
+  justify-content: center;
+  width: 24px;
+}
+
+.auth-notice {
+  background: #eef4ff;
+  border: 1px solid #cbdcff;
+  border-radius: 8px;
+  color: #1d4ed8;
+  font-size: 12px;
+  line-height: 1.45;
+  padding: 10px 12px;
+}
+
+.auth-notice.warning {
+  background: #fff7e6;
+  border-color: #ffd591;
+  color: #9a5b00;
+}
+
+.login-mock-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 0;
+}
+
+.account-page {
+  margin-top: 14px;
+}
+
+.account-panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  display: grid;
+  gap: 18px;
+  max-width: 760px;
+  padding: 22px;
+}
+
+.account-panel p {
+  color: var(--muted);
+  margin-bottom: 0;
+}
+
+.account-grid {
+  border: 1px solid #e5e9f0;
+  border-radius: 8px;
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  overflow: hidden;
+}
+
+.account-grid span,
+.account-grid strong {
+  border-bottom: 1px solid #e5e9f0;
+  min-width: 0;
+  padding: 12px;
+}
+
+.account-grid span:nth-last-child(2),
+.account-grid strong:last-child {
+  border-bottom: 0;
+}
+
+.account-grid span {
+  background: #f7f9fc;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.account-grid strong {
+  overflow-wrap: anywhere;
+}
+
+.danger-text {
+  color: var(--red);
 }
 
 .summary-pill {

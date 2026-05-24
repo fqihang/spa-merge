@@ -8,15 +8,29 @@ import {
   FileText,
   GitMerge,
   Lightbulb,
+  LogOut,
   Plus,
   Save,
   Search,
   Settings,
   ShieldCheck,
   Trash2,
-  Upload
+  Upload,
+  UserCircle
 } from "lucide-react";
 import { useEffect, useMemo, useState, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
+import {
+  buildGoogleOAuthAuthorizationUrl,
+  clearAuthSession,
+  consumeMockAuthFromUrl,
+  createGoogleOAuthState,
+  isGoogleOAuthCallback,
+  isProductLineSuperAdmin,
+  persistGoogleOAuthState,
+  readAuthSession,
+  writeAuthSession,
+  type AuthUser
+} from "./auth";
 import { compiledReports, feedbacks, productLines, publishedReports, pushes, topicGroups as seedTopicGroups } from "./data";
 import {
   createTranslator,
@@ -49,7 +63,7 @@ import type {
   TopicContributor
 } from "./types";
 
-type Surface = "desk" | "reports" | "topicSetup" | "superAdmin";
+type Surface = "desk" | "reports" | "topicSetup" | "superAdmin" | "account";
 type InboxTab = "reports" | "signals";
 type ReportViewMode = "recent" | "topic";
 
@@ -65,7 +79,8 @@ const surfaceTitleKeys: Record<Surface, I18nKey> = {
   desk: "surface.desk.title",
   reports: "surface.reports.title",
   topicSetup: "surface.topicSetup.title",
-  superAdmin: "surface.superAdmin.title"
+  superAdmin: "surface.superAdmin.title",
+  account: "surface.account.title"
 };
 
 const domainTaxonomyLabelKeys: Record<TopicLevel, I18nKey> = {
@@ -79,6 +94,17 @@ export function App() {
   const t = useMemo(() => createTranslator(language), [language]);
   const [productLineKey, setProductLineKey] = useState(() => productLineKeyFromPath(window.location.pathname));
   const [surface, setSurface] = useState<Surface>(() => surfaceFromPath(window.location.pathname));
+  const [authUser, setAuthUser] = useState<AuthUser | null>(() => {
+    const initialProductLine =
+      productLines.find((line) => line.key === productLineKeyFromPath(window.location.pathname)) ?? productLines[0];
+    const mockUser = consumeMockAuthFromUrl(initialProductLine.superAdminEmail);
+    if (mockUser) {
+      writeAuthSession(mockUser);
+      return mockUser;
+    }
+    return readAuthSession();
+  });
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(seedTopicGroups);
   const [portalPushes, setPortalPushes] = useState<Push[]>(pushes);
   const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
@@ -108,6 +134,7 @@ export function App() {
   useEffect(() => { persistLanguage(language); }, [language]);
 
   const currentProductLine = productLines.find((line) => line.key === productLineKey) ?? productLines[0];
+  const isCurrentProductLineSuperAdmin = isProductLineSuperAdmin(authUser, currentProductLine);
   const productLineTopicGroups = useMemo(
     () => topicGroups.filter((group) => group.productLineKey === currentProductLine.key),
     [currentProductLine.key, topicGroups]
@@ -150,6 +177,14 @@ export function App() {
     window.addEventListener("popstate", handleProductLinePathChange);
     return () => window.removeEventListener("popstate", handleProductLinePathChange);
   }, []);
+
+  useEffect(() => {
+    const mockUser = consumeMockAuthFromUrl(currentProductLine.superAdminEmail);
+    if (!mockUser) return;
+    writeAuthSession(mockUser);
+    setAuthUser(mockUser);
+    setAuthNotice(null);
+  }, [currentProductLine.superAdminEmail]);
 
   useEffect(() => {
     const targetPath = pathForSurface(currentProductLine.key, surface);
@@ -259,12 +294,43 @@ export function App() {
   }
 
   function openSuperAdmin() {
+    if (!isCurrentProductLineSuperAdmin) return;
     setAdminLaunch((current) => ({ detailOpen: false, token: current.token + 1 }));
     openSurface("superAdmin");
   }
 
   function openReports() {
     openSurface("reports");
+  }
+
+  function openAccount() {
+    openSurface("account");
+  }
+
+  function handleGoogleSignIn() {
+    const clientId = import.meta.env.VITE_GOOGLE_OAUTH_CLIENT_ID?.trim();
+    if (!clientId) {
+      setAuthNotice(t("auth.google.configMissing"));
+      return;
+    }
+    const state = createGoogleOAuthState(currentProductLine.key);
+    persistGoogleOAuthState(state);
+    const redirectUri =
+      import.meta.env.VITE_GOOGLE_OAUTH_REDIRECT_URI?.trim() ||
+      `${window.location.origin}${pathForSurface(currentProductLine.key, "desk")}`;
+    window.location.assign(
+      buildGoogleOAuthAuthorizationUrl({
+        clientId,
+        redirectUri,
+        state
+      })
+    );
+  }
+
+  function handleSignOut() {
+    clearAuthSession();
+    setAuthUser(null);
+    setAuthNotice(null);
   }
 
   function selectReportTopic(topicKey: string) {
@@ -333,6 +399,18 @@ export function App() {
       ...current
     ]);
     setNewComment("");
+  }
+
+  if (!authUser) {
+    return (
+      <LoginPage
+        authNotice={authNotice}
+        callbackPending={isGoogleOAuthCallback(window.location.search)}
+        onGoogleSignIn={handleGoogleSignIn}
+        productLine={currentProductLine}
+        t={t}
+      />
+    );
   }
 
   return (
@@ -410,7 +488,9 @@ export function App() {
         </button>
         <button
           aria-label={t("superAdmin.open")}
+          aria-disabled={!isCurrentProductLineSuperAdmin}
           className={`super-admin-entry ${surface === "superAdmin" ? "active" : ""}`}
+          disabled={!isCurrentProductLineSuperAdmin}
           onClick={openSuperAdmin}
           title={t("superAdmin.title")}
           type="button"
@@ -426,6 +506,16 @@ export function App() {
           type="button"
         >
           <Settings size={18} />
+        </button>
+        <button
+          aria-label={t("auth.user.open")}
+          className={`user-entry ${surface === "account" ? "active" : ""}`}
+          onClick={openAccount}
+          title={authUser.email}
+          type="button"
+        >
+          <UserCircle size={16} />
+          <span>{authUser.email}</span>
         </button>
       </header>
 
@@ -454,6 +544,14 @@ export function App() {
           selectedReportId={selectedPublishedReportId}
           selectedTopicKey={selectedReportTopicKey}
           t={t}
+        />
+      ) : surface === "account" ? (
+        <UserAccountPage
+          isSuperAdmin={isCurrentProductLineSuperAdmin}
+          onSignOut={handleSignOut}
+          productLine={currentProductLine}
+          t={t}
+          user={authUser}
         />
       ) : (
         <section className="workbench desk" aria-label={t("surface.desk.title")}>
@@ -610,6 +708,103 @@ export function App() {
         </section>
       )}
     </main>
+  );
+}
+
+function LoginPage({
+  authNotice,
+  callbackPending,
+  onGoogleSignIn,
+  productLine,
+  t
+}: {
+  authNotice: string | null;
+  callbackPending: boolean;
+  onGoogleSignIn: () => void;
+  productLine: ProductLine;
+  t: TFunction;
+}) {
+  return (
+    <main className="auth-shell">
+      <section className="login-panel" aria-label={t("auth.login.aria")}>
+        <div className="login-copy">
+          <p className="eyebrow">{t("app.eyebrow")}</p>
+          <h1>{t("auth.login.title")}</h1>
+          <p>{t("auth.login.subtitle")}</p>
+          <div className="login-product-line">
+            <span>{productLine.name}</span>
+            <code>/{productLine.key}</code>
+          </div>
+        </div>
+
+        <div className="login-actions">
+          <button
+            aria-label={t("auth.google.button")}
+            className="google-login-button"
+            onClick={onGoogleSignIn}
+            type="button"
+          >
+            <span className="google-mark">G</span>
+            {t("auth.google.button")}
+          </button>
+          {callbackPending && (
+            <div className="auth-notice" role="status">
+              {t("auth.callback.pending")}
+            </div>
+          )}
+          {authNotice && (
+            <div className="auth-notice warning" role="alert">
+              {authNotice}
+            </div>
+          )}
+          <p className="login-mock-hint">{t("auth.mock.hint", { email: productLine.superAdminEmail })}</p>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function UserAccountPage({
+  isSuperAdmin,
+  onSignOut,
+  productLine,
+  t,
+  user
+}: {
+  isSuperAdmin: boolean;
+  onSignOut: () => void;
+  productLine: ProductLine;
+  t: TFunction;
+  user: AuthUser;
+}) {
+  return (
+    <section className="account-page" aria-label={t("account.title")}>
+      <div className="account-panel">
+        <div>
+          <p className="eyebrow">{t("surface.account.title")}</p>
+          <h2>{t("account.title")}</h2>
+          <p>{t("account.description")}</p>
+        </div>
+
+        <div className="account-grid">
+          <span>{t("account.email")}</span>
+          <strong>{user.email}</strong>
+          <span>{t("account.provider")}</span>
+          <strong>{t("auth.provider.google")} · {t(user.mode === "mock" ? "auth.mode.mock" : "auth.mode.oauth")}</strong>
+          <span>{t("account.productLine")}</span>
+          <strong>{productLine.name}</strong>
+          <span>{t("account.role")}</span>
+          <strong>{t(isSuperAdmin ? "account.role.superAdmin" : "account.role.member")}</strong>
+          <span>{t("account.superAdmin")}</span>
+          <strong>{productLine.superAdminEmail}</strong>
+        </div>
+
+        <button className="secondary-button danger-text" onClick={onSignOut} type="button">
+          <LogOut size={14} />
+          {t("auth.logout")}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -2167,10 +2362,12 @@ function productLineKeyFromPath(pathname: string): string {
 
 function surfaceFromPath(pathname: string): Surface {
   const [, surfaceSegment] = pathname.split("/").filter(Boolean);
+  if (surfaceSegment === "account") return "account";
   return surfaceSegment === "reports" ? "reports" : "desk";
 }
 
 function pathForSurface(productLineKey: string, surface: Surface): string {
+  if (surface === "account") return `/${productLineKey}/account`;
   return surface === "reports" ? `/${productLineKey}/reports` : `/${productLineKey}`;
 }
 
