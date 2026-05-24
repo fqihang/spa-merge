@@ -2,6 +2,7 @@
 
 ## 2026-05-24
 
+- Made Merge Portal Topic Settings expose weekly report template upload as a visible setup action: PICs can upload a weekly template file, see the uploaded filename, parse the content to Markdown, and edit the generated report prompt from the same Topic setup card.
 - Fixed Merge Portal language selector recognition: the selector's visible lead label and accessible label stay in English as `Language` / `Interface language` regardless of the currently selected UI language.
 - Locked `Topic` as an untranslated product term across SPA and Merge Portal UI languages. Chinese, Indonesian, and future language packs should keep the word `Topic` in visible product chrome instead of localizing it as `话题`, `Topik`, or similar variants.
 

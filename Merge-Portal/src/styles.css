@@ -2386,6 +2386,38 @@ textarea {
   gap: 12px;
 }
 
+.template-actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.template-upload-button {
+  cursor: pointer;
+  position: relative;
+}
+
+.template-upload-input {
+  block-size: 1px;
+  inline-size: 1px;
+  opacity: 0;
+  overflow: hidden;
+  position: absolute;
+  pointer-events: none;
+}
+
+.template-source-file {
+  background: #f7f9fc;
+  border: 1px solid #e0e6ef;
+  border-radius: 8px;
+  color: #475467;
+  font-size: 12px;
+  font-weight: 800;
+  padding: 8px 10px;
+}
+
 .template-grid {
   display: grid;
   gap: 12px;

@@ -11,9 +11,10 @@ import {
   Search,
   Settings,
   ShieldCheck,
-  Trash2
+  Trash2,
+  Upload
 } from "lucide-react";
-import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
 import { compiledReports, feedbacks, pushes, topicGroups as seedTopicGroups } from "./data";
 import {
   createTranslator,
@@ -640,6 +641,7 @@ type TopicGroupDraft = {
   description: string;
   mergeTargetKey: string;
   cadence: TopicCadence;
+  templateSourceFileName: string;
   templateRawText: string;
   templateMarkdown: string;
   templatePrompt: string;
@@ -797,7 +799,7 @@ function TopicGroupAdmin({
       reportTemplate:
         draft.templateMarkdown || draft.templatePrompt || draft.templateRawText
           ? {
-              sourceFileName: selectedGroup.reportTemplate?.sourceFileName,
+              sourceFileName: draft.templateSourceFileName || selectedGroup.reportTemplate?.sourceFileName,
               rawText: draft.templateRawText,
               markdown: draft.templateMarkdown,
               prompt: draft.templatePrompt,
@@ -911,15 +913,29 @@ function TopicGroupAdmin({
       rawText: draft.templateRawText,
       topicName: draft.name || selectedGroup.name,
       metrics: draft.metricsText.split(/[,，\n]/).map((item) => item.trim()).filter(Boolean),
-      sourceFileName: selectedGroup.reportTemplate?.sourceFileName ?? "uploaded-template.md"
+      sourceFileName: draft.templateSourceFileName || selectedGroup.reportTemplate?.sourceFileName || "uploaded-template.md"
     });
     setDraft((current) => ({
       ...current,
+      templateSourceFileName: parsed.sourceFileName ?? current.templateSourceFileName,
       templateRawText: parsed.rawText,
       templateMarkdown: parsed.markdown,
       templatePrompt: parsed.prompt
     }));
     setNotice({ key: "admin.notice.templateParsed" });
+  }
+
+  async function uploadTemplateFile(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const rawText = await file.text();
+    setDraft((current) => ({
+      ...current,
+      templateSourceFileName: file.name,
+      templateRawText: rawText
+    }));
+    setNotice({ key: "admin.notice.templateUploaded", values: { name: file.name } });
   }
 
   function deleteTopicGroup() {
@@ -1174,11 +1190,29 @@ function TopicGroupAdmin({
                     <h3>{t("admin.template.title")}</h3>
                     <p>{t("admin.template.description")}</p>
                   </div>
-                  <button className="secondary-button" onClick={parseTemplateDraft} type="button">
-                    <Lightbulb size={15} />
-                    {t("admin.template.parse")}
-                  </button>
+                  <div className="template-actions">
+                    <label className="secondary-button template-upload-button">
+                      <Upload size={15} />
+                      {t("admin.template.upload")}
+                      <input
+                        accept=".md,.markdown,.txt,.text,.rtf,.doc,.docx"
+                        aria-label={t("admin.template.upload.aria")}
+                        className="template-upload-input"
+                        onChange={uploadTemplateFile}
+                        type="file"
+                      />
+                    </label>
+                    <button className="secondary-button" onClick={parseTemplateDraft} type="button">
+                      <Lightbulb size={15} />
+                      {t("admin.template.parse")}
+                    </button>
+                  </div>
                 </div>
+                {draft.templateSourceFileName && (
+                  <div className="template-source-file">
+                    {t("admin.template.sourceFile", { name: draft.templateSourceFileName })}
+                  </div>
+                )}
                 <div className="template-grid">
                   <label>
                     <span>{t("admin.template.raw")}</span>
@@ -1491,6 +1525,7 @@ function toTopicGroupDraft(group: TopicGroup): TopicGroupDraft {
     description: group.description,
     mergeTargetKey: group.mergeTargetKey ?? "",
     cadence: group.cadence,
+    templateSourceFileName: group.reportTemplate?.sourceFileName ?? "",
     templateRawText: group.reportTemplate?.rawText ?? "",
     templateMarkdown: group.reportTemplate?.markdown ?? "",
     templatePrompt: group.reportTemplate?.prompt ?? ""
@@ -1509,6 +1544,7 @@ function emptyTopicGroupDraft(): TopicGroupDraft {
     description: "",
     mergeTargetKey: "",
     cadence: "weekly",
+    templateSourceFileName: "",
     templateRawText: "",
     templateMarkdown: "",
     templatePrompt: ""

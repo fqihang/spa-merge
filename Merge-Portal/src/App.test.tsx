@@ -146,6 +146,31 @@ describe("Merge Portal App", () => {
     expect(screen.queryByLabelText("Search Topic Groups")).not.toBeInTheDocument();
   });
 
+  it("uploads and parses a weekly report template in Topic setup", async () => {
+    const { user } = renderPortal();
+
+    await user.click(screen.getByRole("button", { name: "Configure Topic" }));
+
+    const uploadInput = screen.getByLabelText("Upload weekly report template") as HTMLInputElement;
+    const templateFile = new File(["Weekly Checkout Update\nProgress:\nRefund risk evidence"], "weekly-template.md", {
+      type: "text/markdown"
+    });
+    await user.upload(uploadInput, templateFile);
+
+    expect(screen.getByText("Uploaded file: weekly-template.md")).toBeInTheDocument();
+    expect(screen.getByLabelText("Template document text")).toHaveValue(
+      "Weekly Checkout Update\nProgress:\nRefund risk evidence"
+    );
+
+    await user.click(screen.getByRole("button", { name: "Parse Template" }));
+
+    expect(screen.getByText("Parsed report template prompt")).toBeInTheDocument();
+    expect(screen.getByLabelText("Parsed Markdown")).toHaveValue(
+      "# Weekly Checkout Update\n## Progress\n## Refund risk evidence"
+    );
+    expect((screen.getByLabelText("Report prompt") as HTMLTextAreaElement).value).toContain("Checkout");
+  });
+
   it("shows compile draft card with attached signals and workbench merge-up bar", () => {
     renderPortal();
 

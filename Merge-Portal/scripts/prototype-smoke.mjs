@@ -56,7 +56,7 @@ const requiredUiTranslations = [
   "Delete",
   "Topic ID key",
   "Contributors",
-  "Report template",
+  "Weekly report template",
   "Push route",
   "Parent change would exceed the 3-level Topic limit",
   "L3 cannot have child Topic Groups",
@@ -69,7 +69,8 @@ const requiredUiTranslations = [
   "Propagates to upstream",
   "Pending pull",
   "No reports in this Topic yet",
-  "No signals in this Topic yet"
+  "No signals in this Topic yet",
+  "Upload weekly template"
 ];
 
 const requiredAppTerms = [
