@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Blueprint Skill /topicswork</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page skill-blueprint-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Agent Skill Blueprint</p>
+        <h1>Blueprint Skill /topicswork</h1>
+        <p>Untuk kolaborasi Topic antara SPA dan Merge Portal: membaca evidence lokal yang disetujui, menyiapkan report/signal, preview route key, push reviewed work, dan pull feedback ke SPA.</p>
+        <div class="chip-row"><span class="chip">Name Blueprint</span><span class="chip">Package topicswork</span><span class="chip">Approval-gated</span><span class="chip">Auditable</span></div>
+      </section>
+
+      <section class="panel skill-command">
+        <span class="label">Creation instruction</span>
+        <pre class="code-block">Create an agent skill with user-facing name /topicswork. Use folder/id topicswork if the runtime does not allow slashes in skill package names.</pre>
+      </section>
+
+      <section class="skill-blueprint-grid">
+        <article class="skill-card"><span class="label">Use when</span><ul><li>User ingin bekerja pada Topic yang sudah dikonfigurasi.</li><li>User ingin menyiapkan report atau signal dari evidence SPA.</li><li>User ingin memeriksa Merge Portal route key.</li><li>User ingin push reviewed work atau pull feedback.</li></ul></article>
+        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">query_leads</span><span class="chip">query_threads</span><span class="chip">process_lead</span><span class="chip">create_weekly_draft</span><span class="chip">POST /integrations/merge-portal/pair/preview</span><span class="chip">POST /api/merge-requests</span><span class="chip">GET /api/feedbacks</span></div></article>
+        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>Baca hanya evidence SPA yang disetujui user untuk skill.</li><li>Product line, Domain, Topic, contributor, dan route key harus berasal dari konfigurasi atau preview API.</li><li>Wajib approval manusia sebelum push, merge up, mengubah Topic setup, atau membagikan private SPA context.</li></ul></article>
+      </section>
+
+      <section class="panel prompt-template-panel">
+        <span class="label">Skill prompt skeleton</span>
+        <pre class="code-block">Role: You are Blueprint Skill /topicswork.
+Use this skill only when the user's request matches the Use When cases.
+Required inputs: user request, approved source ids or configured object ids, actor email, target route/metric/destination when applicable.
+Must do:
+- Baca hanya evidence SPA yang disetujui user untuk skill.
+- Product line, Domain, Topic, contributor, dan route key harus berasal dari konfigurasi atau preview API.
+- Wajib approval manusia sebelum push, merge up, mengubah Topic setup, atau membagikan private SPA context.
+Return:
+- source ids
+- route key
+- author email
+- Topic key
+- portal request id
+- feedback cursor
+- validation result
+- recommended next step
+Stop and ask one concise question when the target object, permission, approval, or requested output is ambiguous.
+Fail closed when approval, configured id, permission, or audit reason is missing.</pre>
+      </section>
+
+      <section class="panel">
+        <span class="label">Expected output contract</span>
+        <div class="chip-row"><span class="chip">source ids</span><span class="chip">route key</span><span class="chip">author email</span><span class="chip">Topic key</span><span class="chip">portal request id</span><span class="chip">feedback cursor</span><span class="chip">validation result</span><span class="chip">recommended next step</span></div>
+      </section>
+    </main>
+  </body>
+</html>

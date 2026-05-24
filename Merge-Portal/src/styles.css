@@ -1397,6 +1397,15 @@ h3 {
   text-decoration: none;
 }
 
+.docs-html-frame {
+  background: #f4f6f9;
+  border: 1px solid #dfe6f0;
+  border-radius: 8px;
+  display: block;
+  min-height: 760px;
+  width: 100%;
+}
+
 .docs-inline-preview {
   background: #ffffff;
   border: 1px solid #dfe6f0;

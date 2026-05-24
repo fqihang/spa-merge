@@ -8,167 +8,56 @@
   </head>
   <body>
     <main class="doc-page manifesto-page">
-      <section class="hero manifesto-hero">
-        <p class="eyebrow">SPA x Merge Portal x Metrics · Product Manifesto · 2026-05-24</p>
-        <h1>Topic 工作模式的知识流动管理系统</h1>
-        <p>SPA 负责接住个人思想，Merge Portal 负责让思想在 Topic 中被看见、被反馈、被合并、被继续使用；Metrics 和 Permissions 让这套知识流动可运营、可治理、可被 agent 安全扩展。</p>
-        <div class="chip-row">
-          <span class="chip">SPA captures</span>
-          <span class="chip">Merge Portal merges</span>
-          <span class="chip">Metrics operates</span>
-          <span class="chip">Permissions govern</span>
-          <span class="chip">Agents extend</span>
-        </div>
+      <section class="hero doc-hero">
+        <p class="eyebrow">Product Manifesto</p>
+        <h1>让个人信号变成可治理的组织行动</h1>
+        <p>SPA 不是另一个重型知识库，Merge Portal 也不是一个周报收件箱。它们共同解决一个问题：个人每天产生的思想、badcase、idea、指标异常和 agent finding，如何低摩擦地进入 Topic 网络，被反馈、被合并、被继续使用。</p>
+        <div class="chip-row"><span class="chip">SPA captures</span><span class="chip">Merge Portal merges</span><span class="chip">Metrics operates</span><span class="chip">Permissions govern</span><span class="chip">Agents extend</span></div>
       </section>
-
       <section class="manifesto-soul">
         <span class="label">Product Soul</span>
         <h2>想法不该等到周五才被整理，知识不该困在某个人的笔记本里。</h2>
-        <p>这套产品的核心不是又做一个知识库，而是用分布式的 SPA 和中心化的 Merge Portal 分别解决知识生产和知识消费的痛点：个人侧把碎片思想变成可确认的工件，组织侧让这些工件沿 Topic 网络流动。</p>
+        <p>这套产品的目标不是把每个人训练成知识管理员，而是让个人信号自然变成可复用的组织知识。</p>
       </section>
-
       <section class="panel">
-        <span class="label">工作模式变化</span>
-        <h2>从 Project 视角转向 Topic 视角</h2>
-        <p>Topic 更适合持续方向和高不确定问题，例如 metric 优化、退款体验、支付成功率或 badcase 根因探索。它不总是一个有清晰开始和结束的项目，更像一条持续演进的研究线。</p>
-        <div class="manifesto-story-grid">
-          <article class="manifesto-story-card">
-            <h3>员工更像 researcher</h3>
-            <p>持续发现 idea、分析 badcase、提出解决路径，而不是只完成任务。</p>
-          </article>
-          <article class="manifesto-story-card">
-            <h3>汇报不只是进展记录</h3>
-            <p>它应该包含思考、分析、问题解决线索、风险和下一步方向。</p>
-          </article>
+        <span class="label">工作从 Project 视角转向 Topic 视角</span>
+        <p class="section-lead">Project 更像一次性交付，Topic 更像持续研究线。AI 时代的信息产出速度更快，组织需要一种能持续收集、整理、反馈和合并知识的结构。</p>
+        <div class="card-grid">
+          <article class="card"><span class="label">Pattern</span><h2>持续方向</h2><p>支付成功率、退款体验、增长漏斗、风控 badcase。</p></article>
+          <article class="card"><span class="label">Work style</span><h2>研究型工作</h2><p>员工持续发现 idea、分析 case、提出假设。</p></article>
+          <article class="card"><span class="label">Report</span><h2>汇报升级</h2><p>汇报应该携带判断、证据、问题和下一步，而不只是进度。</p></article>
         </div>
       </section>
-
-      <section class="manifesto-loop">
-        <div class="loop-node personal">
-          <span>01</span>
-          <h2>个人信号</h2>
-          <p>badcase、idea、report thought、metric anomaly、agent finding</p>
-        </div>
-        <div class="loop-arrow">-></div>
-        <div class="loop-node spa">
-          <span>02</span>
-          <h2>SPA</h2>
-          <p>capture、AI Compile、human review、local artifact、explicit push</p>
-        </div>
-        <div class="loop-arrow">-></div>
-        <div class="loop-node portal">
-          <span>03</span>
-          <h2>Merge Portal</h2>
-          <p>Product line、Domain、Topic、reports、signals、feedback、upward merge</p>
-        </div>
-        <div class="loop-arrow">-></div>
-        <div class="loop-node metrics">
-          <span>04</span>
-          <h2>Metrics</h2>
-          <p>definitions、values、Metric Sets、ACL、access keys、audit updates</p>
-        </div>
-      </section>
-
       <section class="panel">
-        <span class="label">为什么是两套系统</span>
+        <span class="label">四个模块，一个系统</span>
+        <p class="section-lead">先理解模块边界，新手才不会把 Topic、Metric、Permission 和 Skill 混在一起。</p>
+        <div class="model-grid">
+          <article class="model-node"><strong>SPA</strong><span>个人侧</span><p>Capture、AI Compile、Human Review、本地 Artifact、明确 Push。</p></article>
+          <article class="model-node"><strong>Merge Portal</strong><span>组织协作侧</span><p>Product line、Domain、Topic、Reports、Signals、Feedback、Merge Up。</p></article>
+          <article class="model-node"><strong>Metrics Management</strong><span>运营真实侧</span><p>Metric definition、value、Metric Set、ACL、access key、MetricUpdate。</p></article>
+          <article class="model-node"><strong>Organization / Permission</strong><span>治理侧</span><p>Super admin、PIC、contributor、email principal、scope、audit。</p></article>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">Report 和 Signal 不应该混在一起</span>
+        <div class="lane-grid">
+          <article class="lane-card lane-1"><span>阶段性输出</span><h2>Reports</h2><p>PIC 保存并分享给读者的汇报产出。</p></article>
+          <article class="lane-card lane-2"><span>可合并素材</span><h2>Signals</h2><p>idea、badcase、goodcase、key finding、metric anomaly。</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>Feedback 是闭环，不是留言板</strong><p>Portal 中对 push 的评论、merge 状态和 PIC 判断，会回流到贡献者 SPA，成为下一轮 AI Compile 和 follow-up 的上下文。</p></section>
+      <section class="panel">
+        <span class="label">产品原则</span>
         <table class="matrix">
-          <thead><tr><th>层</th><th>配对对象</th><th>职责</th></tr></thead>
+          <thead><tr><th>Principle</th><th>Meaning</th></tr></thead>
           <tbody>
-            <tr><td>SPA</td><td>一个人</td><td>低摩擦 capture、AI Compile、Human Review、本地 artifact、明确 push。</td></tr>
-            <tr><td>Merge Portal</td><td>组织 Topic 网络</td><td>接收 member、PIC、subtopic 的 reports/signals，支持 feedback、merge-up 和共享阅读。</td></tr>
-            <tr><td>Metrics Management</td><td>运营真实层</td><td>指标定义、值、Metric Sets、ACL、access keys 和更新审计独立存在。</td></tr>
-            <tr><td>Organization / Permission</td><td>治理底座</td><td>Product line、Domain、Topic、PIC、contributor、super admin、email principal 和 access key 行为一致。</td></tr>
-            <tr><td>Agent / API Layer</td><td>扩展入口</td><td>Codex、Claude、Cursor-style agents、MCP 和 API 可以参与，但不能绕过来源、审批和审计。</td></tr>
+            <tr><td>Local first, shared by approval</td><td>个人上下文默认本地，push/write 必须明确。</td></tr>
+            <tr><td>Metrics are not decorations</td><td>Metrics 是一等模块，不是 Topic 字段。</td></tr>
+            <tr><td>Agents extend, not bypass</td><td>MCP/API/skill 是正式扩展面，要保留 provenance、approval、audit。</td></tr>
           </tbody>
         </table>
       </section>
-
-      <section class="panel">
-        <span class="label">SPA</span>
-        <h2>个人知识生产变轻</h2>
-        <div class="manifesto-story-grid">
-          <article class="manifesto-story-card">
-            <h3>Capture</h3>
-            <p>从 UI、IM、browser、clipboard、image、code agent、API、skill 和移动 IM 接住碎片信息。</p>
-          </article>
-          <article class="manifesto-story-card">
-            <h3>AI Compile</h3>
-            <p>把 raw material 编译为 idea、badcase、knowledge gap、report draft 和 follow-up。</p>
-          </article>
-          <article class="manifesto-story-card">
-            <h3>Human Review</h3>
-            <p>人输入判断，再明确选择是否 push。Review 是蒸馏，不是形式审批。</p>
-          </article>
-          <article class="manifesto-story-card">
-            <h3>Artifact / Push</h3>
-            <p>确认后的内容保留为本地证据，并通过 route key 推送到正确 Topic。</p>
-          </article>
-        </div>
-        <p>SPA 不和 Obsidian、Notion 竞争。它填补的是从“我注意到了”到“这变成了有出处的工件”之间的断裂。</p>
-      </section>
-
-      <section class="panel">
-        <span class="label">Merge Portal</span>
-        <h2>Topic 知识消费与 merge 变轻</h2>
-        <div class="manifesto-lanes">
-          <article class="manifesto-lane report">
-            <h3>Reports lane</h3>
-            <p>PIC 最终保存或发布的汇报输出。阅读者可以按 Topic 目录或最近输出时间浏览。</p>
-          </article>
-          <article class="manifesto-lane signal">
-            <h3>Signals lane</h3>
-            <p>idea、badcase、good case、key finding、metric anomaly 和调查线索。它们需要和汇报分开看。</p>
-          </article>
-        </div>
-        <div class="hierarchy manifesto-hierarchy">
-          <div class="node"><strong>Product line</strong><p>业务空间</p></div>
-          <div class="node"><strong>Domain</strong><p>责任边界</p></div>
-          <div class="node"><strong>Topic</strong><p>协作 / merge 路由</p></div>
-          <div class="node"><strong>Subtopic</strong><p>父 Topic 的 contributor</p></div>
-        </div>
-      </section>
-
-      <section class="panel">
-        <span class="label">Feedback loop</span>
-        <h2>Feedback 是闭环，不是留言板</h2>
-        <div class="manifesto-scenarios">
-          <article class="manifesto-scenario">
-            <h3>评论流回 SPA</h3>
-            <p>Portal 中对任何 push 的评论都会成为 Feedback 记录，并流回贡献者的 SPA。</p>
-          </article>
-          <article class="manifesto-scenario">
-            <h3>Merge Up 也是反馈</h3>
-            <p>贡献者知道自己的信号被看见，也知道它流向哪个上级 Topic。</p>
-          </article>
-        </div>
-      </section>
-
-      <section class="panel">
-        <span class="label">Metrics and Permissions</span>
-        <h2>新增的运营边界</h2>
-        <ul class="manifesto-mini-list">
-          <li>Metrics Management 是一等产品模块，不是 Topic 的装饰字段。</li>
-          <li>Metric definitions、values、Metric Sets、ACL、access keys 和 audit updates 有独立产品家园。</li>
-          <li>人和 agent 都通过 email principal、role、ACL、access key 和 audit record 工作。</li>
-          <li>Domain 是责任边界，Topic 是协作和 merge 路由，Metric Set 是运营真实视图。</li>
-        </ul>
-      </section>
-
-      <section class="panel">
-        <span class="label">原则</span>
-        <table class="matrix">
-          <thead><tr><th>原则</th><th>含义</th></tr></thead>
-          <tbody>
-            <tr><td>Local first, shared by approval</td><td>个人上下文默认本地；push 和 write 必须明确。</td></tr>
-            <tr><td>Do not build another knowledge base</td><td>不要再要求用户维护重型知识系统，而是让知识自然流动。</td></tr>
-            <tr><td>Topic is the collaboration route</td><td>Topic 管 reports、signals、feedback、contributors、route keys 和 upward merge。</td></tr>
-            <tr><td>Reports and signals stay separate</td><td>两类信息有不同阅读任务，因此需要不同 UI 体验。</td></tr>
-            <tr><td>Agents extend, not bypass</td><td>MCP/API/skills 是正式扩展面，必须保留来源、审批和审计。</td></tr>
-          </tbody>
-        </table>
-      </section>
-
-      <section class="callout manifesto-close">North Star: SPA captures. Merge Portal merges. Metrics operates. Permissions govern. Agents extend.</section>
+      <section class="callout doc-close">North Star: SPA captures. Merge Portal merges. Metrics operates. Permissions govern. Agents extend.</section>
     </main>
   </body>
 </html>

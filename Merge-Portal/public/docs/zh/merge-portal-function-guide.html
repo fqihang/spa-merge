@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Merge Portal 功能指南</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Merge Portal / Product Line Workspace</p>
+        <h1>Merge Portal 功能指南</h1>
+        <p>Merge Portal 是组织侧的 Topic 协作空间。它从 Product line 和 Domain 开始管理责任边界，再用 Topic、Subtopic 和 contributor route key 承接汇报、信号、反馈和向上合并。</p>
+        <div class="chip-row"><span class="chip">Product line</span><span class="chip">Domain</span><span class="chip">Topic</span><span class="chip">Contributor</span><span class="chip">Route key</span><span class="chip">Reports</span><span class="chip">Signals</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">管理结构</span>
+        <div class="hierarchy">
+          <div class="node"><strong>Product line</strong><p>ShopeePay / DP 这样的业务空间</p></div>
+          <div class="node"><strong>Domain</strong><p>Payment Processing 等责任边界</p></div>
+          <div class="node"><strong>Topic</strong><p>一个持续协作和 merge 的方向</p></div>
+          <div class="node"><strong>Subtopic</strong><p>作为 parent Topic 的 contributor 向上贡献</p></div>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">两条工作通道</span>
+        <div class="lane-grid">
+          <article class="lane-card lane-1"><span>汇报输出</span><h2>Reports</h2><p>成员、PIC 或 subtopic 完成一次阶段性信息输出；PIC 保存后可分享给产品线读者。</p></article>
+          <article class="lane-card lane-2"><span>可合并信号</span><h2>Signals</h2><p>idea、badcase、goodcase、key finding、metric anomaly 等不应混在汇报列表里。</p></article>
+          <article class="lane-card lane-3"><span>可回流反馈</span><h2>Feedback</h2><p>评论、merge 状态和 PIC 判断可被 contributor 的 SPA 拉回，形成下一轮思考。</p></article>
+          <article class="lane-card lane-4"><span>向上流动</span><h2>Merge Up</h2><p>有价值的子 Topic 内容可以沿 Topic 树向 parent Topic 汇总。</p></article>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">Route key 为什么重要</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Stable identity</span><h2>稳定识别来源</h2><p>route key 同时解析目标 Topic 和 contributor，避免靠邮件标题或自由文本猜测。</p></article>
+          <article class="card"><span class="label">Not auth token</span><h2>不是权限令牌</h2><p>route key 解决路由，不替代 Google/email、ACL 或 access key 权限。</p></article>
+          <article class="card"><span class="label">Agent friendly</span><h2>适合 agent 集成</h2><p>Codex/Claude skill 可以先 preview route，再让人确认是否 push。</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>边界</strong><p>Merge Portal 拥有 Topic structure 和 route-key resolution；SPA 拥有用户批准 push 前的 private local evidence；Metrics Management 拥有 metric definitions、values 和 MetricUpdate audit。</p></section>
+
+    </main>
+  </body>
+</html>

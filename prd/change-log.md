@@ -2,6 +2,7 @@
 
 ## 2026-05-24
 
+- Reworked Merge Portal Docs after review: the in-product reader now embeds the actual localized visual HTML pages instead of shallow React summary cards, and the docs generator now produces fuller beginner-oriented pages for Product Manifesto, SPA, Merge Portal, Metrics, permissions, API catalog, and the `/topicswork`, `/metricsync`, `/spa-capture` skill blueprints with prompt skeletons, approval gates, output contracts, and fail-closed conditions.
 - Removed the persistent Merge Portal header context row after review: Language now lives in the top header actions, while Topic scope/product-line path/breadcrumb are no longer shown on Docs, Metrics, Super Admin, or other non-Topic work surfaces. Topic selection is scoped to the Topic Desk workbench.
 - Simplified the Merge Portal Docs reader layout after review: the selected document title/summary appears only inside the document preview, removing the duplicate outer document header layer.
 - Fixed the Merge Portal Docs reader display bug: selected docs now render an in-app preview instead of relying on an iframe-only static HTML embed, while still keeping the localized full-page HTML open action.

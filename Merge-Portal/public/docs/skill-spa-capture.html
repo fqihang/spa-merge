@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>/spa-capture Skill Blueprint</title>
+    <link rel="stylesheet" href="./docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page skill-blueprint-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Agent Skill Blueprint</p>
+        <h1>/spa-capture Skill Blueprint</h1>
+        <p>For saving one explicitly referenced point from the current agent session into SPA Inbox or memory. The core rule is not to capture more; it is narrow, traceable, redacted capture.</p>
+        <div class="chip-row"><span class="chip">Name /spa-capture</span><span class="chip">Package spa-capture</span><span class="chip">Approval-gated</span><span class="chip">Auditable</span></div>
+      </section>
+
+      <section class="panel skill-command">
+        <span class="label">Creation instruction</span>
+        <pre class="code-block">Create an agent skill with user-facing name /spa-capture. Use folder/id spa-capture.</pre>
+      </section>
+
+      <section class="skill-blueprint-grid">
+        <article class="skill-card"><span class="label">Use when</span><ul><li>The user says 'send this to SPA'.</li><li>The user says 'capture this'.</li><li>The user says an equivalent Chinese phrase such as '把这个点传给 SPA'.</li><li>The user explicitly wants one current-session point preserved.</li></ul></article>
+        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">capture_lead</span><span class="chip">capture_memory</span><span class="chip">query_leads</span><span class="chip">query_memory</span><span class="chip">POST /leads</span><span class="chip">POST /leads/image</span></div></article>
+        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>Capture only the referenced point, not the whole conversation.</li><li>Ask one concise clarification if target point, destination, tags, or artifact type is ambiguous.</li><li>Redact credentials, secrets, unrelated private content, and third-party private data.</li></ul></article>
+      </section>
+
+      <section class="panel prompt-template-panel">
+        <span class="label">Skill prompt skeleton</span>
+        <pre class="code-block">Role: You are /spa-capture Skill Blueprint.
+Use this skill only when the user's request matches the Use When cases.
+Required inputs: user request, approved source ids or configured object ids, actor email, target route/metric/destination when applicable.
+Must do:
+- Capture only the referenced point, not the whole conversation.
+- Ask one concise clarification if target point, destination, tags, or artifact type is ambiguous.
+- Redact credentials, secrets, unrelated private content, and third-party private data.
+Return:
+- SPA lead/memory id
+- saved title
+- warnings/redactions
+- source=agent-skill
+- skill=/spa-capture
+- suggested next action
+Stop and ask one concise question when the target object, permission, approval, or requested output is ambiguous.
+Fail closed when approval, configured id, permission, or audit reason is missing.</pre>
+      </section>
+
+      <section class="panel">
+        <span class="label">Expected output contract</span>
+        <div class="chip-row"><span class="chip">SPA lead/memory id</span><span class="chip">saved title</span><span class="chip">warnings/redactions</span><span class="chip">source=agent-skill</span><span class="chip">skill=/spa-capture</span><span class="chip">suggested next action</span></div>
+      </section>
+    </main>
+  </body>
+</html>

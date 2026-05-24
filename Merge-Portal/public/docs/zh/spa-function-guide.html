@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>SPA 功能指南</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">SPA / Personal Workbench</p>
+        <h1>SPA 功能指南</h1>
+        <p>SPA 的工作是帮助个人把碎片输入变成可 review、可复用、可选择分享的本地 artifact。它默认保护个人上下文，只有用户明确批准后才向外 push。</p>
+        <div class="chip-row"><span class="chip">Capture</span><span class="chip">AI Compile</span><span class="chip">Human Review</span><span class="chip">Local Artifact</span><span class="chip">Explicit Push</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">SPA 的工作流</span>
+        <div class="flow">
+          <article class="flow-step"><span class="number">1</span><strong>Capture</strong><p>从 UI、API、MCP、IM、browser、clipboard、images 或 skill 接住 Lead。</p></article>
+          <article class="flow-step"><span class="number">2</span><strong>Preserve</strong><p>先保存 source metadata、origin、provenance，避免 AI 转换后丢来源。</p></article>
+          <article class="flow-step"><span class="number">3</span><strong>Compile</strong><p>把 raw material 编译成 idea、badcase、goodcase、insight、report draft 或 follow-up。</p></article>
+          <article class="flow-step"><span class="number">4</span><strong>Review</strong><p>让用户修正判断、确认分类、补充 context，或拒绝无价值输出。</p></article>
+          <article class="flow-step"><span class="number">5</span><strong>Share</strong><p>只有明确 approval 后，才通过 route key push 到 Merge Portal 或其它系统。</p></article>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">新手要记住的边界</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Owns</span><h2>本地 source truth</h2><p>SPA 拥有 Inbox Leads、reviewed artifacts、local memory 和 private context。</p></article>
+          <article class="card"><span class="label">Does not own</span><h2>外部组织结构</h2><p>SPA 不从 free text 发明 Product line、Domain、Topic、Metric 或 owner。</p></article>
+          <article class="card"><span class="label">Agent access</span><h2>通过正式工具进入</h2><p>Codex/Claude/Cursor 等 agent 只能通过 MCP、HTTP API 或 skill 调用，并保留 provenance。</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>为什么这很重要</strong><p>个人不应该为了让一个想法有价值，就先学会维护复杂知识库。SPA 负责让 capture 和 compile 足够低摩擦，同时把是否分享的决定留给人。</p></section>
+
+    </main>
+  </body>
+</html>

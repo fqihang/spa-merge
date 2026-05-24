@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>组织与权限模型</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Organization / Permission</p>
+        <h1>组织与权限模型</h1>
+        <p>权限不是后台细节，而是 SPA、Merge Portal、Metrics、API 和 agent skill 共同工作的产品骨架。每个读写动作都要能回答：谁、代表哪个 email、在哪个 Product line、对哪个对象、用什么权限、留下什么审计。</p>
+        <div class="chip-row"><span class="chip">Product line</span><span class="chip">Domain</span><span class="chip">PIC</span><span class="chip">Contributor</span><span class="chip">Email principal</span><span class="chip">ACL</span><span class="chip">Access key</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">共享概念</span>
+        <table class="matrix">
+          <thead><tr><th>概念</th><th>含义</th><th>主要 owner</th></tr></thead>
+          <tbody>
+            <tr><td>Product line</td><td>ShopeePay / DP 这样的顶层业务空间。</td><td>Super admin</td></tr>
+            <tr><td>Domain</td><td>Product line 下的责任边界，聚合 Topics 和 Metrics。</td><td>Product line admin</td></tr>
+            <tr><td>Topic</td><td>承载 reports、signals 和 feedback 的协作单元。</td><td>Topic PIC</td></tr>
+            <tr><td>Metric ACL</td><td>Metric 或 Metric Set 的读写权限。</td><td>Metrics admin</td></tr>
+            <tr><td>Access key</td><td>agent/API 使用的 email-bound credential。</td><td>Human email principal</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="panel">
+        <span class="label">三个治理原则</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Configured ids</span><h2>不靠自由文本推断</h2><p>Agent 不应该从一句话里猜 Product line、Domain、Topic、Metric 或 owner。</p></article>
+          <article class="card"><span class="label">Same principal</span><h2>人和 agent 同一身份模型</h2><p>Google/email identity 是基础，access key 代表某个 email principal。</p></article>
+          <article class="card"><span class="label">Auditable writes</span><h2>写入必须可追踪</h2><p>写动作需要 actor、source、reason、affected ids 和 validation result。</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>新手理解方式</strong><p>Super admin 管 Product line 空间；Domain/PIC 管责任边界；Topic contributor 贡献内容；Metrics admin 管指标真实；agent 通过 access key 和 scopes 进入，但不能绕过人类权限。</p></section>
+
+    </main>
+  </body>
+</html>

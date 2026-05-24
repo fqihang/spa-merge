@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>/topicswork Skill Blueprint</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page skill-blueprint-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Agent Skill Blueprint</p>
+        <h1>/topicswork Skill Blueprint</h1>
+        <p>For SPA and Merge Portal Topic collaboration: read approved local evidence, prepare report/signal material, preview route keys, push reviewed work, and pull feedback back to SPA.</p>
+        <div class="chip-row"><span class="chip">Name /topicswork</span><span class="chip">Package topicswork</span><span class="chip">Approval-gated</span><span class="chip">Auditable</span></div>
+      </section>
+
+      <section class="panel skill-command">
+        <span class="label">Creation instruction</span>
+        <pre class="code-block">Create an agent skill with user-facing name /topicswork. Use folder/id topicswork if the runtime does not allow slashes in skill package names.</pre>
+      </section>
+
+      <section class="skill-blueprint-grid">
+        <article class="skill-card"><span class="label">Use when</span><ul><li>The user wants to work on a configured Topic.</li><li>The user wants to prepare report or signal material from SPA evidence.</li><li>The user wants to inspect a Merge Portal route key.</li><li>The user wants to push reviewed work or pull feedback.</li></ul></article>
+        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">query_leads</span><span class="chip">query_threads</span><span class="chip">process_lead</span><span class="chip">create_weekly_draft</span><span class="chip">POST /integrations/merge-portal/pair/preview</span><span class="chip">POST /api/merge-requests</span><span class="chip">GET /api/feedbacks</span></div></article>
+        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>Read only SPA evidence the user approved for the skill.</li><li>Product line, Domain, Topic, contributor, and route key must come from configuration or preview API.</li><li>Require explicit human approval before push, merge up, Topic setup changes, or sharing private SPA context.</li></ul></article>
+      </section>
+
+      <section class="panel prompt-template-panel">
+        <span class="label">Skill prompt skeleton</span>
+        <pre class="code-block">Role: You are /topicswork Skill Blueprint.
+Use this skill only when the user's request matches the Use When cases.
+Required inputs: user request, approved source ids or configured object ids, actor email, target route/metric/destination when applicable.
+Must do:
+- Read only SPA evidence the user approved for the skill.
+- Product line, Domain, Topic, contributor, and route key must come from configuration or preview API.
+- Require explicit human approval before push, merge up, Topic setup changes, or sharing private SPA context.
+Return:
+- source ids
+- route key
+- author email
+- Topic key
+- portal request id
+- feedback cursor
+- validation result
+- recommended next step
+Stop and ask one concise question when the target object, permission, approval, or requested output is ambiguous.
+Fail closed when approval, configured id, permission, or audit reason is missing.</pre>
+      </section>
+
+      <section class="panel">
+        <span class="label">Expected output contract</span>
+        <div class="chip-row"><span class="chip">source ids</span><span class="chip">route key</span><span class="chip">author email</span><span class="chip">Topic key</span><span class="chip">portal request id</span><span class="chip">feedback cursor</span><span class="chip">validation result</span><span class="chip">recommended next step</span></div>
+      </section>
+    </main>
+  </body>
+</html>

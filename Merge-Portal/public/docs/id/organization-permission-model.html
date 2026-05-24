@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Model Organisasi Dan Izin</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Organization / Permission</p>
+        <h1>Model Organisasi Dan Izin</h1>
+        <p>Permission bukan detail backend; ini kerangka produk yang dipakai SPA, Merge Portal, Metrics, API, dan agent skill. Setiap read/write harus menjawab: siapa, email apa, Product line mana, objek mana, izin apa, dan audit apa.</p>
+        <div class="chip-row"><span class="chip">Product line</span><span class="chip">Domain</span><span class="chip">PIC</span><span class="chip">Contributor</span><span class="chip">Email principal</span><span class="chip">ACL</span><span class="chip">Access key</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">Konsep bersama</span>
+        <table class="matrix">
+          <thead><tr><th>Konsep</th><th>Makna</th><th>Owner utama</th></tr></thead>
+          <tbody>
+            <tr><td>Product line</td><td>Ruang bisnis tingkat atas seperti ShopeePay atau DP.</td><td>Super admin</td></tr>
+            <tr><td>Domain</td><td>Batas tanggung jawab di bawah Product line, mengelompokkan Topics dan Metrics.</td><td>Product line admin</td></tr>
+            <tr><td>Topic</td><td>Unit kolaborasi untuk reports, signals, dan feedback.</td><td>Topic PIC</td></tr>
+            <tr><td>Metric ACL</td><td>Izin baca/tulis pada Metric atau Metric Set.</td><td>Metrics admin</td></tr>
+            <tr><td>Access key</td><td>Credential email-bound untuk agent/API.</td><td>Human email principal</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="panel">
+        <span class="label">Tiga aturan governance</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Configured ids</span><h2>Jangan infer dari free text</h2><p>Agent tidak menebak Product line, Domain, Topic, Metric, atau owner dari satu kalimat.</p></article>
+          <article class="card"><span class="label">Same principal</span><h2>Manusia dan agent berbagi identity</h2><p>Google/email identity adalah basis; access key mewakili satu email principal.</p></article>
+          <article class="card"><span class="label">Auditable writes</span><h2>Write harus traceable</h2><p>Write action perlu actor, source, reason, affected ids, dan validation result.</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>Mental model pemula</strong><p>Super admin mengelola Product line; Domain/PIC memiliki batas tanggung jawab; Topic contributor menyumbang konten; Metrics admin memiliki operating truth; agent masuk lewat access key dan scopes tanpa melewati izin manusia.</p></section>
+
+    </main>
+  </body>
+</html>

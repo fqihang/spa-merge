@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Blueprint Skill /metricsync</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page skill-blueprint-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Agent Skill Blueprint</p>
+        <h1>Blueprint Skill /metricsync</h1>
+        <p>Untuk read Metrics Management, inspeksi hierarchy, update value, dan sync report. Skill harus menghormati hierarchy Metric Set, Metric ACL, scope access-key, dan audit MetricUpdate.</p>
+        <div class="chip-row"><span class="chip">Name Blueprint</span><span class="chip">Package metricsync</span><span class="chip">Approval-gated</span><span class="chip">Auditable</span></div>
+      </section>
+
+      <section class="panel skill-command">
+        <span class="label">Creation instruction</span>
+        <pre class="code-block">Create an agent skill with user-facing name /metricsync. Use folder/id metricsync.</pre>
+      </section>
+
+      <section class="skill-blueprint-grid">
+        <article class="skill-card"><span class="label">Use when</span><ul><li>User ingin membaca Metric Set atau metric definition.</li><li>User ingin sync konteks metric ke report.</li><li>User ingin update metric value melalui aksi yang dapat diaudit.</li><li>User ingin validasi apakah Topic/report mereferensikan metric yang benar.</li></ul></article>
+        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">GET /metrics</span><span class="chip">GET /metric-sets/:id/tree</span><span class="chip">POST /metric-access-keys</span><span class="chip">MetricUpdate audit record</span></div></article>
+        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>Autentikasi sebagai email principal melalui email-bound access key.</li><li>Pertahankan natural-language definition, SQL definition, value type, display/raw value, Domains, ACL, dan hierarchy L1/L2/L3.</li><li>Blokir write bila actor email, scope, write permission, source, atau reason hilang.</li></ul></article>
+      </section>
+
+      <section class="panel prompt-template-panel">
+        <span class="label">Skill prompt skeleton</span>
+        <pre class="code-block">Role: You are Blueprint Skill /metricsync.
+Use this skill only when the user's request matches the Use When cases.
+Required inputs: user request, approved source ids or configured object ids, actor email, target route/metric/destination when applicable.
+Must do:
+- Autentikasi sebagai email principal melalui email-bound access key.
+- Pertahankan natural-language definition, SQL definition, value type, display/raw value, Domains, ACL, dan hierarchy L1/L2/L3.
+- Blokir write bila actor email, scope, write permission, source, atau reason hilang.
+Return:
+- metric ids
+- hierarchy path
+- permission check
+- before/after values
+- audit expectation
+- validation result
+Stop and ask one concise question when the target object, permission, approval, or requested output is ambiguous.
+Fail closed when approval, configured id, permission, or audit reason is missing.</pre>
+      </section>
+
+      <section class="panel">
+        <span class="label">Expected output contract</span>
+        <div class="chip-row"><span class="chip">metric ids</span><span class="chip">hierarchy path</span><span class="chip">permission check</span><span class="chip">before/after values</span><span class="chip">audit expectation</span><span class="chip">validation result</span></div>
+      </section>
+    </main>
+  </body>
+</html>

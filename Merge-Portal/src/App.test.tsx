@@ -205,23 +205,21 @@ describe("Merge Portal App", () => {
     expect(screen.getByRole("button", { name: "Product Manifesto" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "SPA Function Guide" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "MCP And Open API Catalog" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Product Manifesto" })).toBeInTheDocument();
     expect(screen.getByText("Document preview")).toBeInTheDocument();
     expect(screen.queryByText("docs/product-manifesto.md")).not.toBeInTheDocument();
     expect(screen.queryByText("Content brief")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("Product Manifesto preview")).toBeInTheDocument();
+    expect(screen.getByTitle("Product Manifesto preview")).toHaveAttribute("src", "/docs/en/product-manifesto.html");
     expect(getDocsPreviewLink("/docs/en/product-manifesto.html")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "SPA Function Guide" }));
 
-    expect(screen.getByRole("heading", { level: 2, name: "SPA Function Guide" })).toBeInTheDocument();
     expect(screen.queryByText("docs/spa-function-guide.md")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("SPA Function Guide preview")).toBeInTheDocument();
+    expect(screen.getByTitle("SPA Function Guide preview")).toHaveAttribute("src", "/docs/en/spa-function-guide.html");
     expect(getDocsPreviewLink("/docs/en/spa-function-guide.html")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "MCP And Open API Catalog" }));
 
-    expect(screen.getByRole("heading", { level: 2, name: "MCP And Open API Catalog" })).toBeInTheDocument();
+    expect(screen.getByTitle("MCP And Open API Catalog preview")).toHaveAttribute("src", "/docs/en/integration-api-catalog.html");
     expect(getDocsPreviewLink("/docs/en/integration-api-catalog.html")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "/spa-capture Skill Blueprint" }));
@@ -229,23 +227,20 @@ describe("Merge Portal App", () => {
     expect(screen.getAllByText("/topicswork").length).toBeGreaterThan(0);
     expect(screen.getAllByText("/metricsync").length).toBeGreaterThan(0);
     expect(screen.getAllByText("/spa-capture").length).toBeGreaterThan(0);
-    expect(screen.getByRole("heading", { level: 2, name: "/spa-capture Skill Blueprint" })).toBeInTheDocument();
     expect(screen.queryByText("docs/skill-spa-capture.md")).not.toBeInTheDocument();
-    expect(screen.getByLabelText("/spa-capture Skill Blueprint preview")).toBeInTheDocument();
+    expect(screen.getByTitle("/spa-capture Skill Blueprint preview")).toHaveAttribute("src", "/docs/en/skill-spa-capture.html");
     expect(getDocsPreviewLink("/docs/en/skill-spa-capture.html")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Interface language"), "zh");
 
     expect(screen.getByRole("heading", { level: 2, name: "产品文档目录" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "/spa-capture Skill 蓝图" })).toBeInTheDocument();
-    expect(screen.getByLabelText("/spa-capture Skill 蓝图 preview")).toBeInTheDocument();
+    expect(screen.getByTitle("/spa-capture Skill 蓝图 preview")).toHaveAttribute("src", "/docs/zh/skill-spa-capture.html");
     expect(getDocsPreviewLink("/docs/zh/skill-spa-capture.html")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Interface language"), "id");
 
     expect(screen.getByRole("heading", { level: 2, name: "Direktori Dokumen Produk" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Blueprint Skill /spa-capture" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Blueprint Skill /spa-capture preview")).toBeInTheDocument();
+    expect(screen.getByTitle("Blueprint Skill /spa-capture preview")).toHaveAttribute("src", "/docs/id/skill-spa-capture.html");
     expect(getDocsPreviewLink("/docs/id/skill-spa-capture.html")).toBeInTheDocument();
   });
 

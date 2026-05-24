@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>指标管理指南</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Metrics Management / Operating Truth</p>
+        <h1>指标管理指南</h1>
+        <p>Metrics Management 是独立的一等产品模块。它不只是 Topic 设置里的一个字段，而是负责指标定义、指标值、Metric Set 层级、权限、access key 和更新审计的运营真实层。</p>
+        <div class="chip-row"><span class="chip">Metric</span><span class="chip">Metric Set</span><span class="chip">MetricUpdate</span><span class="chip">ACL</span><span class="chip">Access key</span><span class="chip">L1/L2/L3</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">核心对象</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Metric</span><h2>定义和值</h2><p>name、natural-language 口径、SQL 口径、value type、display/raw value、Domain 和 ACL。</p></article>
+          <article class="card"><span class="label">Metric Set</span><h2>运营层级</h2><p>用表格优先方式组织 L1/L2/L3，帮助管理者按业务结构阅读指标。</p></article>
+          <article class="card"><span class="label">MetricUpdate</span><h2>可审计写入</h2><p>actor email、source、reason、before/after value 和 timestamp。</p></article>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">运营流程</span>
+        <div class="flow">
+          <article class="flow-step"><span class="number">1</span><strong>Create set</strong><p>Super admin 创建 Metric Set 并设置 admin。</p></article>
+          <article class="flow-step"><span class="number">2</span><strong>Organize</strong><p>Admin 用表格管理 hierarchy 和 metric membership。</p></article>
+          <article class="flow-step"><span class="number">3</span><strong>Maintain</strong><p>Owner 维护 definitions、values、Domains 和 ACL。</p></article>
+          <article class="flow-step"><span class="number">4</span><strong>Access</strong><p>Agent/API 通过 email-bound access key 读取或申请写入。</p></article>
+          <article class="flow-step"><span class="number">5</span><strong>Audit</strong><p>每次写入都留下 MetricUpdate history。</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>重要边界</strong><p>Topic 和 Merge Portal 可以引用 metric ids/keys，但不要复制 metric definitions，也不要宣称 SQL 已执行，除非有授权 data connector 实际运行。</p></section>
+      <section class="panel">
+        <span class="label">权限与写入检查</span>
+        <table class="matrix">
+          <thead><tr><th>检查项</th><th>为什么必须有</th></tr></thead>
+          <tbody>
+            <tr><td>Actor email</td><td>确认人或 agent 代表哪个 email principal。</td></tr>
+            <tr><td>Scope</td><td>access key 必须包含 read/write 对应 scope。</td></tr>
+            <tr><td>Permission</td><td>Metric ACL 必须允许目标动作。</td></tr>
+            <tr><td>Reason</td><td>写入需要业务原因，方便审计和复盘。</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+    </main>
+  </body>
+</html>

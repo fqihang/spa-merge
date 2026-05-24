@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Merge Portal Function Guide</title>
+    <link rel="stylesheet" href="./docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Merge Portal / Product Line Workspace</p>
+        <h1>Merge Portal Function Guide</h1>
+        <p>Merge Portal is the organizational Topic collaboration space. It starts from Product line and Domain responsibility boundaries, then uses Topic, Subtopic, contributor, and route key to carry reports, signals, feedback, and upward merge.</p>
+        <div class="chip-row"><span class="chip">Product line</span><span class="chip">Domain</span><span class="chip">Topic</span><span class="chip">Contributor</span><span class="chip">Route key</span><span class="chip">Reports</span><span class="chip">Signals</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">Management structure</span>
+        <div class="hierarchy">
+          <div class="node"><strong>Product line</strong><p>Business space such as ShopeePay or DP</p></div>
+          <div class="node"><strong>Domain</strong><p>Responsibility boundary such as Payment Processing</p></div>
+          <div class="node"><strong>Topic</strong><p>A persistent collaboration and merge direction</p></div>
+          <div class="node"><strong>Subtopic</strong><p>A child Topic contributing into the parent Topic</p></div>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">Two work lanes</span>
+        <div class="lane-grid">
+          <article class="lane-card lane-1"><span>Report outputs</span><h2>Reports</h2><p>A staged information output from a member, PIC, or subtopic; after PIC save it can be shared with product-line readers.</p></article>
+          <article class="lane-card lane-2"><span>Mergeable signals</span><h2>Signals</h2><p>Ideas, badcases, goodcases, key findings, metric anomalies, and investigation clues should not be mixed into the report list.</p></article>
+          <article class="lane-card lane-3"><span>Pullback feedback</span><h2>Feedback</h2><p>Comments, merge state, and PIC judgment can flow back to a contributor's SPA.</p></article>
+          <article class="lane-card lane-4"><span>Upward movement</span><h2>Merge Up</h2><p>Useful child-Topic content can move through the Topic tree into parent Topics.</p></article>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">Why route key matters</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Stable identity</span><h2>Identify source and target</h2><p>A route key resolves both target Topic and contributor instead of relying on email titles or free text.</p></article>
+          <article class="card"><span class="label">Not auth token</span><h2>Routing, not permission</h2><p>Route key handles routing; Google/email, ACL, and access keys still handle permissions.</p></article>
+          <article class="card"><span class="label">Agent friendly</span><h2>Works for integrations</h2><p>Codex/Claude skills can preview the route first, then ask for approval before push.</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>Boundary</strong><p>Merge Portal owns Topic structure and route-key resolution; SPA owns private local evidence before approved push; Metrics Management owns metric definitions, values, and MetricUpdate audit.</p></section>
+
+    </main>
+  </body>
+</html>

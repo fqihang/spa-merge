@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Organization And Permission Model</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Organization / Permission</p>
+        <h1>Organization And Permission Model</h1>
+        <p>Permission is not backend detail; it is the product skeleton shared by SPA, Merge Portal, Metrics, APIs, and agent skills. Every read/write should answer: who, which email, which Product line, which object, which permission, and which audit trail.</p>
+        <div class="chip-row"><span class="chip">Product line</span><span class="chip">Domain</span><span class="chip">PIC</span><span class="chip">Contributor</span><span class="chip">Email principal</span><span class="chip">ACL</span><span class="chip">Access key</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">Shared concepts</span>
+        <table class="matrix">
+          <thead><tr><th>Concept</th><th>Meaning</th><th>Primary owner</th></tr></thead>
+          <tbody>
+            <tr><td>Product line</td><td>Top-level business space such as ShopeePay or DP.</td><td>Super admin</td></tr>
+            <tr><td>Domain</td><td>Responsibility boundary under a Product line, grouping Topics and Metrics.</td><td>Product line admin</td></tr>
+            <tr><td>Topic</td><td>Collaboration unit for reports, signals, and feedback.</td><td>Topic PIC</td></tr>
+            <tr><td>Metric ACL</td><td>Read/write permission on a Metric or Metric Set.</td><td>Metrics admin</td></tr>
+            <tr><td>Access key</td><td>Email-bound credential used by agents/APIs.</td><td>Human email principal</td></tr>
+          </tbody>
+        </table>
+      </section>
+      <section class="panel">
+        <span class="label">Three governance rules</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Configured ids</span><h2>Do not infer from free text</h2><p>Agents should not guess Product line, Domain, Topic, Metric, or owner from one sentence.</p></article>
+          <article class="card"><span class="label">Same principal</span><h2>Humans and agents share identity</h2><p>Google/email identity is the base; an access key represents one email principal.</p></article>
+          <article class="card"><span class="label">Auditable writes</span><h2>Writes must be traceable</h2><p>Write actions need actor, source, reason, affected ids, and validation result.</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>Beginner mental model</strong><p>Super admin manages the Product line space; Domain/PIC owns responsibility boundaries; Topic contributors contribute content; Metrics admin owns operating truth; agents enter through access keys and scopes without bypassing human permission.</p></section>
+
+    </main>
+  </body>
+</html>

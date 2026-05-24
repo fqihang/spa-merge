@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MCP And Open API Catalog</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Integration / API Catalog</p>
+        <h1>MCP And Open API Catalog</h1>
+        <p>This is not a marketing page for ordinary readers. It is an operating catalog for Codex, Claude Code, Cursor-style skill builders, and internal automation owners. Prefer MCP; use HTTP when MCP is not available; keep writes approvable and auditable.</p>
+        <div class="chip-row"><span class="chip">MCP first</span><span class="chip">HTTP fallback</span><span class="chip">Human-approved writes</span><span class="chip">Auditable outputs</span></div>
+      </section>
+      <section class="panel command-panel"><span class="label">MCP service</span><pre class="code-block">npm run mcp</pre></section>
+      <section class="panel">
+        <span class="label">Available surfaces</span>
+        <div class="api-grid">
+          <article class="api-group"><span class="label">SPA MCP tools</span><div class="chip-row"><span class="chip">capture_lead</span><span class="chip">capture_memory</span><span class="chip">query_leads</span><span class="chip">process_lead</span><span class="chip">query_threads</span><span class="chip">query_memory</span><span class="chip">create_weekly_draft</span><span class="chip">update_memory_status</span></div></article>
+          <article class="api-group"><span class="label">SPA HTTP APIs</span><div class="chip-row"><span class="chip">POST /leads</span><span class="chip">POST /leads/image</span><span class="chip">POST /threads/:id/compile</span><span class="chip">GET /weekly/reports</span><span class="chip">POST /integrations/merge-portal/pair/preview</span><span class="chip">POST /integrations/merge-portal/pair/accept</span><span class="chip">GET /metrics</span><span class="chip">GET /metric-sets/:id/tree</span><span class="chip">POST /metric-access-keys</span></div></article>
+          <article class="api-group"><span class="label">Merge Portal APIs</span><div class="chip-row"><span class="chip">POST /api/pair/preview</span><span class="chip">POST /api/merge-requests</span><span class="chip">GET /api/feedbacks</span></div></article>
+        </div>
+      </section>
+      <section class="callout"><strong>Integration rules</strong><p>Prefer MCP when the runtime supports MCP. Use HTTP APIs for custom automation outside MCP. Keep write actions human-approved unless a future policy explicitly authorizes automation. Preserve source ids, route keys, actor email, affected ids, and validation results.</p></section>
+
+    </main>
+  </body>
+</html>

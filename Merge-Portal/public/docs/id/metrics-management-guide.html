@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Panduan Metrics Management</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Metrics Management / Operating Truth</p>
+        <h1>Panduan Metrics Management</h1>
+        <p>Metrics Management adalah modul first-class yang independen. Ini bukan field di setup Topic; ia memiliki metric definitions, values, hierarchy Metric Set, permissions, access keys, dan audit update.</p>
+        <div class="chip-row"><span class="chip">Metric</span><span class="chip">Metric Set</span><span class="chip">MetricUpdate</span><span class="chip">ACL</span><span class="chip">Access key</span><span class="chip">L1/L2/L3</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">Objek inti</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Metric</span><h2>Definisi dan nilai</h2><p>Name, natural-language definition, SQL definition, value type, display/raw value, Domain, dan ACL.</p></article>
+          <article class="card"><span class="label">Metric Set</span><h2>Hierarchy operasional</h2><p>Organisasi L1/L2/L3 table-first agar manager membaca metrics menurut struktur bisnis.</p></article>
+          <article class="card"><span class="label">MetricUpdate</span><h2>Write yang dapat diaudit</h2><p>Actor email, source, reason, before/after value, dan timestamp.</p></article>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">Flow operasi</span>
+        <div class="flow">
+          <article class="flow-step"><span class="number">1</span><strong>Create set</strong><p>Super admin membuat Metric Set dan menetapkan admin.</p></article>
+          <article class="flow-step"><span class="number">2</span><strong>Organize</strong><p>Admin mengelola hierarchy dan metric membership dalam table.</p></article>
+          <article class="flow-step"><span class="number">3</span><strong>Maintain</strong><p>Owner menjaga definitions, values, Domains, dan ACL.</p></article>
+          <article class="flow-step"><span class="number">4</span><strong>Access</strong><p>Agent/API membaca atau meminta write melalui email-bound access key.</p></article>
+          <article class="flow-step"><span class="number">5</span><strong>Audit</strong><p>Setiap write meninggalkan history MetricUpdate.</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>Boundary penting</strong><p>Topic dan Merge Portal boleh mereferensikan metric ids/keys, tetapi tidak menyalin metric definitions atau mengklaim SQL berjalan kecuali authorized data connector benar-benar menjalankannya.</p></section>
+      <section class="panel">
+        <span class="label">Permission dan write checks</span>
+        <table class="matrix">
+          <thead><tr><th>Check</th><th>Mengapa diperlukan</th></tr></thead>
+          <tbody>
+            <tr><td>Actor email</td><td>Mengidentifikasi email principal yang diwakili manusia atau agent.</td></tr>
+            <tr><td>Scope</td><td>Access key harus memiliki scope read/write yang sesuai.</td></tr>
+            <tr><td>Permission</td><td>Metric ACL harus mengizinkan aksi target.</td></tr>
+            <tr><td>Reason</td><td>Write perlu alasan bisnis untuk audit dan review.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+    </main>
+  </body>
+</html>

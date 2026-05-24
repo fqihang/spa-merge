@@ -1920,7 +1920,13 @@ function DocsDocumentReader({
             <ExternalLink size={12} />
           </a>
         </div>
-        <DocsInlinePreview document={document} documentTitle={documentTitle} language={language} />
+        <iframe
+          aria-label={`${documentTitle} preview`}
+          className="docs-html-frame"
+          key={htmlPath}
+          src={htmlPath}
+          title={`${documentTitle} preview`}
+        />
       </div>
     </article>
   );

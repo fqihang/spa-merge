@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>/metricsync Skill 蓝图</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page skill-blueprint-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Agent Skill Blueprint</p>
+        <h1>/metricsync Skill 蓝图</h1>
+        <p>用于 Metrics Management 的读取、层级查看、值更新和 report sync。它必须尊重 Metric Set hierarchy、Metric ACL、access-key scope 和 MetricUpdate audit。</p>
+        <div class="chip-row"><span class="chip">Name /metricsync</span><span class="chip">Package metricsync</span><span class="chip">Approval-gated</span><span class="chip">Auditable</span></div>
+      </section>
+
+      <section class="panel skill-command">
+        <span class="label">Creation instruction</span>
+        <pre class="code-block">Create an agent skill with user-facing name /metricsync. Use folder/id metricsync.</pre>
+      </section>
+
+      <section class="skill-blueprint-grid">
+        <article class="skill-card"><span class="label">Use when</span><ul><li>用户要读取 Metric Set 或 metric definition。</li><li>用户要把指标上下文同步进 report。</li><li>用户要通过可审计动作更新 metric value。</li><li>用户要校验 Topic/report 是否引用了正确 metric。</li></ul></article>
+        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">GET /metrics</span><span class="chip">GET /metric-sets/:id/tree</span><span class="chip">POST /metric-access-keys</span><span class="chip">MetricUpdate audit record</span></div></article>
+        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>通过 email-bound access key 认证为 email principal。</li><li>保留 natural-language 口径、SQL 口径、value type、display/raw value、Domains、ACL 和 L1/L2/L3 hierarchy。</li><li>缺 actor email、scope、write permission、source 或 reason 时阻止写入。</li></ul></article>
+      </section>
+
+      <section class="panel prompt-template-panel">
+        <span class="label">Skill prompt skeleton</span>
+        <pre class="code-block">Role: You are /metricsync Skill 蓝图.
+Use this skill only when the user's request matches the Use When cases.
+Required inputs: user request, approved source ids or configured object ids, actor email, target route/metric/destination when applicable.
+Must do:
+- 通过 email-bound access key 认证为 email principal。
+- 保留 natural-language 口径、SQL 口径、value type、display/raw value、Domains、ACL 和 L1/L2/L3 hierarchy。
+- 缺 actor email、scope、write permission、source 或 reason 时阻止写入。
+Return:
+- metric ids
+- hierarchy path
+- permission check
+- before/after values
+- audit expectation
+- validation result
+Stop and ask one concise question when the target object, permission, approval, or requested output is ambiguous.
+Fail closed when approval, configured id, permission, or audit reason is missing.</pre>
+      </section>
+
+      <section class="panel">
+        <span class="label">Expected output contract</span>
+        <div class="chip-row"><span class="chip">metric ids</span><span class="chip">hierarchy path</span><span class="chip">permission check</span><span class="chip">before/after values</span><span class="chip">audit expectation</span><span class="chip">validation result</span></div>
+      </section>
+    </main>
+  </body>
+</html>

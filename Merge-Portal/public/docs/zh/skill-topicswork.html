@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>/topicswork Skill 蓝图</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page skill-blueprint-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Agent Skill Blueprint</p>
+        <h1>/topicswork Skill 蓝图</h1>
+        <p>用于 SPA 与 Merge Portal Topic 协作：读取已批准的本地证据，准备 report/signal，preview route key，push reviewed work，并 pull feedback 回 SPA。</p>
+        <div class="chip-row"><span class="chip">Name /topicswork</span><span class="chip">Package topicswork</span><span class="chip">Approval-gated</span><span class="chip">Auditable</span></div>
+      </section>
+
+      <section class="panel skill-command">
+        <span class="label">Creation instruction</span>
+        <pre class="code-block">Create an agent skill with user-facing name /topicswork. Use folder/id topicswork if the runtime does not allow slashes in skill package names.</pre>
+      </section>
+
+      <section class="skill-blueprint-grid">
+        <article class="skill-card"><span class="label">Use when</span><ul><li>用户要围绕一个已配置 Topic 工作。</li><li>用户要从 SPA evidence 准备 report 或 signal。</li><li>用户要检查 Merge Portal route key。</li><li>用户要 push reviewed work 或 pull feedback。</li></ul></article>
+        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">query_leads</span><span class="chip">query_threads</span><span class="chip">process_lead</span><span class="chip">create_weekly_draft</span><span class="chip">POST /integrations/merge-portal/pair/preview</span><span class="chip">POST /api/merge-requests</span><span class="chip">GET /api/feedbacks</span></div></article>
+        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>只读取用户批准进入 skill 的 SPA evidence。</li><li>Product line、Domain、Topic、contributor、route key 必须来自配置或 preview API。</li><li>push、merge up、改变 Topic setup、分享 private SPA context 前必须获得明确 human approval。</li></ul></article>
+      </section>
+
+      <section class="panel prompt-template-panel">
+        <span class="label">Skill prompt skeleton</span>
+        <pre class="code-block">Role: You are /topicswork Skill 蓝图.
+Use this skill only when the user's request matches the Use When cases.
+Required inputs: user request, approved source ids or configured object ids, actor email, target route/metric/destination when applicable.
+Must do:
+- 只读取用户批准进入 skill 的 SPA evidence。
+- Product line、Domain、Topic、contributor、route key 必须来自配置或 preview API。
+- push、merge up、改变 Topic setup、分享 private SPA context 前必须获得明确 human approval。
+Return:
+- source ids
+- route key
+- author email
+- Topic key
+- portal request id
+- feedback cursor
+- validation result
+- recommended next step
+Stop and ask one concise question when the target object, permission, approval, or requested output is ambiguous.
+Fail closed when approval, configured id, permission, or audit reason is missing.</pre>
+      </section>
+
+      <section class="panel">
+        <span class="label">Expected output contract</span>
+        <div class="chip-row"><span class="chip">source ids</span><span class="chip">route key</span><span class="chip">author email</span><span class="chip">Topic key</span><span class="chip">portal request id</span><span class="chip">feedback cursor</span><span class="chip">validation result</span><span class="chip">recommended next step</span></div>
+      </section>
+    </main>
+  </body>
+</html>

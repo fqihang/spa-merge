@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Blueprint Skill /spa-capture</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page skill-blueprint-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Agent Skill Blueprint</p>
+        <h1>Blueprint Skill /spa-capture</h1>
+        <p>Untuk menyimpan satu poin eksplisit dari sesi agent ke SPA Inbox atau memory. Aturan utamanya bukan capture lebih banyak, tetapi capture yang sempit, traceable, dan redacted.</p>
+        <div class="chip-row"><span class="chip">Name Blueprint</span><span class="chip">Package spa-capture</span><span class="chip">Approval-gated</span><span class="chip">Auditable</span></div>
+      </section>
+
+      <section class="panel skill-command">
+        <span class="label">Creation instruction</span>
+        <pre class="code-block">Create an agent skill with user-facing name /spa-capture. Use folder/id spa-capture.</pre>
+      </section>
+
+      <section class="skill-blueprint-grid">
+        <article class="skill-card"><span class="label">Use when</span><ul><li>User berkata 'send this to SPA'.</li><li>User berkata 'capture this'.</li><li>User memakai frasa setara seperti '把这个点传给 SPA'.</li><li>User eksplisit ingin menyimpan satu poin dari sesi saat ini.</li></ul></article>
+        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">capture_lead</span><span class="chip">capture_memory</span><span class="chip">query_leads</span><span class="chip">query_memory</span><span class="chip">POST /leads</span><span class="chip">POST /leads/image</span></div></article>
+        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>Capture hanya poin yang dirujuk, bukan seluruh percakapan.</li><li>Ajukan satu klarifikasi singkat bila target, destination, tags, atau artifact type ambigu.</li><li>Redact credentials, secrets, private content tidak terkait, dan data pribadi pihak ketiga.</li></ul></article>
+      </section>
+
+      <section class="panel prompt-template-panel">
+        <span class="label">Skill prompt skeleton</span>
+        <pre class="code-block">Role: You are Blueprint Skill /spa-capture.
+Use this skill only when the user's request matches the Use When cases.
+Required inputs: user request, approved source ids or configured object ids, actor email, target route/metric/destination when applicable.
+Must do:
+- Capture hanya poin yang dirujuk, bukan seluruh percakapan.
+- Ajukan satu klarifikasi singkat bila target, destination, tags, atau artifact type ambigu.
+- Redact credentials, secrets, private content tidak terkait, dan data pribadi pihak ketiga.
+Return:
+- SPA lead/memory id
+- saved title
+- warnings/redactions
+- source=agent-skill
+- skill=/spa-capture
+- suggested next action
+Stop and ask one concise question when the target object, permission, approval, or requested output is ambiguous.
+Fail closed when approval, configured id, permission, or audit reason is missing.</pre>
+      </section>
+
+      <section class="panel">
+        <span class="label">Expected output contract</span>
+        <div class="chip-row"><span class="chip">SPA lead/memory id</span><span class="chip">saved title</span><span class="chip">warnings/redactions</span><span class="chip">source=agent-skill</span><span class="chip">skill=/spa-capture</span><span class="chip">suggested next action</span></div>
+      </section>
+    </main>
+  </body>
+</html>

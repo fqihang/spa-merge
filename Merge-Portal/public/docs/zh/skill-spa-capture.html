@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>/spa-capture Skill 蓝图</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page skill-blueprint-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Agent Skill Blueprint</p>
+        <h1>/spa-capture Skill 蓝图</h1>
+        <p>用于把当前 agent session 中明确指定的一个点保存到 SPA Inbox 或 memory。它的核心不是多抓，而是窄范围、可追溯、带 redaction 的安全 capture。</p>
+        <div class="chip-row"><span class="chip">Name /spa-capture</span><span class="chip">Package spa-capture</span><span class="chip">Approval-gated</span><span class="chip">Auditable</span></div>
+      </section>
+
+      <section class="panel skill-command">
+        <span class="label">Creation instruction</span>
+        <pre class="code-block">Create an agent skill with user-facing name /spa-capture. Use folder/id spa-capture.</pre>
+      </section>
+
+      <section class="skill-blueprint-grid">
+        <article class="skill-card"><span class="label">Use when</span><ul><li>用户说“把这个点传给 SPA”。</li><li>用户说“记到 SPA”。</li><li>用户说“send this to SPA”或“capture this”。</li><li>用户明确要保留当前会话中的某一个点。</li></ul></article>
+        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">capture_lead</span><span class="chip">capture_memory</span><span class="chip">query_leads</span><span class="chip">query_memory</span><span class="chip">POST /leads</span><span class="chip">POST /leads/image</span></div></article>
+        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>只 capture 被引用的点，不要整段会话。</li><li>如果目标点、destination、tags 或 artifact type 不清楚，只问一个简短澄清问题。</li><li>移除 credentials、secrets、无关 private content 和第三方私人信息。</li></ul></article>
+      </section>
+
+      <section class="panel prompt-template-panel">
+        <span class="label">Skill prompt skeleton</span>
+        <pre class="code-block">Role: You are /spa-capture Skill 蓝图.
+Use this skill only when the user's request matches the Use When cases.
+Required inputs: user request, approved source ids or configured object ids, actor email, target route/metric/destination when applicable.
+Must do:
+- 只 capture 被引用的点，不要整段会话。
+- 如果目标点、destination、tags 或 artifact type 不清楚，只问一个简短澄清问题。
+- 移除 credentials、secrets、无关 private content 和第三方私人信息。
+Return:
+- SPA lead/memory id
+- saved title
+- warnings/redactions
+- source=agent-skill
+- skill=/spa-capture
+- suggested next action
+Stop and ask one concise question when the target object, permission, approval, or requested output is ambiguous.
+Fail closed when approval, configured id, permission, or audit reason is missing.</pre>
+      </section>
+
+      <section class="panel">
+        <span class="label">Expected output contract</span>
+        <div class="chip-row"><span class="chip">SPA lead/memory id</span><span class="chip">saved title</span><span class="chip">warnings/redactions</span><span class="chip">source=agent-skill</span><span class="chip">skill=/spa-capture</span><span class="chip">suggested next action</span></div>
+      </section>
+    </main>
+  </body>
+</html>

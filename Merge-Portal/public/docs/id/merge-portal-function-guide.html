@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Panduan Fungsi Merge Portal</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Merge Portal / Product Line Workspace</p>
+        <h1>Panduan Fungsi Merge Portal</h1>
+        <p>Merge Portal adalah ruang kolaborasi Topic di sisi organisasi. Ia mulai dari batas Product line dan Domain, lalu memakai Topic, Subtopic, contributor, dan route key untuk reports, signals, feedback, dan upward merge.</p>
+        <div class="chip-row"><span class="chip">Product line</span><span class="chip">Domain</span><span class="chip">Topic</span><span class="chip">Contributor</span><span class="chip">Route key</span><span class="chip">Reports</span><span class="chip">Signals</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">Struktur manajemen</span>
+        <div class="hierarchy">
+          <div class="node"><strong>Product line</strong><p>Ruang bisnis seperti ShopeePay atau DP</p></div>
+          <div class="node"><strong>Domain</strong><p>Batas tanggung jawab seperti Payment Processing</p></div>
+          <div class="node"><strong>Topic</strong><p>Arah kolaborasi dan merge yang berkelanjutan</p></div>
+          <div class="node"><strong>Subtopic</strong><p>Child Topic yang berkontribusi ke parent Topic</p></div>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">Dua lane kerja</span>
+        <div class="lane-grid">
+          <article class="lane-card lane-1"><span>Output laporan</span><h2>Reports</h2><p>Output informasi dari member, PIC, atau subtopic; setelah disimpan PIC bisa dibagikan ke pembaca product-line.</p></article>
+          <article class="lane-card lane-2"><span>Sinyal yang bisa di-merge</span><h2>Signals</h2><p>Ideas, badcases, goodcases, key findings, metric anomalies, dan clue investigasi tidak dicampur ke daftar report.</p></article>
+          <article class="lane-card lane-3"><span>Feedback pullback</span><h2>Feedback</h2><p>Komentar, merge state, dan judgment PIC bisa kembali ke SPA contributor.</p></article>
+          <article class="lane-card lane-4"><span>Gerakan ke atas</span><h2>Merge Up</h2><p>Konten child Topic yang bernilai bisa bergerak ke parent Topic.</p></article>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">Mengapa route key penting</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Stable identity</span><h2>Identifikasi source dan target</h2><p>Route key mengurai target Topic dan contributor, bukan menebak dari judul email atau free text.</p></article>
+          <article class="card"><span class="label">Not auth token</span><h2>Routing, bukan permission</h2><p>Route key mengatur routing; Google/email, ACL, dan access key tetap mengatur izin.</p></article>
+          <article class="card"><span class="label">Agent friendly</span><h2>Cocok untuk integrasi</h2><p>Skill Codex/Claude dapat preview route lalu meminta approval sebelum push.</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>Boundary</strong><p>Merge Portal memiliki Topic structure dan route-key resolution; SPA memiliki private local evidence sebelum approved push; Metrics Management memiliki metric definitions, values, dan audit MetricUpdate.</p></section>
+
+    </main>
+  </body>
+</html>

@@ -3,7 +3,7 @@
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   line-height: 1.5;
   color: #182230;
-  background: #f5f7fb;
+  background: #f4f6f9;
 }
 
 * {
@@ -18,7 +18,7 @@ body {
   display: grid;
   gap: 18px;
   margin: 0 auto;
-  max-width: 1120px;
+  max-width: 1180px;
   padding: 28px;
 }
 
@@ -31,14 +31,36 @@ body {
 .skill-card {
   background: #ffffff;
   border: 1px solid #e1e7f0;
-  border-radius: 12px;
-  box-shadow: 0 10px 28px rgba(16, 24, 40, 0.06);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.05);
 }
 
 .hero {
+  background:
+    linear-gradient(135deg, rgba(37, 99, 235, 0.10), rgba(20, 184, 166, 0.08) 48%, rgba(245, 158, 11, 0.10)),
+    #ffffff;
   display: grid;
   gap: 14px;
-  padding: 28px;
+  overflow: hidden;
+  padding: 30px;
+  position: relative;
+}
+
+.hero::after {
+  background: linear-gradient(180deg, rgba(255,255,255,0.68), rgba(255,255,255,0));
+  border: 1px solid rgba(255,255,255,0.7);
+  border-radius: 999px;
+  content: "";
+  height: 180px;
+  position: absolute;
+  right: -64px;
+  top: -80px;
+  width: 180px;
+}
+
+.hero > * {
+  position: relative;
+  z-index: 1;
 }
 
 .eyebrow {
@@ -58,8 +80,9 @@ p {
 }
 
 h1 {
-  font-size: clamp(30px, 4vw, 48px);
-  line-height: 1.05;
+  font-size: clamp(30px, 4vw, 46px);
+  letter-spacing: 0;
+  line-height: 1.08;
 }
 
 h2 {
@@ -77,7 +100,9 @@ li {
 }
 
 .hero p {
-  max-width: 760px;
+  color: #344054;
+  font-size: 16px;
+  max-width: 880px;
 }
 
 .meta-grid,
@@ -98,8 +123,8 @@ li {
 .skill-card,
 .panel {
   display: grid;
-  gap: 10px;
-  padding: 18px;
+  gap: 12px;
+  padding: 20px;
 }
 
 .label {
@@ -118,9 +143,9 @@ li {
 
 .chip {
   background: #eef4ff;
-  border: 1px solid #d7e3ff;
+  border: 1px solid #c7d7fe;
   border-radius: 999px;
-  color: #344054;
+  color: #1e3a8a;
   display: inline-flex;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 12px;
@@ -158,6 +183,78 @@ li {
   height: 26px;
   justify-content: center;
   width: 26px;
+}
+
+.section-lead {
+  color: #475467;
+  max-width: 860px;
+}
+
+.model-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.model-node {
+  background: #f8fafc;
+  border: 1px solid #dfe6f0;
+  border-radius: 10px;
+  display: grid;
+  gap: 7px;
+  padding: 16px;
+}
+
+.model-node strong {
+  font-size: 17px;
+}
+
+.model-node span {
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.lane-grid,
+.skill-blueprint-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.lane-card {
+  border: 1px solid #dfe6f0;
+  border-radius: 10px;
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+}
+
+.lane-card span {
+  color: #667085;
+  font-size: 11px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+
+.lane-1 {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.lane-2 {
+  background: #fffbeb;
+  border-color: #fde68a;
+}
+
+.lane-3 {
+  background: #ecfdf3;
+  border-color: #bbf7d0;
+}
+
+.lane-4 {
+  background: #f8fafc;
+  border-color: #cbd5e1;
 }
 
 .hierarchy {
@@ -217,7 +314,27 @@ li {
   border: 1px solid #f7d991;
   border-radius: 12px;
   color: #6a4a00;
-  padding: 16px;
+  display: grid;
+  gap: 8px;
+  padding: 18px;
+}
+
+.callout p {
+  color: #6a4a00;
+}
+
+.doc-close {
+  background: #182230;
+  border-color: #182230;
+  color: #ffffff;
+  font-size: 18px;
+  font-weight: 850;
+  text-align: center;
+}
+
+.command-panel,
+.skill-command {
+  background: #f8fafc;
 }
 
 .manifesto-page {
@@ -367,6 +484,34 @@ li {
   text-align: center;
 }
 
+.skill-blueprint-page .hero {
+  background:
+    linear-gradient(135deg, rgba(31, 41, 55, 0.10), rgba(37, 99, 235, 0.08), rgba(20, 184, 166, 0.08)),
+    #ffffff;
+}
+
+.skill-blueprint-grid {
+  grid-template-columns: 1fr 1.2fr 1fr;
+}
+
+.skill-card ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.warning-card {
+  background: #fff7ed;
+  border-color: #fed7aa;
+}
+
+.warning-card .label {
+  color: #9a3412;
+}
+
+.api-group {
+  align-content: start;
+}
+
 @media (max-width: 860px) {
   .doc-page {
     padding: 16px;
@@ -377,8 +522,11 @@ li {
   .card-grid,
   .api-grid,
   .skill-grid,
+  .skill-blueprint-grid,
   .flow,
   .hierarchy,
+  .model-grid,
+  .lane-grid,
   .manifesto-loop,
   .manifesto-story-grid,
   .manifesto-lanes,

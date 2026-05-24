@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Metrics Management Guide</title>
+    <link rel="stylesheet" href="../docs-visual.css" />
+  </head>
+  <body>
+    <main class="doc-page">
+      <section class="hero doc-hero">
+        <p class="eyebrow">Metrics Management / Operating Truth</p>
+        <h1>Metrics Management Guide</h1>
+        <p>Metrics Management is an independent first-class product module. It is not a field inside Topic setup; it owns metric definitions, values, Metric Set hierarchy, permissions, access keys, and update audit.</p>
+        <div class="chip-row"><span class="chip">Metric</span><span class="chip">Metric Set</span><span class="chip">MetricUpdate</span><span class="chip">ACL</span><span class="chip">Access key</span><span class="chip">L1/L2/L3</span></div>
+      </section>
+      <section class="panel">
+        <span class="label">Core objects</span>
+
+        <div class="card-grid">
+          <article class="card"><span class="label">Metric</span><h2>Definition and value</h2><p>Name, natural-language definition, SQL definition, value type, display/raw value, Domain, and ACL.</p></article>
+          <article class="card"><span class="label">Metric Set</span><h2>Operating hierarchy</h2><p>Table-first L1/L2/L3 organization so managers read metrics by business structure.</p></article>
+          <article class="card"><span class="label">MetricUpdate</span><h2>Auditable write</h2><p>Actor email, source, reason, before/after value, and timestamp.</p></article>
+        </div>
+      </section>
+      <section class="panel">
+        <span class="label">Operating flow</span>
+        <div class="flow">
+          <article class="flow-step"><span class="number">1</span><strong>Create set</strong><p>Super admin creates a Metric Set and assigns an admin.</p></article>
+          <article class="flow-step"><span class="number">2</span><strong>Organize</strong><p>Admin manages hierarchy and metric membership in a table.</p></article>
+          <article class="flow-step"><span class="number">3</span><strong>Maintain</strong><p>Owner maintains definitions, values, Domains, and ACL.</p></article>
+          <article class="flow-step"><span class="number">4</span><strong>Access</strong><p>Agent/API reads or requests writes through email-bound access keys.</p></article>
+          <article class="flow-step"><span class="number">5</span><strong>Audit</strong><p>Every write leaves MetricUpdate history.</p></article>
+        </div>
+      </section>
+      <section class="callout"><strong>Important boundary</strong><p>Topic and Merge Portal may reference metric ids/keys, but they should not copy metric definitions or claim SQL has executed unless an authorized data connector actually ran it.</p></section>
+      <section class="panel">
+        <span class="label">Permission and write checks</span>
+        <table class="matrix">
+          <thead><tr><th>Check</th><th>Why it is required</th></tr></thead>
+          <tbody>
+            <tr><td>Actor email</td><td>Identify which email principal the person or agent represents.</td></tr>
+            <tr><td>Scope</td><td>Access key must include the matching read/write scope.</td></tr>
+            <tr><td>Permission</td><td>Metric ACL must allow the target action.</td></tr>
+            <tr><td>Reason</td><td>Writes need a business reason for audit and review.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+    </main>
+  </body>
+</html>
