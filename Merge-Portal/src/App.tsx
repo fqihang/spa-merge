@@ -9,6 +9,7 @@ import {
   ExternalLink,
   FileText,
   GitMerge,
+  KeyRound,
   Lightbulb,
   LogOut,
   Plus,
@@ -20,7 +21,7 @@ import {
   Upload,
   UserCircle
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ChangeEvent, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import {
   buildGoogleOAuthAuthorizationUrl,
   clearAuthSession,
@@ -43,6 +44,41 @@ import {
   type LanguageCode,
   type TFunction
 } from "./i18n";
+import { recordPortalEvent } from "./portal-events";
+import {
+  canReviseContribution,
+  canUseDirectSignalEdit,
+  createContributionRevision,
+  createTopicFeedback,
+  createUsageLink,
+  resolveTopicActor,
+  type TopicActor,
+  type TopicDeskMode
+} from "./topic-workflow";
+import {
+  createMetric,
+  createMetricAccessKey,
+  createMetricSet as createMetricSetRecord,
+  deleteMetric,
+  deleteMetricSet as deleteMetricSetRecord,
+  loadMetricAccessKeys,
+  loadMetricAuditLog,
+  loadMetricSets,
+  loadMetricSetTree,
+  saveMetricSetItems,
+  updateMetric,
+  updateMetricValue as updateMetricValueRecord,
+  revokeMetricAccessKey,
+  type Metric,
+  type MetricAccessKey,
+  type MetricAccessKeyScope,
+  type MetricSet,
+  type MetricSetItemInput,
+  type MetricSetTree,
+  type MetricUpdate,
+  type MetricUpdateSource,
+  type MetricValueType
+} from "./metrics-api";
 import {
   contributorRouteKey,
   normalizeContributorKey,
@@ -93,6 +129,30 @@ const domainTaxonomyLabelKeys: Record<TopicLevel, I18nKey> = {
   L3: "superAdmin.taxonomy.subtopic"
 };
 
+function topicActorRoleLabel(role: ReturnType<typeof resolveTopicActor>["role"], t: TFunction) {
+  if (role === "pic") return t("push.source.pic");
+  if (role === "subtopic") return t("push.source.subtopic");
+  if (role === "super_admin") return t("superAdmin.short");
+  return t("push.source.member");
+}
+
+function feedbackKindLabel(kind: Feedback["kind"], t: TFunction) {
+  if (kind === "ack") return t("feedback.kind.ack");
+  if (kind === "interesting") return t("feedback.kind.interesting");
+  if (kind === "need_more_offline_discussion") return t("feedback.kind.need_more_offline_discussion");
+  if (kind === "request_change") return t("feedback.kind.request_change");
+  if (kind === "merged_into_draft") return t("feedback.kind.merged_into_draft");
+  if (kind === "merged_up_notice") return t("feedback.kind.merged_up_notice");
+  return t("feedback.kind.comment");
+}
+
+function quickFeedbackBody(kind: Feedback["kind"], t: TFunction) {
+  if (kind === "ack") return t("feedback.quick.ack.body");
+  if (kind === "interesting") return t("feedback.quick.interesting.body");
+  if (kind === "need_more_offline_discussion") return t("feedback.quick.need_more_offline_discussion.body");
+  return t("feedback.quick.comment.body");
+}
+
 export function App() {
   const [language, setLanguage] = useState<LanguageCode>(() => getInitialLanguage());
   const t = useMemo(() => createTranslator(language), [language]);
@@ -117,6 +177,7 @@ export function App() {
   );
   const [adminLaunch, setAdminLaunch] = useState({ detailOpen: false, token: 0 });
   const [inboxTab, setInboxTab] = useState<InboxTab>("reports");
+  const [deskMode, setDeskMode] = useState<TopicDeskMode>("topicReview");
   const [selectedPushId, setSelectedPushId] = useState<string | null>("push-001");
   const initialReportRoute = useMemo(() => reportRouteFromPath(window.location.pathname), []);
   const [reportViewMode, setReportViewMode] = useState<ReportViewMode>(
@@ -159,6 +220,10 @@ export function App() {
   const parentGroup = selectedTopicGroup?.parentKey
     ? productLineTopicGroups.find((g) => g.key === selectedTopicGroup.parentKey)
     : undefined;
+  const topicActor = useMemo(
+    () => resolveTopicActor(selectedTopicGroup, authUser, isCurrentProductLineSuperAdmin),
+    [authUser, isCurrentProductLineSuperAdmin, selectedTopicGroup]
+  );
   const scopedKeys = useMemo(
     () => selectedTopicKey ? topicDescendantKeys(productLineTopicGroups, selectedTopicKey) : new Set<string>(),
     [selectedTopicKey, productLineTopicGroups]
@@ -228,6 +293,11 @@ export function App() {
     setSelectedPublishedReportId(productLinePublishedReports[0]?.id ?? null);
   }, [productLinePublishedReports, selectedPublishedReportId]);
 
+  useEffect(() => {
+    setDeskMode(topicActor.defaultDeskMode);
+    setSelectedPushId(null);
+  }, [selectedTopicGroup?.key, topicActor.contributorKey, topicActor.defaultDeskMode]);
+
   function updateProductLineTopicGroups(action: SetStateAction<TopicGroup[]>) {
     setTopicGroups((current) => {
       const scopedGroups = current.filter((group) => group.productLineKey === currentProductLine.key);
@@ -241,13 +311,20 @@ export function App() {
     () => portalPushes.filter((p) => scopedKeys.has(p.topicKey)),
     [portalPushes, scopedKeys]
   );
+  const visibleInboxPushes = useMemo(
+    () =>
+      deskMode === "myWork"
+        ? inboxPushes.filter((push) => push.sourceContributorKey === topicActor.contributorKey)
+        : inboxPushes,
+    [deskMode, inboxPushes, topicActor.contributorKey]
+  );
   const reportPushes = useMemo(
-    () => inboxPushes.filter((p) => p.lane === "report"),
-    [inboxPushes]
+    () => visibleInboxPushes.filter((p) => p.lane === "report"),
+    [visibleInboxPushes]
   );
   const signalPushes = useMemo(
-    () => inboxPushes.filter((p) => p.lane === "signal"),
-    [inboxPushes]
+    () => visibleInboxPushes.filter((p) => p.lane === "signal"),
+    [visibleInboxPushes]
   );
   const tabPushes = inboxTab === "reports" ? reportPushes : signalPushes;
   const selectedPush = tabPushes.find((p) => p.id === selectedPushId) ?? null;
@@ -284,6 +361,11 @@ export function App() {
 
   function chooseInboxTab(tab: InboxTab) {
     setInboxTab(tab);
+    setSelectedPushId(null);
+  }
+
+  function chooseDeskMode(mode: TopicDeskMode) {
+    setDeskMode(mode);
     setSelectedPushId(null);
   }
 
@@ -361,31 +443,93 @@ export function App() {
 
   function handleMergeUp(push: Push) {
     if (!parentGroup) return;
-    setPortalPushes((current) =>
-      current.map((item) => (item.id === push.id ? { ...item, status: "merged_up" } : item))
-    );
-    setPortalFeedbacks((current) => [
-      {
-        id: `fb-merge-${push.id}-${Date.now()}`,
-        targetPushId: push.id,
+    const latestRevisionId = push.revisions[push.revisions.length - 1]?.id ?? `${push.id}-initial`;
+    const usageLink = createUsageLink({
+      sourceContributionId: push.id,
+      sourceRevisionId: latestRevisionId,
+      targetArtifactId: parentGroup.key,
+      usageType: "parent_topic_push",
+      createdByContributorKey: topicActor.contributorKey
+    });
+    const feedback = {
+      ...createTopicFeedback({
+        targetContributionId: push.id,
         targetTopicKey: push.topicKey,
-        authorMemberKey: selectedTopicGroup?.contributors.find((member) => member.role === "pic")?.key ?? "pic",
-        authorDisplayName: selectedTopicGroup?.pic ?? "PIC",
-        body: t("feedback.mergeUp.done", { target: parentGroup.key }),
-        kind: "merged_up_notice",
-        visibility: "topic_visible",
-        propagatesToUpstream: push.sourceKind === "subtopic",
-        createdAt: formatPortalTimestamp(),
-        pullStatus: "pending"
-      },
-      ...current
-    ]);
+        targetRevisionId: latestRevisionId,
+        authorContributorKey: topicActor.contributorKey,
+        authorDisplayName: topicActor.displayName || topicActor.email,
+        type: "merged_up_notice",
+        body: t("feedback.mergeUp.noticeBody")
+      }),
+      propagatesToUpstream: push.sourceKind === "subtopic"
+    };
+    setPortalPushes((current) =>
+      current.map((item) =>
+        item.id === push.id
+          ? { ...item, usageLinks: [...item.usageLinks, usageLink], updatedAt: usageLink.createdAt }
+          : item
+      )
+    );
+    setPortalFeedbacks((current) => [feedback, ...current]);
+  }
+
+  function handleQuickFeedback(push: Push, kind: Feedback["kind"]) {
+    const feedback = {
+      ...createTopicFeedback({
+        targetContributionId: push.id,
+        targetTopicKey: push.topicKey,
+        targetRevisionId: push.revisions[push.revisions.length - 1]?.id,
+        authorContributorKey: topicActor.contributorKey,
+        authorDisplayName: topicActor.displayName || topicActor.email,
+        type: kind,
+        body: quickFeedbackBody(kind, t)
+      }),
+      propagatesToUpstream: push.sourceKind === "subtopic"
+    };
+    setPortalFeedbacks((current) => [feedback, ...current]);
+  }
+
+  function handleCreateRevision(push: Push, markdown: string, changeMode: "direct_edit" | "agent_rewrite", summary: string) {
+    if (!canReviseContribution(push, topicActor)) return;
+    const nextMarkdown = markdown.trim();
+    if (!nextMarkdown) return;
+    const artifact = {
+      markdown: nextMarkdown,
+      html: `<article><p>${escapeHtml(nextMarkdown).replace(/\n/g, "<br />")}</p></article>`,
+      structuredSource: {
+        editedIn: "merge_portal",
+        changeMode
+      }
+    };
+    const revision = createContributionRevision({
+      contribution: push,
+      editorContributorKey: topicActor.contributorKey,
+      sourceSystem: "merge_portal",
+      changeMode,
+      artifact,
+      summary
+    });
+    setPortalPushes((current) =>
+      current.map((item) =>
+        item.id === push.id
+          ? {
+              ...item,
+              body: nextMarkdown,
+              currentArtifact: artifact,
+              detailHtml: artifact.html,
+              detailMarkdown: artifact.markdown,
+              revisions: [...item.revisions, revision],
+              updatedAt: revision.createdAt
+            }
+          : item
+      )
+    );
   }
 
   function handleGenerateDraft() {
     const draft =
       compiledReport?.draftBody ??
-      `## ${selectedTopicGroup?.name} Report\n\n[AI-generated draft based on ${reportPushes.length} report(s) and ${signalPushes.length} signal(s)]\n\nKey points from this period:\n${inboxPushes
+      `## ${selectedTopicGroup?.name} Report\n\n[AI-generated draft based on ${reportPushes.length} report(s) and ${signalPushes.length} signal(s)]\n\nKey points from this period:\n${visibleInboxPushes
         .slice(0, 3)
         .map((p) => `- ${p.title}: ${p.body.slice(0, 80)}...`)
         .join("\n")}`;
@@ -396,17 +540,17 @@ export function App() {
     if (!newComment.trim() || !selectedPush) return;
     setPortalFeedbacks((current) => [
       {
-        id: `fb-local-${Date.now()}`,
-        targetPushId: selectedPush.id,
-        targetTopicKey: selectedPush.topicKey,
-        authorMemberKey: selectedTopicGroup?.contributors.find((member) => member.role === "pic")?.key ?? "pic",
-        authorDisplayName: selectedTopicGroup?.pic ?? "PIC",
-        body: newComment.trim(),
-        kind: "comment",
+        ...createTopicFeedback({
+          targetContributionId: selectedPush.id,
+          targetTopicKey: selectedPush.topicKey,
+          targetRevisionId: selectedPush.revisions[selectedPush.revisions.length - 1]?.id,
+          authorContributorKey: topicActor.contributorKey,
+          authorDisplayName: topicActor.displayName || topicActor.email,
+          type: "comment",
+          body: newComment.trim()
+        }),
         visibility: commentVisibility,
         propagatesToUpstream: selectedPush.sourceKind === "subtopic",
-        createdAt: formatPortalTimestamp(),
-        pullStatus: "pending"
       },
       ...current
     ]);
@@ -547,7 +691,7 @@ export function App() {
           t={t}
         />
       ) : surface === "metrics" ? (
-        <MetricsManagementEntrySurface productLine={currentProductLine} t={t} />
+        <MetricsManagementEntrySurface authUser={authUser} domains={productLineTopicGroups} productLine={currentProductLine} t={t} />
       ) : surface === "docs" ? (
         <DocsDirectorySurface language={language} productLine={currentProductLine} t={t} />
       ) : surface === "account" ? (
@@ -598,13 +742,21 @@ export function App() {
             <div className="push-list" role="tabpanel">
               {tabPushes.length === 0 ? (
                 <div className="empty-state compact" style={{ margin: 12 }}>
-                  {inboxTab === "reports" ? t("inbox.empty.reports") : t("inbox.empty.signals")}
+                  {inboxTab === "reports"
+                    ? deskMode === "myWork"
+                      ? t("desk.myWork.empty.reports")
+                      : t("inbox.empty.reports")
+                    : deskMode === "myWork"
+                      ? t("desk.myWork.empty.signals")
+                      : t("inbox.empty.signals")}
                 </div>
               ) : (
                 tabPushes.map((push) => (
                   <PushCard
                     feedbackCount={portalFeedbacks.filter((fb) => fb.targetPushId === push.id).length}
                     key={push.id}
+                    onCreateRevision={handleCreateRevision}
+                    onQuickFeedback={handleQuickFeedback}
                     onMergeUp={handleMergeUp}
                     onSelect={() => setSelectedPushId(push.id === selectedPushId ? null : push.id)}
                     onSendComment={handleSendComment}
@@ -617,6 +769,7 @@ export function App() {
                     pushFeedbacks={portalFeedbacks.filter((fb) => fb.targetPushId === push.id)}
                     selected={push.id === selectedPushId}
                     t={t}
+                    topicActor={topicActor}
                   />
                 ))
               )}
@@ -625,6 +778,29 @@ export function App() {
 
           <section className="topic-workbench" aria-label="Topic workbench">
             <div className="topic-workbench-context" aria-label={t("scope.aria")}>
+              <div className="desk-mode-tabs" aria-label={t("desk.mode.aria")}>
+                <button
+                  aria-pressed={deskMode === "myWork"}
+                  className={deskMode === "myWork" ? "active" : ""}
+                  onClick={() => chooseDeskMode("myWork")}
+                  type="button"
+                >
+                  {t("desk.mode.myWork")}
+                </button>
+                <button
+                  aria-pressed={deskMode === "topicReview"}
+                  className={deskMode === "topicReview" ? "active" : ""}
+                  onClick={() => chooseDeskMode("topicReview")}
+                  type="button"
+                >
+                  {t("desk.mode.topicReview")}
+                </button>
+              </div>
+              <span className="topic-actor-chip" aria-label={t("desk.actor.aria")}>
+                <UserCircle size={14} />
+                <strong>{topicActor.displayName || topicActor.email}</strong>
+                <span>{topicActorRoleLabel(topicActor.role, t)}</span>
+              </span>
               <label className="topic-scope-control desk-topic-scope-control">
                 <span>{t("scope.topic.label")}</span>
                 <select
@@ -837,11 +1013,13 @@ function UserAccountPage({
   );
 }
 
-type MetricsProductTab = "sets" | "registry" | "keys";
+type MetricsProductTab = "sets" | "values" | "keys" | "audit";
 type DemoMetricRow = {
+  businessDirection: string;
   definition: string;
   domain: string;
   id: string;
+  isDraft?: boolean;
   key: string;
   l1: string;
   l2: string;
@@ -852,8 +1030,17 @@ type DemoMetricRow = {
   sql: string;
   updated: string;
   value: string;
-  valueType: "compact" | "currency" | "number" | "percent" | "string";
+  valueType: MetricValueType;
   write: string;
+};
+type DemoMetricAuditLog = {
+  actor: string;
+  at: string;
+  id: string;
+  metricName: string;
+  reason: string;
+  source: MetricUpdateSource | "manual";
+  type: "access_key" | "create" | "definition" | "delete" | "hierarchy" | "value";
 };
 type DemoMetricAccessKey = {
   created: string;
@@ -862,7 +1049,7 @@ type DemoMetricAccessKey = {
   id: string;
   lastUsed: string;
   name: string;
-  scopes: string[];
+  scopes: MetricAccessKeyScope[];
 };
 type DemoMetricSet = {
   admin: string;
@@ -871,37 +1058,43 @@ type DemoMetricSet = {
   owner: string;
   rowIds: string[];
 };
+const metricValueTypeOptions: MetricValueType[] = ["number", "percent", "string", "compact_number", "currency"];
+type DemoMetricTreeNode = {
+  children: DemoMetricTreeNode[];
+  key: string;
+  label: string;
+  level: "L1" | "L2";
+  rows: DemoMetricRow[];
+};
 
 const demoMetricRows: DemoMetricRow[] = [
-  metricRow("mau", "App Growth", "MAU", "", "MAU", "18.6M", "compact", "App", "Monthly active users across ShopeePay App.", "COUNT(DISTINCT user_id)"),
-  metricRow("mtu", "App Growth", "MTU", "", "MTU", "7.4M", "compact", "App", "Monthly transacting users in App.", "COUNT(DISTINCT user_id) WHERE tx_count > 0"),
-  metricRow("monthly-installs", "App Growth", "App Monthly Installs", "", "App Monthly Installs", "1.2M", "compact", "App", "Monthly completed app installs.", "COUNT(*) FROM installs"),
-  metricRow("app-mtu-mau", "App Growth", "App MTU/MAU %", "", "App MTU/MAU %", "39.8%", "percent", "App", "MTU divided by MAU.", "mtu / mau"),
-  metricRow("app-mtu-spp-mtu", "App Growth", "App MTU/SPP MTU %", "", "App MTU / SPP MTU %", "74.5%", "percent", "App", "App MTU contribution to total SPP MTU.", "app_mtu / spp_mtu"),
-  metricRow("app-mau-retention", "App Growth", "App MAU Retention", "", "App MAU Retention", "68.2%", "percent", "App", "MAU retained from previous period.", "retained_mau / prior_mau"),
-  metricRow("app-mtu-retention", "App Growth", "App MTU Retention", "", "App MTU Retention", "61.9%", "percent", "App", "MTU retained from previous period.", "retained_mtu / prior_mtu"),
-  metricRow("dau", "App Growth", "DAU", "", "DAU", "820K", "compact", "App", "Daily active users.", "COUNT(DISTINCT user_id)"),
-  metricRow("dtu", "App Growth", "DTU", "", "DTU", "356K", "compact", "App", "Daily transacting users.", "COUNT(DISTINCT user_id) WHERE tx_count > 0"),
-  metricRow("dau-dtu", "App Growth", "DAU/DTU %", "", "DAU/DTU %", "43.4%", "percent", "App", "DTU divided by DAU.", "dtu / dau"),
-  metricRow("dau-mau", "App Growth", "DAU/MAU %", "", "DAU/MAU %", "4.4%", "percent", "App", "DAU divided by MAU.", "dau / mau"),
-  metricRow("total-mtu", "Overall Growth", "Overall SPP MTU", "Total MTU", "Total MTU", "9.9M", "compact", "Overall", "Total monthly transacting users.", "COUNT(DISTINCT user_id)"),
-  metricRow("off-eco-p2m-mtu", "Overall Growth", "Overall SPP MTU", "Off eco P2M MTU", "Off eco P2M MTU", "2.6M", "compact", "P2M", "Off-ecosystem P2M MTU.", "COUNT(DISTINCT user_id) WHERE channel='off_eco_p2m'"),
-  metricRow("total-mtu-share", "Overall Growth", "Overall SPP MTU", "% of total MTU", "% of total MTU", "26.4%", "percent", "P2M", "Off-eco P2M MTU as share of total MTU.", "off_eco_p2m_mtu / total_mtu"),
-  metricRow("monee-buyer-adoption", "Overall Growth", "Monee MP Buyer Adoption", "", "Monee MP Buyer Adoption", "18.9%", "percent", "Monee", "Monee marketplace buyer adoption.", "monee_mp_buyers / mp_buyers"),
-  metricRow("spl-spp-seabank-adoption", "Overall Growth", "SPL/SPP/SeaBank MP Buyer Adoption", "", "SPL/SPP/SeaBank MP Buyer Adoption", "34.2%", "percent", "Financial Services", "Cross-product buyer adoption across SPL, SPP, and SeaBank.", "cross_product_buyers / mp_buyers"),
-  metricRow("monee-gmv-adoption", "Overall Growth", "Monee MP GMV Adoption", "", "Monee MP GMV Adoption", "12.7%", "percent", "Monee", "Monee marketplace GMV adoption.", "monee_mp_gmv / mp_gmv"),
-  metricRow("cross-sale-mtu", "Overall Growth", "KYC %; DFS User %; SPL TPV Adoption in P2M", "Cross sale in % MTU", "Cross sale in % MTU", "21.6%", "percent", "DFS", "Cross-sell share in MTU.", "cross_sell_mtu / total_mtu"),
-  metricRow("spl-tpv-adoption-p2m", "Overall Growth", "KYC %; DFS User %; SPL TPV Adoption in P2M", "SPL TPV Adoption in P2M", "SPL TPV Adoption in P2M", "8.8%", "percent", "SPL", "SPL TPV adoption in P2M.", "spl_tpv_p2m / p2m_tpv"),
-  metricRow("kyced-mtu", "Overall Growth", "KYC %; DFS User %; SPL TPV Adoption in P2M", "KYC-ed % in MTU", "KYC-ed % in MTU", "72.1%", "percent", "KYC", "KYC-ed users as share of MTU.", "kyced_mtu / total_mtu"),
-  metricRow("off-eco-p2m-adt-offline", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADT / Offline", "Off-eco P2M ADT / Offline", "1.85M", "compact", "P2M", "Offline off-ecosystem P2M average daily transactions.", "AVG(daily_txn) WHERE channel='offline'"),
-  metricRow("off-eco-p2m-adt-online", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADT / Online", "Off-eco P2M ADT / Online", "920K", "compact", "P2M", "Online off-ecosystem P2M average daily transactions.", "AVG(daily_txn) WHERE channel='online'"),
-  metricRow("off-eco-p2m-adtpv-offline", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADTPV / Offline", "Off-eco P2M ADTPV / Offline", "SGD 42.6M", "currency", "P2M", "Offline off-ecosystem P2M average daily TPV.", "SUM(tpv) WHERE channel='offline'"),
-  metricRow("off-eco-p2m-adtpv-online", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADTPV / Online", "Off-eco P2M ADTPV / Online", "SGD 19.8M", "currency", "P2M", "Online off-ecosystem P2M average daily TPV.", "SUM(tpv) WHERE channel='online'"),
-  metricRow("gross-wallet-btf", "Cost Reduction", "Wallet & Overall Cost Optimisation", "Gross Wallet BTF as % of TPV", "Gross Wallet BTF as % of TPV", "1.42%", "percent", "Wallet", "Gross wallet BTF as share of TPV.", "gross_wallet_btf / tpv"),
-  metricRow("net-wallet-btf", "Cost Reduction", "Wallet & Overall Cost Optimisation", "Net Wallet BTF as % of TPV", "Net Wallet BTF as % of TPV", "0.86%", "percent", "Wallet", "Net wallet BTF as share of TPV.", "net_wallet_btf / tpv"),
-  metricRow("overall-inbound-btf", "Cost Reduction", "Wallet & Overall Cost Optimisation", "Overall Inbound BTF as % of TPV", "Overall Inbound BTF as % of TPV", "1.18%", "percent", "Wallet", "Overall inbound BTF as share of TPV.", "overall_inbound_btf / tpv"),
-  metricRow("revenue", "ShopeePay PnL Overview", "Revenue", "", "Revenue", "SGD 16.4M", "currency", "PnL", "ShopeePay revenue for current operating month.", "SUM(revenue)"),
-  metricRow("btf", "ShopeePay PnL Overview", "BTF", "", "BTF", "SGD 6.7M", "currency", "PnL", "Bank transfer fee amount.", "SUM(btf)")
+  metricRow("mau", "App Growth", "MAU", "", "", "MAU", "", "compact_number", "App", "Monthly active users across ShopeePay App.", "COUNT(DISTINCT user_id)"),
+  metricRow("mtu", "App Growth", "MTU", "", "", "MTU", "", "compact_number", "App", "Monthly transacting users in App.", "COUNT(DISTINCT user_id) WHERE tx_count > 0"),
+  metricRow("monthly-installs", "App Growth", "App Monthly Installs", "", "", "App Monthly Installs", "", "compact_number", "App", "Monthly completed app installs.", "COUNT(*) FROM installs"),
+  metricRow("app-mtu-mau", "App Growth", "App MTU/MAU %", "", "", "App MTU/MAU %", "", "percent", "App", "MTU divided by MAU.", "mtu / mau"),
+  metricRow("app-mtu-spp-mtu", "App Growth", "App MTU/SPP MTU %", "", "", "App MTU/SPP MTU %", "", "percent", "App", "App MTU contribution to total SPP MTU.", "app_mtu / spp_mtu"),
+  metricRow("app-mau-retention", "App Growth", "App MAU Retention", "", "", "App MAU Retention", "", "percent", "App", "MAU retained from previous period.", "retained_mau / prior_mau"),
+  metricRow("app-mtu-retention", "App Growth", "App MTU Retention", "", "", "App MTU Retention", "", "percent", "App", "MTU retained from previous period.", "retained_mtu / prior_mtu"),
+  metricRow("dau", "App Growth", "DAU", "", "", "DAU", "", "compact_number", "App", "Daily active users.", "COUNT(DISTINCT user_id)"),
+  metricRow("dtu", "App Growth", "DTU", "", "", "DTU", "", "compact_number", "App", "Daily transacting users.", "COUNT(DISTINCT user_id) WHERE tx_count > 0"),
+  metricRow("dau-dtu", "App Growth", "DAU/DTU %", "", "", "DAU/DTU %", "", "percent", "App", "DTU divided by DAU.", "dtu / dau"),
+  metricRow("dau-mau", "App Growth", "DAU/MAU %", "", "", "DAU/MAU %", "", "percent", "App", "DAU divided by MAU.", "dau / mau"),
+  metricRow("total-mtu", "Overall Growth", "Overall SPP MTU", "Total MTU", "", "Total MTU", "", "compact_number", "Overall", "Total monthly transacting users.", "COUNT(DISTINCT user_id)"),
+  metricRow("off-eco-p2m-mtu", "Overall Growth", "Overall SPP MTU", "Off eco P2M MTU", "", "Off eco P2M MTU", "", "compact_number", "P2M", "Off-ecosystem P2M MTU.", "COUNT(DISTINCT user_id) WHERE channel='off_eco_p2m'"),
+  metricRow("total-mtu-share", "Overall Growth", "Overall SPP MTU", "% of total MTU", "", "% of total MTU", "", "percent", "P2M", "Off-eco P2M MTU as share of total MTU.", "off_eco_p2m_mtu / total_mtu"),
+  metricRow("monee-buyer-adoption", "Overall Growth", "Monee MP Buyer Adoption", "", "", "Monee MP Buyer Adoption", "", "percent", "Monee", "Monee marketplace buyer adoption.", "monee_mp_buyers / mp_buyers"),
+  metricRow("spl-spp-seabank-adoption", "Overall Growth", "SPL/SPP/SeaBank MP Buyer Adoption", "", "", "SPL/SPP/SeaBank MP Buyer Adoption", "", "percent", "Financial Services", "Cross-product buyer adoption across SPL, SPP, and SeaBank.", "cross_product_buyers / mp_buyers"),
+  metricRow("monee-gmv-adoption", "Overall Growth", "Monee MP GMV Adoption", "", "", "Monee MP GMV Adoption", "", "percent", "Monee", "Monee marketplace GMV adoption.", "monee_mp_gmv / mp_gmv"),
+  metricRow("cross-sale-mtu", "Overall Growth", "KYC %; DFS User %; SPL TPV Adoption in P2M", "Cross sale in % MTU", "", "Cross sale in % MTU", "", "percent", "DFS", "Cross-sell share in MTU.", "cross_sell_mtu / total_mtu"),
+  metricRow("spl-tpv-adoption-p2m", "Overall Growth", "KYC %; DFS User %; SPL TPV Adoption in P2M", "SPL TPV Adoption in P2M", "", "SPL TPV Adoption in P2M", "", "percent", "SPL", "SPL TPV adoption in P2M.", "spl_tpv_p2m / p2m_tpv"),
+  metricRow("kyced-mtu", "Overall Growth", "KYC %; DFS User %; SPL TPV Adoption in P2M", "KYC-ed % in MTU", "", "KYC-ed % in MTU", "", "percent", "KYC", "KYC-ed users as share of MTU.", "kyced_mtu / total_mtu"),
+  metricRow("off-eco-p2m-adt", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADT", "", "Off-eco P2M ADT", "", "number", "P2M", "Off-ecosystem P2M average daily transactions.", "AVG(daily_txn) WHERE channel IN ('offline','online')"),
+  metricRow("off-eco-p2m-adtpv", "Overall Growth", "P2M ADT - Offline and Online", "Off-eco P2M ADTPV", "", "Off-eco P2M ADTPV", "", "currency", "P2M", "Off-ecosystem P2M average daily TPV.", "SUM(tpv) WHERE channel IN ('offline','online')"),
+  metricRow("gross-wallet-btf", "Cost Reduction", "Wallet & Overall Cost Optimisation", "Gross Wallet BTF as % of TPV", "", "Gross Wallet BTF as % of TPV", "", "percent", "Wallet", "Gross wallet BTF as share of TPV.", "gross_wallet_btf / tpv"),
+  metricRow("net-wallet-btf", "Cost Reduction", "Wallet & Overall Cost Optimisation", "Net Wallet BTF as % of TPV", "", "Net Wallet BTF as % of TPV", "", "percent", "Wallet", "Net wallet BTF as share of TPV.", "net_wallet_btf / tpv"),
+  metricRow("overall-inbound-btf", "Cost Reduction", "Wallet & Overall Cost Optimisation", "Overall Inbound BTF as % of TPV", "", "Overall Inbound BTF as % of TPV", "", "percent", "Wallet", "Overall inbound BTF as share of TPV.", "overall_inbound_btf / tpv"),
+  metricRow("revenue", "ShopeePay PnL Overview", "Revenue", "", "", "Revenue", "", "currency", "PnL", "ShopeePay revenue for current operating month.", "SUM(revenue)"),
+  metricRow("btf", "ShopeePay PnL Overview", "BTF", "", "", "BTF", "", "currency", "PnL", "Bank transfer fee amount.", "SUM(btf)")
 ];
 
 const demoMetricAccessKeys: DemoMetricAccessKey[] = [
@@ -930,9 +1123,16 @@ const defaultMetricSetDraft = {
   name: "",
   owner: "ShopeePay"
 };
+const defaultMetricAccessKeyDraft = {
+  accessMode: "read",
+  email: "qihang.feng@shopee.com",
+  name: "",
+  publicKey: ""
+};
 
 function metricRow(
   id: string,
+  businessDirection: string,
   l1: string,
   l2: string,
   l3: string,
@@ -944,8 +1144,9 @@ function metricRow(
   sql: string
 ): DemoMetricRow {
   return {
-    definition,
-    domain,
+    businessDirection,
+    definition: metricDefinitionText(definition),
+    domain: demoDomainKey(domain),
     id,
     key: `spp_${id.replace(/-/g, "_")}`,
     l1,
@@ -953,26 +1154,496 @@ function metricRow(
     l3,
     name,
     owner: "qihang.feng@shopee.com",
-    read: "ShopeePay",
+    read: "shopeepay-metrics-readers@shopee.com",
     sql,
     updated: "2026-05-24",
     value,
     valueType,
-    write: "Metric Set Admin"
+    write: "qihang.feng@shopee.com"
   };
 }
 
-function MetricsManagementEntrySurface({ productLine, t }: { productLine: ProductLine; t: TFunction }) {
+function demoDomainKey(domain: string): string {
+  const normalized = domain.trim().toLocaleLowerCase();
+  if (["app", "monee", "overall"].includes(normalized)) return "acquire-services";
+  if (["dfs", "financial services", "kyc", "p2m", "spl"].includes(normalized)) return "merchant-services";
+  if (["pnl", "wallet"].includes(normalized)) return "payment-processing";
+  return normalized || "payment-processing";
+}
+
+function splitListText(value: string): string[] {
+  return value
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function metricRowCanRead(row: DemoMetricRow, email: string): boolean {
+  const normalizedEmail = email.trim().toLocaleLowerCase();
+  const readAcl = splitListText(row.read).map((item) => item.toLocaleLowerCase());
+  const writeAcl = splitListText(row.write).map((item) => item.toLocaleLowerCase());
+  return readAcl.length === 0 || readAcl.includes(normalizedEmail) || writeAcl.includes(normalizedEmail);
+}
+
+function metricRowCanWrite(row: DemoMetricRow, email: string): boolean {
+  const normalizedEmail = email.trim().toLocaleLowerCase();
+  return splitListText(row.write).map((item) => item.toLocaleLowerCase()).includes(normalizedEmail);
+}
+
+function shouldUseMetricsApi(): boolean {
+  return import.meta.env.MODE !== "test" && typeof fetch === "function";
+}
+
+function metricSetToDemo(metricSet: MetricSet, tree?: MetricSetTree): DemoMetricSet {
+  return {
+    admin: metricSet.admin_emails.join(", "),
+    id: metricSet.id,
+    name: metricSet.name,
+    owner: metricSet.product_line_key,
+    rowIds: tree ? tree.items.map((item) => item.metric_id) : []
+  };
+}
+
+function metricRowsFromTree(tree: MetricSetTree): DemoMetricRow[] {
+  const metricsById = new Map(tree.metrics.map((metric) => [metric.id, metric]));
+  for (const item of tree.items) {
+    if (item.metric) metricsById.set(item.metric.id, item.metric);
+  }
+  const itemByMetricId = new Map(tree.items.map((item) => [item.metric_id, item]));
+  return [...tree.items]
+    .sort((left, right) => left.sort_order - right.sort_order)
+    .map((item) => {
+      const metric = metricsById.get(item.metric_id);
+      if (!metric) return undefined;
+      const displayName = metricItemDisplayName(item, metric);
+      const parentItem = item.parent_metric_id ? itemByMetricId.get(item.parent_metric_id) : undefined;
+      const parentMetric = parentItem ? metricsById.get(parentItem.metric_id) : undefined;
+      const grandParentItem = parentItem?.parent_metric_id ? itemByMetricId.get(parentItem.parent_metric_id) : undefined;
+      const grandParentMetric = grandParentItem ? metricsById.get(grandParentItem.metric_id) : undefined;
+      const l1 =
+        item.level === "L1"
+          ? displayName
+          : grandParentItem && grandParentMetric
+            ? metricItemDisplayName(grandParentItem, grandParentMetric)
+            : parentItem && parentMetric
+              ? metricItemDisplayName(parentItem, parentMetric)
+              : "";
+      const l2 =
+        item.level === "L2"
+          ? displayName
+          : item.level === "L3" && parentItem && parentMetric
+            ? metricItemDisplayName(parentItem, parentMetric)
+            : "";
+      const l3 = item.level === "L3" ? displayName : "";
+      return {
+        businessDirection: item.rollup_note || metricBusinessDirection(metric),
+        definition: metricDefinitionText(metric.definition_text),
+        domain: metric.domains.join(", "),
+        id: metric.id,
+        key: metric.key,
+        l1,
+        l2,
+        l3,
+        name: metric.name,
+        owner: metric.created_by,
+        read: metric.read_acl.join(", "),
+        sql: metric.definition_sql,
+        updated: formatMetricDate(metric.updated_at),
+        value: metric.current_value,
+        valueType: metric.value_type,
+        write: metric.write_acl.join(", ")
+      } satisfies DemoMetricRow;
+    })
+    .filter((row): row is DemoMetricRow => Boolean(row));
+}
+
+function metricItemDisplayName(item: { display_name_override: string }, metric: Metric): string {
+  return item.display_name_override.trim() || metric.name;
+}
+
+function metricBusinessDirection(metric: Metric): string {
+  const match = /^Business direction:\s*([^.]+)\./i.exec(metric.definition_text);
+  return match?.[1]?.trim() ?? "";
+}
+
+function metricDefinitionText(definition: string): string {
+  return definition.replace(/^Business direction:\s*[^.]+\.\s*/i, "");
+}
+
+function metricAccessKeyToDemo(key: MetricAccessKey): DemoMetricAccessKey {
+  return {
+    created: formatMetricDate(key.created_at),
+    email: key.email,
+    fingerprint: key.fingerprint,
+    id: key.id,
+    lastUsed: key.last_used_at ? formatMetricDate(key.last_used_at) : "Never",
+    name: key.name,
+    scopes: key.scopes
+  };
+}
+
+function metricUpdatesToDemo(updates: MetricUpdate[], metricNames: Map<string, string>): DemoMetricAuditLog[] {
+  return updates.map((update) => ({
+    actor: update.actor_email,
+    at: update.changed_at,
+    id: update.id,
+    metricName: metricNames.get(update.metric_id) ?? update.metric_id,
+    reason: update.reason || update.update_type,
+    source: update.source,
+    type: metricAuditType(update.update_type)
+  }));
+}
+
+function metricAuditType(type: MetricUpdate["update_type"]): DemoMetricAuditLog["type"] {
+  if (type === "value") return "value";
+  if (type === "hierarchy") return "hierarchy";
+  if (type === "status") return "delete";
+  return "definition";
+}
+
+function metricRowLevel(row: DemoMetricRow): "L1" | "L2" | "L3" {
+  if (row.l3.trim()) return "L3";
+  if (row.l2.trim()) return "L2";
+  return "L1";
+}
+
+function metricRowDisplayName(row: DemoMetricRow): string {
+  return row.l3.trim() || row.l2.trim() || row.l1.trim() || row.name.trim();
+}
+
+function metricRowKey(row: DemoMetricRow): string {
+  return row.key.trim() || metricSlug(row.name || metricRowDisplayName(row));
+}
+
+function metricSlug(value: string): string {
+  return value
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/%/g, " pct ")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 96);
+}
+
+function metricRowToMetricInput(row: DemoMetricRow, productLineKey: string, actorEmail: string) {
+  return {
+    product_line_key: productLineKey,
+    key: metricRowKey(row),
+    name: row.name.trim() || metricRowDisplayName(row),
+    definition_text: row.definition.trim(),
+    definition_sql: row.sql.trim(),
+    value_type: row.valueType,
+    domains: splitListText(row.domain),
+    read_acl: splitListText(row.read),
+    write_acl: splitListText(row.write),
+    actor_email: actorEmail,
+    reason: "Metric definition saved from Merge Portal",
+    source: "ui" as const
+  };
+}
+
+function metricSetItemsFromRows(rows: DemoMetricRow[]): MetricSetItemInput[] {
+  return rows.map((row, index) => ({
+    metric_id: row.id,
+    level: metricRowLevel(row),
+    parent_metric_id: findParentMetricId(row, rows),
+    sort_order: index + 1,
+    display_name_override: metricRowDisplayName(row),
+    rollup_note: row.businessDirection.trim()
+  }));
+}
+
+function findParentMetricId(row: DemoMetricRow, rows: DemoMetricRow[]): string | undefined {
+  const l1 = row.l1.trim().toLocaleLowerCase();
+  const l2 = row.l2.trim().toLocaleLowerCase();
+  if (metricRowLevel(row) === "L2") {
+    return rows.find((candidate) => candidate.id !== row.id && candidate.l1.trim().toLocaleLowerCase() === l1 && !candidate.l2.trim() && !candidate.l3.trim())?.id;
+  }
+  if (metricRowLevel(row) === "L3") {
+    return rows.find(
+      (candidate) =>
+        candidate.id !== row.id &&
+        candidate.l1.trim().toLocaleLowerCase() === l1 &&
+        candidate.l2.trim().toLocaleLowerCase() === l2 &&
+        !candidate.l3.trim()
+    )?.id;
+  }
+  return undefined;
+}
+
+function metricTreeFolderKey(level: "L1" | "L2", labels: string[]): string {
+  const normalizedLabels = labels.map((label) => metricSlug(label) || "untitled").join("/");
+  return `metric-tree-${level.toLocaleLowerCase()}-${normalizedLabels}`;
+}
+
+function metricTreeFallbackLabel(level: "L1" | "L2"): string {
+  return `Unassigned ${level}`;
+}
+
+function buildMetricTree(rows: DemoMetricRow[]): DemoMetricTreeNode[] {
+  const l1Nodes: DemoMetricTreeNode[] = [];
+  const l1ByLabel = new Map<string, DemoMetricTreeNode>();
+
+  function getL1Node(row: DemoMetricRow): DemoMetricTreeNode {
+    const label = row.l1.trim() || metricTreeFallbackLabel("L1");
+    const identity = label.toLocaleLowerCase();
+    let node = l1ByLabel.get(identity);
+    if (!node) {
+      node = { children: [], key: metricTreeFolderKey("L1", [label]), label, level: "L1", rows: [] };
+      l1ByLabel.set(identity, node);
+      l1Nodes.push(node);
+    }
+    return node;
+  }
+
+  function getL2Node(parent: DemoMetricTreeNode, row: DemoMetricRow): DemoMetricTreeNode {
+    const label = row.l2.trim() || metricTreeFallbackLabel("L2");
+    const identity = label.toLocaleLowerCase();
+    let node = parent.children.find((candidate) => candidate.label.toLocaleLowerCase() === identity);
+    if (!node) {
+      node = { children: [], key: metricTreeFolderKey("L2", [parent.label, label]), label, level: "L2", rows: [] };
+      parent.children.push(node);
+    }
+    return node;
+  }
+
+  rows.forEach((row) => {
+    const l1Node = getL1Node(row);
+    if (row.l2.trim()) {
+      getL2Node(l1Node, row).rows.push(row);
+      return;
+    }
+    l1Node.rows.push(row);
+  });
+
+  return l1Nodes;
+}
+
+function metricTreeNodeMetricCount(node: DemoMetricTreeNode): number {
+  return node.rows.length + node.children.reduce((total, child) => total + metricTreeNodeMetricCount(child), 0);
+}
+
+function MetricTreeNodeEditor({
+  collapsedKeys,
+  domainOptions,
+  forceExpanded,
+  node,
+  onDelete,
+  onSave,
+  onToggle,
+  onUpdate,
+  t,
+  depth
+}: {
+  collapsedKeys: Set<string>;
+  domainOptions: { key: string; name: string }[];
+  forceExpanded: boolean;
+  node: DemoMetricTreeNode;
+  onDelete: (row: DemoMetricRow) => void;
+  onSave: (row: DemoMetricRow) => void;
+  onToggle: (key: string) => void;
+  onUpdate: (id: string, patch: Partial<DemoMetricRow>) => void;
+  t: TFunction;
+  depth: number;
+}) {
+  const expanded = forceExpanded || !collapsedKeys.has(node.key);
+  const metricCount = metricTreeNodeMetricCount(node);
+
+  return (
+    <div className="metric-tree-node" style={{ "--metric-tree-depth": depth } as CSSProperties}>
+      <div aria-expanded={expanded} aria-label={`${node.level} ${node.label}`} className="metric-tree-folder" role="treeitem">
+        <button
+          aria-label={`${expanded ? "Collapse" : "Expand"} ${node.level} ${node.label}`}
+          className="metric-tree-toggle"
+          onClick={() => onToggle(node.key)}
+          type="button"
+        >
+          {expanded ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
+        </button>
+        <Database size={16} />
+        <span className="metric-tree-level">{node.level}</span>
+        <strong>{node.label}</strong>
+        <span className="metric-tree-count">{metricCount}</span>
+      </div>
+      {expanded ? (
+        <div className="metric-tree-children" role="group">
+          {node.rows.map((row) => (
+            <MetricTreeRowEditor
+              depth={depth + 1}
+              domainOptions={domainOptions}
+              key={row.id}
+              onDelete={onDelete}
+              onSave={onSave}
+              onUpdate={onUpdate}
+              row={row}
+              t={t}
+            />
+          ))}
+          {node.children.map((child) => (
+            <MetricTreeNodeEditor
+              collapsedKeys={collapsedKeys}
+              depth={depth + 1}
+              domainOptions={domainOptions}
+              forceExpanded={forceExpanded}
+              key={child.key}
+              node={child}
+              onDelete={onDelete}
+              onSave={onSave}
+              onToggle={onToggle}
+              onUpdate={onUpdate}
+              t={t}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function MetricTreeRowEditor({
+  depth,
+  domainOptions,
+  onDelete,
+  onSave,
+  onUpdate,
+  row,
+  t
+}: {
+  depth: number;
+  domainOptions: { key: string; name: string }[];
+  onDelete: (row: DemoMetricRow) => void;
+  onSave: (row: DemoMetricRow) => void;
+  onUpdate: (id: string, patch: Partial<DemoMetricRow>) => void;
+  row: DemoMetricRow;
+  t: TFunction;
+}) {
+  return (
+    <article
+      aria-label={`${t("metrics.meta.title")} ${metricRowDisplayName(row)}`}
+      className="metric-tree-row"
+      role="treeitem"
+      style={{ "--metric-tree-depth": depth } as CSSProperties}
+    >
+      <header className="metric-tree-row-head">
+        <div>
+          <Database size={16} />
+          <strong>{row.name}</strong>
+          <code>{row.key}</code>
+        </div>
+        <span className="metric-type-pill">{row.valueType}</span>
+        <span className="metric-tree-updated">{t("metrics.table.updated")}: {row.updated}</span>
+        <div className="metric-row-actions">
+          <button aria-label={`Save ${row.name}`} className="icon-button" onClick={() => onSave(row)} type="button">
+            <Save size={14} />
+          </button>
+          <button aria-label={`Delete ${row.name}`} className="icon-danger-button" onClick={() => onDelete(row)} type="button">
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </header>
+      <div className="metric-tree-row-grid">
+        <label>
+          <span>{t("metrics.table.metric")}</span>
+          <input aria-label={`${row.name} name`} className="metric-cell-input strong" onChange={(event) => onUpdate(row.id, { name: event.target.value })} value={row.name} />
+        </label>
+        <label>
+          <span>{t("metrics.table.key")}</span>
+          <input aria-label={`${row.name} key`} className="metric-cell-input" onChange={(event) => onUpdate(row.id, { key: event.target.value })} value={row.key} />
+        </label>
+        <label>
+          <span>{t("metrics.table.type")}</span>
+          <select
+            aria-label={`${row.name} value type`}
+            className="metric-cell-input"
+            onChange={(event) => onUpdate(row.id, { valueType: event.currentTarget.value as MetricValueType })}
+            value={row.valueType}
+          >
+            {metricValueTypeOptions.map((valueType) => <option key={valueType} value={valueType}>{valueType}</option>)}
+          </select>
+        </label>
+        <label>
+          <span>{t("metrics.table.domain")}</span>
+          <select
+            aria-label={`${row.name} domains`}
+            className="metric-cell-input"
+            multiple
+            onChange={(event) =>
+              onUpdate(row.id, {
+                domain: Array.from(event.currentTarget.selectedOptions).map((option) => option.value).join(", ")
+              })
+            }
+            value={splitListText(row.domain)}
+          >
+            {domainOptions.map((domain) => <option key={domain.key} value={domain.key}>{domain.name}</option>)}
+          </select>
+        </label>
+        <label>
+          <span>{t("metrics.table.readAcl")}</span>
+          <input aria-label={`${row.name} read ACL`} className="metric-cell-input" onChange={(event) => onUpdate(row.id, { read: event.target.value })} value={row.read} />
+        </label>
+        <label>
+          <span>{t("metrics.table.writeAcl")}</span>
+          <input aria-label={`${row.name} write ACL`} className="metric-cell-input" onChange={(event) => onUpdate(row.id, { write: event.target.value })} value={row.write} />
+        </label>
+        <label className="metric-tree-wide-field">
+          <span>{t("metrics.table.definition")}</span>
+          <textarea aria-label={`${row.name} definition`} className="metric-cell-input metric-definition-textarea" onChange={(event) => onUpdate(row.id, { definition: event.target.value })} value={row.definition} />
+        </label>
+        <label className="metric-tree-wide-field">
+          <span>{t("metrics.table.sql")}</span>
+          <textarea aria-label={`${row.name} SQL`} className="metric-cell-input metric-sql-textarea" onChange={(event) => onUpdate(row.id, { sql: event.target.value })} value={row.sql} />
+        </label>
+      </div>
+    </article>
+  );
+}
+
+function formatMetricDate(value: string): string {
+  if (!value) return "";
+  return value.slice(0, 10);
+}
+
+function MetricsManagementEntrySurface({
+  authUser,
+  domains,
+  productLine,
+  t
+}: {
+  authUser: AuthUser | null;
+  domains: TopicGroup[];
+  productLine: ProductLine;
+  t: TFunction;
+}) {
   const [activeTab, setActiveTab] = useState<MetricsProductTab>("sets");
   const [rows, setRows] = useState<DemoMetricRow[]>(demoMetricRows);
   const [metricSets, setMetricSets] = useState<DemoMetricSet[]>(defaultMetricSets);
   const [selectedMetricSetId, setSelectedMetricSetId] = useState(defaultMetricSetId);
   const [createMetricSetOpen, setCreateMetricSetOpen] = useState(false);
   const [metricSetDraft, setMetricSetDraft] = useState(defaultMetricSetDraft);
+  const [createAccessKeyOpen, setCreateAccessKeyOpen] = useState(false);
+  const [accessKeyDraft, setAccessKeyDraft] = useState(defaultMetricAccessKeyDraft);
+  const [metricNotice, setMetricNotice] = useState("");
   const [query, setQuery] = useState("");
   const [keys, setKeys] = useState<DemoMetricAccessKey[]>(demoMetricAccessKeys);
+  const [auditLogs, setAuditLogs] = useState<DemoMetricAuditLog[]>([]);
   const [dirty, setDirty] = useState(false);
-  const selectedMetricSet = metricSets.find((metricSet) => metricSet.id === selectedMetricSetId) ?? metricSets[0];
+  const [metricsApiReady, setMetricsApiReady] = useState(false);
+  const [metricsLoading, setMetricsLoading] = useState(false);
+  const currentUserEmail = authUser?.email ?? productLine.superAdminEmail;
+  const domainOptions = useMemo(
+    () => domains.filter((domain) => domain.level === "L1").map((domain) => ({ key: domain.key, name: domain.name })),
+    [domains]
+  );
+  const selectedMetricSet =
+    metricSets.find((metricSet) => metricSet.id === selectedMetricSetId) ??
+    metricSets[0] ?? {
+      admin: "",
+      id: "",
+      name: "",
+      owner: productLine.name,
+      rowIds: []
+    };
   const selectedRows = useMemo(() => {
     const allowedIds = new Set(selectedMetricSet.rowIds);
     return rows.filter((row) => allowedIds.has(row.id));
@@ -982,18 +1653,296 @@ function MetricsManagementEntrySurface({ productLine, t }: { productLine: Produc
     const normalizedQuery = query.trim().toLowerCase();
     if (!normalizedQuery) return selectedRows;
     return selectedRows.filter((row) =>
-      [row.l1, row.l2, row.l3, row.name, row.key, row.domain, row.value, row.definition]
+      [row.businessDirection, row.l1, row.l2, row.l3, row.name, row.key, row.domain, row.value, row.definition]
         .join(" ")
         .toLowerCase()
         .includes(normalizedQuery)
     );
   }, [query, selectedRows]);
 
-  function updateMetricValue(id: string, value: string) {
-    setRows((current) =>
-      current.map((row) => (row.id === id ? { ...row, value, updated: "Unsaved" } : row))
-    );
+  const readableRows = useMemo(() => visibleRows.filter((row) => metricRowCanRead(row, currentUserEmail)), [currentUserEmail, visibleRows]);
+  const metricTree = useMemo(() => buildMetricTree(visibleRows), [visibleRows]);
+  const [collapsedMetricTreeKeys, setCollapsedMetricTreeKeys] = useState<Set<string>>(() => new Set());
+  const forceExpandedMetricTree = query.trim().length > 0;
+
+  useEffect(() => {
+    setCollapsedMetricTreeKeys(new Set());
+  }, [selectedMetricSetId]);
+
+  function toggleMetricTreeNode(key: string) {
+    setCollapsedMetricTreeKeys((current) => {
+      const next = new Set(current);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+      }
+      return next;
+    });
+  }
+
+  async function reloadMetricsWorkspace(options: { keepNotice?: boolean } = {}) {
+    if (!shouldUseMetricsApi()) return;
+    setMetricsLoading(true);
+    try {
+      const nextSets = await loadMetricSets(currentUserEmail, { product_line_key: productLine.name, status: "active" });
+      const trees = await Promise.all(nextSets.map((metricSet) => loadMetricSetTree(currentUserEmail, metricSet.id)));
+      const nextRows = trees.flatMap(metricRowsFromTree);
+      const metricNames = new Map(nextRows.map((row) => [row.id, row.name]));
+      const nextKeys = await loadMetricAccessKeys(currentUserEmail, { include_revoked: true });
+      const nextAuditLog = await loadMetricAuditLog(currentUserEmail);
+      setMetricSets(trees.map((tree) => metricSetToDemo(tree.metric_set, tree)));
+      setRows(nextRows);
+      setSelectedMetricSetId((current) => (trees.some((tree) => tree.metric_set.id === current) ? current : trees[0]?.metric_set.id ?? ""));
+      setKeys(nextKeys.map(metricAccessKeyToDemo));
+      setAuditLogs(metricUpdatesToDemo(nextAuditLog, metricNames));
+      setDirty(false);
+      setMetricsApiReady(true);
+      if (!options.keepNotice) setMetricNotice("");
+    } catch (error) {
+      setMetricsApiReady(false);
+      setMetricNotice(error instanceof Error ? `Metrics API unavailable: ${error.message}` : "Metrics API unavailable");
+    } finally {
+      setMetricsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!shouldUseMetricsApi()) return undefined;
+    setMetricsLoading(true);
+    Promise.resolve()
+      .then(async () => {
+        const nextSets = await loadMetricSets(currentUserEmail, { product_line_key: productLine.name, status: "active" });
+        const trees = await Promise.all(nextSets.map((metricSet) => loadMetricSetTree(currentUserEmail, metricSet.id)));
+        const nextRows = trees.flatMap(metricRowsFromTree);
+        const metricNames = new Map(nextRows.map((row) => [row.id, row.name]));
+        const nextKeys = await loadMetricAccessKeys(currentUserEmail, { include_revoked: true });
+        const nextAuditLog = await loadMetricAuditLog(currentUserEmail);
+        if (cancelled) return;
+        setMetricSets(trees.map((tree) => metricSetToDemo(tree.metric_set, tree)));
+        setRows(nextRows);
+        setSelectedMetricSetId((current) => (trees.some((tree) => tree.metric_set.id === current) ? current : trees[0]?.metric_set.id ?? ""));
+        setKeys(nextKeys.map(metricAccessKeyToDemo));
+        setAuditLogs(metricUpdatesToDemo(nextAuditLog, metricNames));
+        setDirty(false);
+        setMetricsApiReady(true);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        setMetricsApiReady(false);
+        setMetricNotice(error instanceof Error ? `Metrics API unavailable: ${error.message}` : "Metrics API unavailable");
+      })
+      .finally(() => {
+        if (!cancelled) setMetricsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserEmail, productLine.name]);
+
+  function recordMetricAudit(input: {
+    metadata?: Record<string, unknown>;
+    objectId: string;
+    objectType: string;
+    targetName: string;
+    type: DemoMetricAuditLog["type"];
+    reason: string;
+  }) {
+    const occurredAt = new Date().toISOString();
+    setAuditLogs((current) => [
+      {
+        actor: currentUserEmail,
+        at: occurredAt,
+        id: `metric-audit-${Date.now()}-${input.objectId}`,
+        metricName: input.targetName,
+        reason: input.reason,
+        source: "manual",
+        type: input.type
+      },
+      ...current
+    ]);
+    recordPortalEvent({
+      action: `metric.${input.type}`,
+      actorEmail: currentUserEmail,
+      category: "metric",
+      level: "info",
+      objectId: input.objectId,
+      objectType: input.objectType,
+      productLineKey: productLine.key,
+      result: "success",
+      sourceSystem: "merge_portal",
+      metadata: {
+        reason: input.reason,
+        targetName: input.targetName,
+        ...input.metadata
+      }
+    });
+  }
+
+  function recordAudit(row: DemoMetricRow, type: DemoMetricAuditLog["type"], reason: string, metadata?: Record<string, unknown>) {
+    recordMetricAudit({
+      metadata,
+      objectId: row.id,
+      objectType: "metric",
+      reason,
+      targetName: row.name,
+      type
+    });
+  }
+
+  function updateMetricRowField(id: string, patch: Partial<DemoMetricRow>) {
+    setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch, updated: "Unsaved" } : row)));
     setDirty(true);
+  }
+
+  function validateMetricDefinition(row: DemoMetricRow): string {
+    if (!row.name.trim()) return t("metrics.validation.nameRequired");
+    if (!row.l1.trim() && (row.l2.trim() || row.l3.trim())) return t("metrics.validation.l1Required");
+    if (!row.l2.trim() && row.l3.trim()) return t("metrics.validation.l2Required");
+    if (!row.write.trim()) return t("metrics.validation.writeRequired");
+    const validDomains = new Set(domainOptions.map((domain) => domain.key));
+    const rowDomains = splitListText(row.domain);
+    if (rowDomains.length === 0) return t("metrics.validation.domainRequired");
+    if (rowDomains.some((domain) => !validDomains.has(domain))) return t("metrics.validation.domainInvalid");
+    return "";
+  }
+
+  function validateHierarchyRows(nextRows: DemoMetricRow[]): string {
+    const draft = nextRows.find((candidate) => candidate.isDraft);
+    if (draft) return `Save metric definition first: ${draft.name}`;
+    const missingParent = nextRows.find(
+      (candidate) =>
+        (metricRowLevel(candidate) === "L2" || metricRowLevel(candidate) === "L3") &&
+        !findParentMetricId(candidate, nextRows)
+    );
+    if (missingParent) return `Missing parent row for ${missingParent.name}. Save the parent L1/L2 metric in this set first.`;
+    return "";
+  }
+
+  async function saveMetricDefinition(row: DemoMetricRow) {
+    const error = validateMetricDefinition(row);
+    if (error) {
+      setMetricNotice(error);
+      return;
+    }
+    if (metricsApiReady) {
+      try {
+        const input = metricRowToMetricInput(row, productLine.name, currentUserEmail);
+        const { product_line_key: _productLineKey, ...metricPatch } = input;
+        const savedMetric = row.isDraft
+          ? await createMetric(currentUserEmail, input)
+          : await updateMetric(currentUserEmail, row.id, metricPatch);
+        const nextRowsForHierarchy = selectedRows.map((candidate) =>
+          candidate.id === row.id
+            ? { ...candidate, id: savedMetric.id, key: savedMetric.key, isDraft: false, name: savedMetric.name }
+            : candidate
+        );
+        const hierarchyError = validateHierarchyRows(nextRowsForHierarchy);
+        if (hierarchyError) {
+          setMetricNotice(hierarchyError);
+          await reloadMetricsWorkspace({ keepNotice: true });
+          return;
+        }
+        if (selectedMetricSet.id) {
+          await saveMetricSetItems(currentUserEmail, selectedMetricSet.id, metricSetItemsFromRows(nextRowsForHierarchy));
+        }
+        setMetricNotice(t("metrics.validation.saved"));
+        await reloadMetricsWorkspace({ keepNotice: true });
+      } catch (apiError) {
+        setMetricNotice(apiError instanceof Error ? apiError.message : t("metrics.validation.domainInvalid"));
+      }
+      return;
+    }
+    setRows((current) => current.map((candidate) => (candidate.id === row.id ? { ...candidate, updated: "2026-05-24" } : candidate)));
+    setMetricNotice(t("metrics.validation.saved"));
+    recordAudit(row, "definition", "Metric definition saved", {
+      domain: row.domain,
+      readAcl: row.read,
+      writeAcl: row.write
+    });
+    setDirty(false);
+  }
+
+  async function deleteMetricRow(row: DemoMetricRow) {
+    if (!window.confirm(t("metrics.confirm.deleteMetric"))) return;
+    if (metricsApiReady && !row.isDraft) {
+      try {
+        await deleteMetric(currentUserEmail, row.id);
+        setMetricNotice(t("metrics.validation.deleted"));
+        await reloadMetricsWorkspace({ keepNotice: true });
+      } catch (apiError) {
+        setMetricNotice(apiError instanceof Error ? apiError.message : t("metrics.validation.domainInvalid"));
+      }
+      return;
+    }
+    setRows((current) => current.filter((candidate) => candidate.id !== row.id));
+    setMetricSets((current) =>
+      current.map((metricSet) => ({ ...metricSet, rowIds: metricSet.rowIds.filter((rowId) => rowId !== row.id) }))
+    );
+    setMetricNotice(t("metrics.validation.deleted"));
+    recordAudit(row, "delete", "Metric deleted");
+    setDirty(true);
+  }
+
+  async function deleteMetricSet(metricSet: DemoMetricSet) {
+    if (!window.confirm(t("metrics.confirm.deleteMetricSet"))) return;
+    if (metricsApiReady) {
+      try {
+        await deleteMetricSetRecord(currentUserEmail, metricSet.id);
+        setMetricNotice(t("metrics.validation.setDeleted"));
+        await reloadMetricsWorkspace({ keepNotice: true });
+      } catch (apiError) {
+        setMetricNotice(apiError instanceof Error ? apiError.message : t("metrics.validation.domainInvalid"));
+      }
+      return;
+    }
+    const nextMetricSets = metricSets.filter((candidate) => candidate.id !== metricSet.id);
+    setMetricSets(nextMetricSets);
+    if (metricSet.id === selectedMetricSetId) setSelectedMetricSetId(nextMetricSets[0]?.id ?? "");
+    recordMetricAudit({
+      metadata: {
+        owner: metricSet.owner,
+        rowCount: metricSet.rowIds.length
+      },
+      objectId: metricSet.id,
+      objectType: "metric_set",
+      reason: "Metric Set deleted",
+      targetName: metricSet.name,
+      type: "delete"
+    });
+    setMetricNotice(t("metrics.validation.setDeleted"));
+    setDirty(true);
+  }
+
+  function updateMetricValue(row: DemoMetricRow, value: string) {
+    updateMetricRowField(row.id, { value });
+  }
+
+  async function saveMetricValue(row: DemoMetricRow) {
+    if (!metricRowCanWrite(row, currentUserEmail)) {
+      setMetricNotice(t("metrics.validation.writeDenied"));
+      return;
+    }
+    if (metricsApiReady && !row.isDraft) {
+      try {
+        await updateMetricValueRecord(currentUserEmail, row.id, {
+          current_value: row.value,
+          current_value_raw: row.value,
+          reason: "Manual metric value update from Merge Portal",
+          source: "ui"
+        });
+        setMetricNotice(t("metrics.validation.valueSaved"));
+        await reloadMetricsWorkspace({ keepNotice: true });
+      } catch (apiError) {
+        setMetricNotice(apiError instanceof Error ? apiError.message : t("metrics.validation.writeDenied"));
+      }
+      return;
+    }
+    setRows((current) => current.map((candidate) => (candidate.id === row.id ? { ...candidate, updated: "2026-05-24" } : candidate)));
+    setMetricNotice(t("metrics.validation.valueSaved"));
+    recordAudit(row, "value", "Metric value updated");
+    setDirty(false);
   }
 
   function addMetricRow() {
@@ -1003,19 +1952,22 @@ function MetricsManagementEntrySurface({ productLine, t }: { productLine: Produc
       "Overall Growth",
       "New metric",
       "",
+      "",
       "New metric",
       "0",
       "number",
-      "ShopeePay",
+      domainOptions[0]?.key ?? "",
       "Define the metric口径 before production use.",
       "-- SQL口径 to be added"
     );
+    nextRow.isDraft = true;
     setRows((current) => [...current, nextRow]);
     setMetricSets((current) =>
       current.map((metricSet) =>
         metricSet.id === selectedMetricSetId ? { ...metricSet, rowIds: [...metricSet.rowIds, id] } : metricSet
       )
     );
+    recordAudit(nextRow, "create", "Metric draft row added", { metricSetId: selectedMetricSetId });
     setDirty(true);
   }
 
@@ -1028,7 +1980,7 @@ function MetricsManagementEntrySurface({ productLine, t }: { productLine: Produc
     setCreateMetricSetOpen(true);
   }
 
-  function createMetricSet() {
+  async function createMetricSet() {
     const id = `metric-set-${Date.now()}`;
     const nextMetricSet: DemoMetricSet = {
       admin: metricSetDraft.admin.trim() || "qihang.feng@shopee.com",
@@ -1038,28 +1990,162 @@ function MetricsManagementEntrySurface({ productLine, t }: { productLine: Produc
       rowIds: []
     };
     if (!nextMetricSet.name) return;
+    if (metricsApiReady) {
+      try {
+        await createMetricSetRecord(currentUserEmail, {
+          product_line_key: productLine.name,
+          key: metricSlug(nextMetricSet.name),
+          name: nextMetricSet.name,
+          description: `Owner: ${nextMetricSet.owner}`,
+          admin_emails: splitListText(nextMetricSet.admin)
+        });
+        setCreateMetricSetOpen(false);
+        setMetricSetDraft(defaultMetricSetDraft);
+        setMetricNotice(t("metrics.createSet.created"));
+        await reloadMetricsWorkspace({ keepNotice: true });
+      } catch (apiError) {
+        setMetricNotice(apiError instanceof Error ? apiError.message : t("metrics.validation.domainInvalid"));
+      }
+      return;
+    }
     setMetricSets((current) => [...current, nextMetricSet]);
     setSelectedMetricSetId(id);
     setQuery("");
     setCreateMetricSetOpen(false);
     setMetricSetDraft(defaultMetricSetDraft);
+    recordMetricAudit({
+      metadata: {
+        admin: nextMetricSet.admin,
+        owner: nextMetricSet.owner
+      },
+      objectId: nextMetricSet.id,
+      objectType: "metric_set",
+      reason: "Metric Set created",
+      targetName: nextMetricSet.name,
+      type: "create"
+    });
     setDirty(true);
   }
 
-  function createAccessKey() {
+  function openAccessKeyCreateDialog() {
+    setAccessKeyDraft({
+      accessMode: "read",
+      email: "qihang.feng@shopee.com",
+      name: "",
+      publicKey: ""
+    });
+    setCreateAccessKeyOpen(true);
+  }
+
+  async function createAccessKey() {
     const nextIndex = keys.length + 1;
-    setKeys((current) => [
-      {
-        created: "2026-05-24",
-        email: "qihang.feng@shopee.com",
-        fingerprint: `SHA256:SPPMetricKey${nextIndex}`,
-        id: `metric-key-${Date.now()}`,
-        lastUsed: "Never",
-        name: `Metrics API Key ${nextIndex}`,
-        scopes: ["metric:read", "metric_set:read"]
+    if (!accessKeyDraft.name.trim() || !accessKeyDraft.email.trim() || !accessKeyDraft.publicKey.trim()) return;
+    const scopes: MetricAccessKeyScope[] =
+      accessKeyDraft.accessMode === "write"
+        ? ["metric:read", "metric:write", "metric_set:read", "metric_set:write"]
+        : ["metric:read", "metric_set:read"];
+    if (metricsApiReady) {
+      try {
+        await createMetricAccessKey(currentUserEmail, {
+          email: accessKeyDraft.email.trim(),
+          name: accessKeyDraft.name.trim(),
+          public_key: accessKeyDraft.publicKey.trim(),
+          scopes
+        });
+        setCreateAccessKeyOpen(false);
+        setAccessKeyDraft(defaultMetricAccessKeyDraft);
+        await reloadMetricsWorkspace();
+      } catch (apiError) {
+        setMetricNotice(apiError instanceof Error ? apiError.message : t("metrics.validation.domainInvalid"));
+      }
+      return;
+    }
+    const nextKey: DemoMetricAccessKey = {
+      created: "2026-05-24",
+      email: accessKeyDraft.email.trim(),
+      fingerprint: `SHA256:SPPMetricKey${nextIndex}${accessKeyDraft.publicKey.trim().slice(-4)}`,
+      id: `metric-key-${Date.now()}`,
+      lastUsed: "Never",
+      name: accessKeyDraft.name.trim(),
+      scopes
+    };
+    setKeys((current) => [nextKey, ...current]);
+    recordMetricAudit({
+      metadata: {
+        email: nextKey.email,
+        fingerprint: nextKey.fingerprint,
+        scopes: nextKey.scopes
       },
-      ...current
-    ]);
+      objectId: nextKey.id,
+      objectType: "metric_access_key",
+      reason: "Metric access key created",
+      targetName: nextKey.name,
+      type: "access_key"
+    });
+    setCreateAccessKeyOpen(false);
+    setAccessKeyDraft(defaultMetricAccessKeyDraft);
+  }
+
+  async function deleteAccessKey(id: string) {
+    const deleted = keys.find((key) => key.id === id);
+    if (metricsApiReady) {
+      try {
+        await revokeMetricAccessKey(currentUserEmail, id);
+        await reloadMetricsWorkspace();
+      } catch (apiError) {
+        setMetricNotice(apiError instanceof Error ? apiError.message : t("metrics.validation.domainInvalid"));
+      }
+      return;
+    }
+    setKeys((current) => current.filter((key) => key.id !== id));
+    if (deleted) {
+      recordMetricAudit({
+        metadata: {
+          email: deleted.email,
+          fingerprint: deleted.fingerprint,
+          scopes: deleted.scopes
+        },
+        objectId: deleted.id,
+        objectType: "metric_access_key",
+        reason: "Metric access key deleted",
+        targetName: deleted.name,
+        type: "access_key"
+      });
+    }
+  }
+
+  async function saveMetricHierarchy() {
+    const hierarchyError = validateHierarchyRows(selectedRows);
+    if (hierarchyError) {
+      setMetricNotice(hierarchyError);
+      return;
+    }
+    if (metricsApiReady && selectedMetricSet.id) {
+      try {
+        await saveMetricSetItems(currentUserEmail, selectedMetricSet.id, metricSetItemsFromRows(selectedRows));
+        setMetricNotice(t("metrics.validation.saved"));
+        await reloadMetricsWorkspace({ keepNotice: true });
+      } catch (apiError) {
+        setMetricNotice(apiError instanceof Error ? apiError.message : t("metrics.validation.domainInvalid"));
+      }
+      return;
+    }
+    setDirty(false);
+    recordMetricAudit({
+      metadata: {
+        metricSetId: selectedMetricSet.id,
+        rowCount: selectedMetricSet.rowIds.length
+      },
+      objectId: selectedMetricSet.id || productLine.key,
+      objectType: "metric_hierarchy",
+      reason: "Metric hierarchy saved",
+      targetName: selectedMetricSet.name || productLine.name,
+      type: "hierarchy"
+    });
+  }
+
+  function accessModeLabel(scopes: string[]) {
+    return scopes.includes("metric:write") || scopes.includes("metric_set:write") ? t("metrics.keys.modeReadWrite") : t("metrics.keys.modeReadOnly");
   }
 
   return (
@@ -1073,15 +2159,16 @@ function MetricsManagementEntrySurface({ productLine, t }: { productLine: Produc
         <div className="metrics-workspace-summary">
           <span><strong>{selectedRows.length}</strong>{t("metrics.summary.metrics")}</span>
           <span><strong>{metricSets.length}</strong>{t("metrics.summary.sets")}</span>
-          <span className={dirty ? "dirty" : ""}>{dirty ? t("metrics.summary.unsaved") : t("metrics.summary.saved")}</span>
+          <span className={dirty ? "dirty" : ""}>{metricsLoading ? "Syncing" : dirty ? t("metrics.summary.unsaved") : t("metrics.summary.saved")}</span>
         </div>
       </header>
 
       <div className="metrics-product-tabs" role="tablist" aria-label="Metrics sections">
         {[
           ["sets", t("metrics.tab.sets")],
-          ["registry", t("metrics.tab.registry")],
-          ["keys", t("metrics.tab.keys")]
+          ["values", t("metrics.tab.values")],
+          ["keys", t("metrics.tab.keys")],
+          ["audit", t("metrics.tab.audit")]
         ].map(([tab, label]) => (
           <button
             aria-selected={activeTab === tab}
@@ -1095,25 +2182,38 @@ function MetricsManagementEntrySurface({ productLine, t }: { productLine: Produc
           </button>
         ))}
       </div>
+      {metricNotice ? <div className="metrics-inline-notice">{metricNotice}</div> : null}
 
       {activeTab === "sets" ? (
         <div className="metrics-management-layout">
           <aside className="metric-set-sidebar">
             {metricSets.map((metricSet) => (
-              <button
+              <div
                 className={`metric-set-card ${metricSet.id === selectedMetricSetId ? "active" : ""}`}
                 key={metricSet.id}
-                onClick={() => setSelectedMetricSetId(metricSet.id)}
-                type="button"
               >
-                <span>{t("metrics.set.owner")}: {metricSet.owner}</span>
-                <h3>{metricSet.name}</h3>
-                <p>{t("metrics.set.admin")}: {metricSet.admin}</p>
-                <div className="metric-set-stats">
-                  <strong>{metricSet.rowIds.length}</strong>
-                  <span>L1 / L2 / L3</span>
-                </div>
-              </button>
+                <button
+                  className="metric-set-select"
+                  onClick={() => setSelectedMetricSetId(metricSet.id)}
+                  type="button"
+                >
+                  <span>{t("metrics.set.owner")}: {metricSet.owner}</span>
+                  <h3>{metricSet.name}</h3>
+                  <p>{t("metrics.set.admin")}: {metricSet.admin}</p>
+                  <div className="metric-set-stats">
+                    <strong>{metricSet.rowIds.length}</strong>
+                    <span>L1 / L2 / L3</span>
+                  </div>
+                </button>
+                <button
+                  aria-label={`Delete metric set ${metricSet.name}`}
+                  className="metric-set-delete"
+                  onClick={() => deleteMetricSet(metricSet)}
+                  type="button"
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
             ))}
             <button className="secondary-button" onClick={openMetricSetCreateDialog} type="button">
               <Plus size={14} />
@@ -1136,114 +2236,146 @@ function MetricsManagementEntrySurface({ productLine, t }: { productLine: Produc
                 <Plus size={14} />
                 {t("metrics.action.addRow")}
               </button>
-              <button className="primary-button" disabled={!dirty} onClick={() => setDirty(false)} type="button">
+              <button className="primary-button" disabled={!dirty} onClick={saveMetricHierarchy} type="button">
                 <Save size={14} />
                 {t("metrics.action.saveHierarchy")}
               </button>
             </div>
 
-            <div className="metrics-table-wrap">
-              <table className="metrics-hierarchy-table" aria-label="ShopeePay metrics hierarchy">
-                <thead>
-                  <tr>
-                    <th>{t("metrics.table.l1")}</th>
-                    <th>{t("metrics.table.l2")}</th>
-                    <th>{t("metrics.table.l3")}</th>
-                    <th>{t("metrics.table.metric")}</th>
-                    <th>{t("metrics.table.value")}</th>
-                    <th>{t("metrics.table.type")}</th>
-                    <th>{t("metrics.table.domain")}</th>
-                    <th>{t("metrics.table.permission")}</th>
-                    <th>{t("metrics.table.updated")}</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleRows.length > 0 ? visibleRows.map((row) => (
-                    <tr key={row.id}>
-                      <td><strong>{row.l1}</strong></td>
-                      <td>{row.l2}</td>
-                      <td>{row.l3 || "-"}</td>
-                      <td>
-                        <div className="metric-name-cell">
-                          <strong>{row.name}</strong>
-                          <code>{row.key}</code>
-                        </div>
-                      </td>
-                      <td>
-                        <input
-                          aria-label={`${row.name} value`}
-                          className="metric-value-input"
-                          onChange={(event) => updateMetricValue(row.id, event.target.value)}
-                          value={row.value}
-                        />
-                      </td>
-                      <td><span className="metric-type-pill">{row.valueType}</span></td>
-                      <td>{row.domain}</td>
-                      <td>
-                        <div className="metric-permission-cell">
-                          <span>R: {row.read}</span>
-                          <span>W: {row.write}</span>
-                        </div>
-                      </td>
-                      <td>{row.updated}</td>
-                    </tr>
-                  )) : (
-                    <tr className="metrics-empty-row">
-                      <td colSpan={9}>{t("metrics.emptySet")}</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+            <div className="metrics-tree-wrap">
+              {metricTree.length > 0 ? (
+                <div aria-label="ShopeePay metrics hierarchy" className="metrics-hierarchy-tree" role="tree">
+                  {metricTree.map((node) => (
+                    <MetricTreeNodeEditor
+                      collapsedKeys={collapsedMetricTreeKeys}
+                      depth={0}
+                      domainOptions={domainOptions}
+                      forceExpanded={forceExpandedMetricTree}
+                      key={node.key}
+                      node={node}
+                      onDelete={deleteMetricRow}
+                      onSave={saveMetricDefinition}
+                      onToggle={toggleMetricTreeNode}
+                      onUpdate={updateMetricRowField}
+                      t={t}
+                    />
+                  ))}
+                </div>
+              ) : (
+                <div className="metrics-empty-row">{t("metrics.emptySet")}</div>
+              )}
             </div>
           </main>
         </div>
-      ) : activeTab === "registry" ? (
+      ) : activeTab === "values" ? (
         <section className="metrics-registry-panel">
           <div className="metrics-toolbar">
-            <h3>{t("metrics.registry.title")}</h3>
+            <h3>{t("metrics.values.title")}</h3>
             <label className="metrics-search">
               <Search size={15} />
               <input aria-label={t("metrics.search")} onChange={(event) => setQuery(event.target.value)} placeholder={t("metrics.search")} value={query} />
             </label>
           </div>
           <div className="metrics-registry-list">
-            {visibleRows.map((row) => (
+            {readableRows.map((row) => (
               <article className="metric-definition-card" key={row.id}>
                 <div>
                   <strong>{row.name}</strong>
                   <code>{row.key}</code>
                 </div>
                 <p>{row.definition}</p>
-                <pre>{row.sql}</pre>
-                <span>{row.domain} · {row.owner}</span>
+                <div className="metric-value-editor">
+                  <label>
+                    <span>{t("metrics.values.current")}</span>
+                    <input
+                      aria-label={`${row.name} current value`}
+                      disabled={!metricRowCanWrite(row, currentUserEmail)}
+                      onChange={(event) => updateMetricValue(row, event.target.value)}
+                      placeholder={t("metrics.values.notSet")}
+                      value={row.value}
+                    />
+                  </label>
+                  <button
+                    className="secondary-button"
+                    disabled={!metricRowCanWrite(row, currentUserEmail)}
+                    onClick={() => saveMetricValue(row)}
+                    type="button"
+                  >
+                    <Save size={14} />
+                    {t("metrics.values.save")}
+                  </button>
+                </div>
+                <span>{row.domain} · {metricRowCanWrite(row, currentUserEmail) ? t("metrics.values.canWrite") : t("metrics.values.readOnly")}</span>
               </article>
             ))}
           </div>
         </section>
+      ) : activeTab === "audit" ? (
+        <section className="metrics-registry-panel">
+          <div className="metrics-toolbar">
+            <h3>{t("metrics.audit.title")}</h3>
+            <span className="metric-table-count">{auditLogs.length}</span>
+          </div>
+          <div className="metrics-registry-list">
+            {auditLogs.length > 0 ? auditLogs.map((log) => (
+              <article className="metric-definition-card" key={log.id}>
+                <div>
+                  <strong>{log.metricName}</strong>
+                  <span className="metric-type-pill">{log.type}</span>
+                </div>
+                <p>{log.reason}</p>
+                <span>{log.actor} · {log.source} · {log.at}</span>
+              </article>
+            )) : (
+              <div className="metrics-empty-audit">{t("metrics.audit.empty")}</div>
+            )}
+          </div>
+        </section>
       ) : (
         <section className="metrics-keys-panel">
-          <div className="metrics-toolbar">
-            <h3>{t("metrics.keys.title")}</h3>
-            <button className="primary-button" onClick={createAccessKey} type="button">
+          <header className="metric-keys-github-header">
+            <div>
+              <h2>{t("metrics.keys.title")}</h2>
+              <p>{t("metrics.keys.description")}</p>
+            </div>
+            <button className="github-green-button" onClick={openAccessKeyCreateDialog} type="button">
               <Plus size={14} />
               {t("metrics.keys.create")}
             </button>
+          </header>
+          <div className="metric-authentication-heading">
+            <h3>{t("metrics.keys.authentication")}</h3>
           </div>
-          <div className="metrics-access-key-list">
+          <div className="metric-ssh-key-list">
             {keys.map((key) => (
-              <article className="metric-access-key-card" key={key.id}>
-                <div>
+              <article className="metric-ssh-key-row" key={key.id}>
+                <div className="metric-ssh-key-icon" aria-hidden="true">
+                  <KeyRound size={34} />
+                  <span>SSH</span>
+                </div>
+                <div className="metric-ssh-key-main">
                   <strong>{key.name}</strong>
                   <code>{key.fingerprint}</code>
+                  <p>{key.email}</p>
+                  <small>
+                    {t("metrics.keys.created")}: {key.created}
+                    <span> · </span>
+                    <span className={key.lastUsed === "Never" ? "" : "metric-key-last-used"}>{t("metrics.keys.lastUsed")}: {key.lastUsed}</span>
+                    <span> - </span>
+                    {accessModeLabel(key.scopes)}
+                  </small>
+                  <div className="metric-key-scopes">
+                    {key.scopes.map((scope) => <span key={scope}>{scope}</span>)}
+                  </div>
                 </div>
-                <p>{key.email}</p>
-                <div className="metric-key-scopes">
-                  {key.scopes.map((scope) => <span key={scope}>{scope}</span>)}
-                </div>
-                <small>{t("metrics.keys.created")}: {key.created} · {t("metrics.keys.lastUsed")}: {key.lastUsed}</small>
+                <button className="metric-key-delete-button" onClick={() => deleteAccessKey(key.id)} type="button">
+                  <Trash2 size={14} />
+                  {t("metrics.keys.delete")}
+                </button>
               </article>
             ))}
           </div>
+          <p className="metric-keys-help">{t("metrics.keys.help")}</p>
         </section>
       )}
       {createMetricSetOpen ? (
@@ -1296,6 +2428,76 @@ function MetricsManagementEntrySurface({ productLine, t }: { productLine: Produc
               </button>
               <button className="primary-button" disabled={!metricSetDraft.name.trim()} type="submit">
                 {t("metrics.createSet.submit")}
+              </button>
+            </div>
+          </form>
+        </div>
+      ) : null}
+      {createAccessKeyOpen ? (
+        <div className="confirm-dialog-backdrop">
+          <form
+            aria-labelledby="create-access-key-title"
+            aria-modal="true"
+            className="confirm-dialog metric-set-create-dialog"
+            onSubmit={(event) => {
+              event.preventDefault();
+              createAccessKey();
+            }}
+            role="dialog"
+          >
+            <h3 id="create-access-key-title">{t("metrics.keys.createTitle")}</h3>
+            <p>{t("metrics.keys.createDescription")}</p>
+            <div className="metric-set-dialog-form">
+              <label>
+                <span>{t("metrics.keys.keyName")}</span>
+                <input
+                  autoFocus
+                  aria-label={t("metrics.keys.keyName")}
+                  onChange={(event) => setAccessKeyDraft((current) => ({ ...current, name: event.target.value }))}
+                  placeholder={t("metrics.keys.keyNamePlaceholder")}
+                  value={accessKeyDraft.name}
+                />
+              </label>
+              <label>
+                <span>{t("metrics.keys.email")}</span>
+                <input
+                  aria-label={t("metrics.keys.email")}
+                  onChange={(event) => setAccessKeyDraft((current) => ({ ...current, email: event.target.value }))}
+                  placeholder="name@shopee.com"
+                  value={accessKeyDraft.email}
+                />
+              </label>
+              <label>
+                <span>{t("metrics.keys.accessMode")}</span>
+                <select
+                  aria-label={t("metrics.keys.accessMode")}
+                  onChange={(event) => setAccessKeyDraft((current) => ({ ...current, accessMode: event.target.value }))}
+                  value={accessKeyDraft.accessMode}
+                >
+                  <option value="read">{t("metrics.keys.modeReadOnly")}</option>
+                  <option value="write">{t("metrics.keys.modeReadWrite")}</option>
+                </select>
+              </label>
+              <label className="wide-field">
+                <span>{t("metrics.keys.publicKey")}</span>
+                <textarea
+                  aria-label={t("metrics.keys.publicKey")}
+                  onChange={(event) => setAccessKeyDraft((current) => ({ ...current, publicKey: event.target.value }))}
+                  placeholder="ssh-ed25519 AAAA..."
+                  value={accessKeyDraft.publicKey}
+                />
+              </label>
+            </div>
+            <div className="confirm-dialog-actions">
+              <button className="secondary-button" onClick={() => setCreateAccessKeyOpen(false)} type="button">
+                {t("admin.cancel")}
+              </button>
+              <button
+                className="primary-button"
+                disabled={!accessKeyDraft.name.trim() || !accessKeyDraft.email.trim() || !accessKeyDraft.publicKey.trim()}
+                type="submit"
+              >
+                {t("metrics.keys.create")}
               </button>
             </div>
           </form>
@@ -1620,9 +2822,9 @@ const docsDocumentGroups: DocsDocumentGroup[] = [
         file: "docs/metrics-management-guide.md",
         htmlFileName: "metrics-management-guide.html",
         goal: {
-          zh: "指标定义、指标值、指标集、权限、access key 和可审计更新。",
-          en: "Metric definitions, values, Metric Sets, permissions, access keys, and auditable updates.",
-          id: "Definisi metrik, nilai, Metric Set, izin, access key, dan pembaruan yang dapat diaudit."
+          zh: "新用户如何操作 Metric Set Table、Metric View、Access Keys 和 Audit Log。",
+          en: "How new users operate the Metric Set Table, Metric View, Access Keys, and Audit Log.",
+          id: "Cara user baru memakai Metric Set Table, Metric View, Access Keys, dan Audit Log."
         },
         audience: "Metric admins, product owners, report authors, and API/agent users who read or update metrics.",
         updateModel: "Update when Metric, Metric Set, Metric Update, access key, value type, or ACL behavior changes.",
@@ -1631,14 +2833,14 @@ const docsDocumentGroups: DocsDocumentGroup[] = [
           {
             title: "Scope",
             bullets: [
-              "Metric definitions own name, natural-language口径, SQL口径, value type, Domains, current value, and ACL.",
-              "Metric Sets organize L1/L2/L3 hierarchies through table-first editing.",
-              "Metric Updates record actor email, timestamp, before/after value, source, and reason."
+              "Metric Set and Metric definition are maintained together in a table-first workspace.",
+              "Metric View owns current-value reading and editing with permission checks.",
+              "Access Keys and Audit Log explain how agent/API access stays governed."
             ]
           },
           {
             title: "Important boundary",
-            body: "Topic and Merge Portal may reference metric ids or keys, but they should not duplicate metric definitions or own metric value changes."
+            body: "Topic and Merge Portal may reference metric ids or keys, but Metrics Management owns definitions, values, permissions, and audit."
           }
         ]
       },
@@ -1758,9 +2960,9 @@ const docsDocumentGroups: DocsDocumentGroup[] = [
         file: "docs/skill-metricsync.md",
         htmlFileName: "skill-metricsync.html",
         goal: {
-          zh: "用于指标读取、层级查看、值更新和 report sync 的 skill 创建蓝图。",
-          en: "A skill creation blueprint for Metrics reads, hierarchy inspection, value updates, and report sync.",
-          id: "Blueprint pembuatan skill untuk membaca metrik, melihat hierarki, memperbarui nilai, dan sinkronisasi laporan."
+          zh: "创建一个遵守指标 ACL、Access Key scope 和 Audit Log 的指标同步 skill。",
+          en: "Create a metrics sync skill that respects Metric ACL, Access Key scope, and Audit Log.",
+          id: "Membuat skill sinkronisasi metrik yang mengikuti Metric ACL, scope Access Key, dan Audit Log."
         },
         audience: "Agent builders who need reliable metric reads, hierarchy inspection, value updates, and report metric sync.",
         updateModel: "Update when Metrics APIs, access-key scopes, Metric Update audit fields, or Metric Set contracts change.",
@@ -1772,14 +2974,14 @@ const docsDocumentGroups: DocsDocumentGroup[] = [
           },
           {
             title: "Implementation surfaces",
-            chips: ["GET /metrics", "GET /metric-sets/:id/tree", "POST /metric-access-keys", "MetricUpdate audit record"]
+            chips: ["GET /metrics", "GET /metrics/:id", "GET /metric-sets/:id/tree", "POST /metrics/:id/value", "PUT /metric-sets/:id/items", "GET /metric-audit-log"]
           },
           {
             title: "Operating rules",
             bullets: [
-              "Authenticate as an email principal through an email-bound access key.",
+              "Resolve the access key to an email principal, then check scope and object permission.",
               "Preserve natural-language口径, SQL口径, value type, Domains, ACLs, and L1/L2/L3 hierarchy.",
-              "Block writes when actor email, key scope, write permission, source, or reason is missing."
+              "Require source, reason, and human approval before any write."
             ]
           }
         ]
@@ -1853,20 +3055,6 @@ function DocsDirectorySurface({
 
   return (
     <section className="docs-directory-surface" aria-label={t("docs.surface.aria")}>
-      <header className="docs-hero">
-        <div>
-          <p className="eyebrow">{productLine.name} / Docs</p>
-          <h2>{t("docs.hero.title")}</h2>
-          <p>{t("docs.hero.description")}</p>
-        </div>
-        <div className="docs-hero-actions">
-          <span>{t("docs.skills.label")}</span>
-          <code>/topicswork</code>
-          <code>/metricsync</code>
-          <code>/spa-capture</code>
-        </div>
-      </header>
-
       <div className="docs-layout">
         <aside className="docs-index-card" aria-label={t("docs.index.title")}>
           <h3>{t("docs.index.title")}</h3>
@@ -1885,13 +3073,16 @@ function DocsDirectorySurface({
               ))}
             </div>
           ))}
+          <a className="docs-open-link" href={docsHtmlPath(selectedDocument, language)} rel="noreferrer" target="_blank">
+            {t("docs.preview.openFullPage")}
+            <ExternalLink size={12} />
+          </a>
         </aside>
 
         <DocsDocumentReader
           document={selectedDocument}
           key={`${selectedDocument.key}-${language}`}
           language={language}
-          t={t}
         />
       </div>
     </section>
@@ -1900,34 +3091,23 @@ function DocsDirectorySurface({
 
 function DocsDocumentReader({
   document,
-  language,
-  t
+  language
 }: {
   document: DocsDocument;
   language: LanguageCode;
-  t: TFunction;
 }) {
   const documentTitle = localizedText(document.title, language);
   const htmlPath = docsHtmlPath(document, language);
 
   return (
-    <article className="docs-section docs-document-reader">
-      <div className="docs-html-preview">
-        <div>
-          <span>{t("docs.preview.label")}</span>
-          <a href={htmlPath} key={htmlPath} rel="noreferrer" target="_blank">
-            {t("docs.preview.openFullPage")}
-            <ExternalLink size={12} />
-          </a>
-        </div>
-        <iframe
-          aria-label={`${documentTitle} preview`}
-          className="docs-html-frame"
-          key={htmlPath}
-          src={htmlPath}
-          title={`${documentTitle} preview`}
-        />
-      </div>
+    <article aria-label={documentTitle} className="docs-document-reader">
+      <iframe
+        aria-label={`${documentTitle} preview`}
+        className="docs-html-frame"
+        key={htmlPath}
+        src={htmlPath}
+        title={`${documentTitle} preview`}
+      />
     </article>
   );
 }
@@ -2339,7 +3519,9 @@ function PushCard({
   newComment,
   commentVisibility,
   onCommentChange,
+  onCreateRevision,
   onMergeUp,
+  onQuickFeedback,
   onSelect,
   onSendComment,
   onVisibilityChange,
@@ -2347,13 +3529,16 @@ function PushCard({
   push,
   pushFeedbacks,
   selected,
-  t
+  t,
+  topicActor
 }: {
   feedbackCount: number;
   newComment: string;
   commentVisibility: "private" | "topic_visible";
   onCommentChange: (v: string) => void;
+  onCreateRevision: (push: Push, markdown: string, changeMode: "direct_edit" | "agent_rewrite", summary: string) => void;
   onMergeUp: (push: Push) => void;
+  onQuickFeedback: (push: Push, kind: Feedback["kind"]) => void;
   onSelect: () => void;
   onSendComment: () => void;
   onVisibilityChange: (v: "private" | "topic_visible") => void;
@@ -2362,7 +3547,18 @@ function PushCard({
   pushFeedbacks: Feedback[];
   selected: boolean;
   t: TFunction;
+  topicActor: TopicActor;
 }) {
+  const [signalDraft, setSignalDraft] = useState(push.currentArtifact.markdown ?? push.detailMarkdown ?? push.body);
+  const [reportRevisionPrompt, setReportRevisionPrompt] = useState("");
+  const canRevise = canReviseContribution(push, topicActor);
+  const canDirectEditSignal = canUseDirectSignalEdit(push, topicActor);
+
+  useEffect(() => {
+    setSignalDraft(push.currentArtifact.markdown ?? push.detailMarkdown ?? push.body);
+    setReportRevisionPrompt("");
+  }, [push.body, push.currentArtifact.markdown, push.detailMarkdown, push.id]);
+
   return (
     <div className={`push-card ${selected ? "selected" : ""}`} aria-expanded={selected}>
       <button className="push-card-header" onClick={onSelect} type="button">
@@ -2404,6 +3600,13 @@ function PushCard({
               </span>
             </div>
           )}
+          {push.revisions.length > 0 && (
+            <div style={{ marginTop: 8 }}>
+              <span className="revision-count-chip">
+                {t("push.revisions.count", { count: push.revisions.length })}
+              </span>
+            </div>
+          )}
 
           {push.provenanceChain.length > 0 && (
             <div className="provenance-chain">
@@ -2421,12 +3624,72 @@ function PushCard({
             </div>
           )}
 
+          {canDirectEditSignal && (
+            <div className="revision-panel">
+              <label>
+                <span>{t("revision.signal.label")}</span>
+                <textarea
+                  aria-label={t("revision.signal.label")}
+                  onChange={(event) => setSignalDraft(event.target.value)}
+                  value={signalDraft}
+                />
+              </label>
+              <button
+                className="secondary-button"
+                onClick={() => onCreateRevision(push, signalDraft, "direct_edit", t("revision.signal.summary"))}
+                type="button"
+              >
+                {t("revision.save")}
+              </button>
+            </div>
+          )}
+
+          {canRevise && push.lane === "report" && (
+            <div className="revision-panel">
+              <label>
+                <span>{t("revision.report.agentPrompt")}</span>
+                <textarea
+                  aria-label={t("revision.report.agentPrompt")}
+                  onChange={(event) => setReportRevisionPrompt(event.target.value)}
+                  placeholder={t("revision.report.agentPlaceholder")}
+                  value={reportRevisionPrompt}
+                />
+              </label>
+              <button
+                className="secondary-button"
+                disabled={!reportRevisionPrompt.trim()}
+                onClick={() =>
+                  onCreateRevision(
+                    push,
+                    `${push.currentArtifact.markdown ?? push.body}\n\n${t("revision.report.requestPrefix")}: ${reportRevisionPrompt.trim()}`,
+                    "agent_rewrite",
+                    t("revision.report.summary")
+                  )
+                }
+                type="button"
+              >
+                {t("revision.report.request")}
+              </button>
+            </div>
+          )}
+
           <div className="comment-section">
             <div className="comment-section-head">
               <h3>{t("feedback.title")}</h3>
               <span style={{ color: "var(--muted)", fontSize: 11 }}>
                 {pushFeedbacks.length > 0 ? `${pushFeedbacks.length}` : ""}
               </span>
+            </div>
+            <div className="quick-feedback-actions" aria-label={t("feedback.quick.aria")}>
+              <button onClick={() => onQuickFeedback(push, "ack")} type="button">
+                {t("feedback.kind.ack")}
+              </button>
+              <button onClick={() => onQuickFeedback(push, "interesting")} type="button">
+                {t("feedback.kind.interesting")}
+              </button>
+              <button onClick={() => onQuickFeedback(push, "need_more_offline_discussion")} type="button">
+                {t("feedback.kind.need_more_offline_discussion")}
+              </button>
             </div>
 
             {pushFeedbacks.length > 0 && (
@@ -2447,10 +3710,11 @@ function PushCard({
                     </p>
                     <div className="comment-card-meta">
                       <span>
-                        {fb.kind === "merged_up_notice"
-                          ? t("feedback.kind.merged_up_notice")
-                          : t(`feedback.visibility.${fb.visibility}` as I18nKey)}
+                        {feedbackKindLabel(fb.kind, t)}
                       </span>
+                      {fb.kind === "comment" && (
+                        <span>{t(`feedback.visibility.${fb.visibility}` as I18nKey)}</span>
+                      )}
                       <span>{fb.createdAt}</span>
                       {fb.propagatesToUpstream && (
                         <span className="comment-propagates">↑ {t("feedback.propagates")}</span>
@@ -2516,6 +3780,7 @@ function PushCard({
 type TopicGroupDraft = {
   key: string;
   name: string;
+  domainKey: string;
   theme: string;
   metricsText: string;
   parentKey: string;
@@ -2558,16 +3823,22 @@ function TopicGroupAdmin({
   const [expandedKeys, setExpandedKeys] = useState<Set<string>>(() => topicKeysWithChildren(groups));
   const [query, setQuery] = useState("");
   const [detailOpen, setDetailOpen] = useState(openDetailOnLaunch);
-  const selectedGroup = groups.find((g) => g.key === selectedKey) ?? groups[0];
+  const initialDraftGroup = groups.find((g) => g.key === selectedKey) ?? groups[0];
   const [draft, setDraft] = useState<TopicGroupDraft>(() =>
-    selectedGroup ? toTopicGroupDraft(selectedGroup) : emptyTopicGroupDraft()
+    initialDraftGroup ? toTopicGroupDraft(initialDraftGroup, groups) : emptyTopicGroupDraft()
   );
   const [notice, setNotice] = useState<{ key: I18nKey; values?: Record<string, string | number> }>({
     key: "admin.notice.ready"
   });
   const [copiedRouteKey, setCopiedRouteKey] = useState<string | null>(null);
+  const [pendingCreatedGroup, setPendingCreatedGroup] = useState<TopicGroup | null>(null);
   const [pendingRemoveMemberIndex, setPendingRemoveMemberIndex] = useState<number | null>(null);
   const [picRoleConflict, setPicRoleConflict] = useState<{ attemptedName: string; currentPicName: string } | null>(null);
+  const selectedGroup =
+    pendingCreatedGroup?.key === selectedKey
+      ? pendingCreatedGroup
+      : groups.find((g) => g.key === selectedKey) ?? groups[0];
+  const isPendingCreatedGroup = Boolean(pendingCreatedGroup && selectedGroup?.id === pendingCreatedGroup.id);
 
   useEffect(() => {
     if (!selectedGroup && groups[0]) {
@@ -2577,8 +3848,8 @@ function TopicGroupAdmin({
   }, [groups, selectedGroup]);
 
   useEffect(() => {
-    if (selectedGroup) setDraft(toTopicGroupDraft(selectedGroup));
-  }, [selectedGroup?.id, selectedGroup?.key]);
+    if (selectedGroup) setDraft(toTopicGroupDraft(selectedGroup, groups));
+  }, [groups, selectedGroup?.id, selectedGroup?.key]);
 
   useEffect(() => {
     if (initialSelectedKey && groups.some((group) => group.key === initialSelectedKey)) {
@@ -2595,21 +3866,52 @@ function TopicGroupAdmin({
   }, [groups, selectedGroup?.id, selectedGroup?.key]);
 
   const rootGroups = useMemo(() => sortTopicGroups(groups.filter((g) => !g.parentKey)), [groups]);
+  const domainGroups = useMemo(() => sortTopicGroups(groups.filter((g) => g.level === "L1")), [groups]);
   const children = selectedGroup ? sortTopicGroups(groups.filter((g) => g.parentKey === selectedGroup.key)) : [];
   const parentGroup = selectedGroup?.parentKey
     ? groups.find((g) => g.key === selectedGroup.parentKey)
     : undefined;
-  const canInsertChild = Boolean(selectedGroup && nextTopicLevel(selectedGroup.level));
+  const canInsertChild = Boolean(selectedGroup && !isPendingCreatedGroup && nextTopicLevel(selectedGroup.level));
   const isSuperAdmin = mode === "superAdmin";
+  const selectedGroupIsDomain = selectedGroup?.level === "L1";
 
   function addRootTopic() {
-    const group = createTopicGroup(groups, productLine.key);
+    const parentDomain = isSuperAdmin
+      ? undefined
+      : selectedGroup
+        ? groups.find((group) => group.key === domainKeyForGroup(selectedGroup, groups))
+        : domainGroups[0];
+    const group = isSuperAdmin
+      ? createDomainGroup(groups, productLine.key)
+      : createTopicGroup(groups, productLine.key, parentDomain);
+    if (!isSuperAdmin) {
+      startTopicDraft(group, "admin.notice.draftTopicCreated", {
+        level: group.level,
+        parentKey: group.parentKey ?? parentDomain?.key ?? ""
+      });
+      return;
+    }
     onGroupsChange((current) => [...current, group]);
     setSelectedKey(group.key);
     onSelectedKeyChange(group.key);
     setExpandedKeys((current) => new Set([...current, group.key]));
     setDetailOpen(true);
     setNotice({ key: isSuperAdmin ? "admin.notice.addedDomain" : "admin.notice.addedRoot" });
+    recordPortalEvent({
+      action: isSuperAdmin ? "topic_admin.domain.create" : "topic_admin.topic.create_root",
+      actorRole: mode,
+      category: "topic_admin",
+      level: "info",
+      objectId: group.id,
+      objectType: "topic_group",
+      productLineKey: productLine.key,
+      result: "success",
+      sourceSystem: "merge_portal",
+      topicKey: group.key,
+      metadata: {
+        level: group.level
+      }
+    });
   }
 
   function insertChildTopic() {
@@ -2619,24 +3921,68 @@ function TopicGroupAdmin({
     if (!level) { setNotice({ key: "admin.notice.l3NoChildren" }); return; }
     /* v8 ignore stop */
     const group = createTopicGroup(groups, productLine.key, selectedGroup);
-    onGroupsChange((current) => [...current, group]);
+    startTopicDraft(group, "admin.notice.draftTopicCreated", { level, parentKey: selectedGroup.key });
+    recordPortalEvent({
+      action: "topic_admin.topic.insert_child",
+      actorRole: mode,
+      category: "topic_admin",
+      level: "info",
+      objectId: group.id,
+      objectType: "topic_group",
+      productLineKey: productLine.key,
+      result: "success",
+      sourceSystem: "merge_portal",
+      topicKey: group.key,
+      metadata: {
+        level,
+        parentKey: selectedGroup.key
+      }
+    });
+  }
+
+  function startTopicDraft(
+    group: TopicGroup,
+    noticeKey: I18nKey,
+    noticeValues?: Record<string, string | number>
+  ) {
+    setPendingCreatedGroup(group);
     setSelectedKey(group.key);
     onSelectedKeyChange(group.key);
-    setExpandedKeys((current) => new Set([...current, selectedGroup.key]));
+    setExpandedKeys((current) => new Set([...current, group.parentKey].filter(Boolean) as string[]));
     setDetailOpen(true);
-    setNotice({ key: "admin.notice.insertedChild", values: { level, parentKey: selectedGroup.key } });
+    setDraft(toTopicGroupDraft(group, groups));
+    setNotice({ key: noticeKey, values: noticeValues });
   }
 
   function saveTopicGroup() {
     if (!selectedGroup) return;
+    if (selectedGroup.level === "L1") {
+      setNotice({ key: "admin.notice.domainViewOnly" });
+      return;
+    }
     const nextKey = normalizeTopicGroupKey(draft.key);
     if (!nextKey) { setNotice({ key: "admin.notice.keyRequired" }); return; }
     if (groups.some((g) => g.id !== selectedGroup.id && g.key === nextKey)) {
       setNotice({ key: "admin.notice.keyUnique" });
       return;
     }
-    const nextParentKey = draft.parentKey ? normalizeTopicGroupKey(draft.parentKey) : undefined;
-    const parentValidation = validateParentChange(groups, selectedGroup.id, nextParentKey);
+    const nextDomainKey = normalizeTopicGroupKey(draft.domainKey);
+    const selectedDomain = groups.find((group) => group.key === nextDomainKey && group.level === "L1");
+    if (!selectedDomain) {
+      setNotice({ key: "admin.notice.domainRequired" });
+      return;
+    }
+    const nextParentTopicKey = draft.parentKey ? normalizeTopicGroupKey(draft.parentKey) : undefined;
+    if (nextParentTopicKey) {
+      const nextParentTopic = groups.find((group) => group.key === nextParentTopicKey);
+      if (!nextParentTopic || nextParentTopic.level === "L1" || domainKeyForGroup(nextParentTopic, groups) !== nextDomainKey) {
+        setNotice({ key: "admin.notice.parentDomainMismatch" });
+        return;
+      }
+    }
+    const nextParentKey = nextParentTopicKey ?? nextDomainKey;
+    const groupsForValidation = isPendingCreatedGroup ? [...groups, selectedGroup] : groups;
+    const parentValidation = validateParentChange(groupsForValidation, selectedGroup.id, nextParentKey);
     if (!parentValidation.ok) {
       setNotice({
         key:
@@ -2694,19 +4040,58 @@ function TopicGroupAdmin({
           : undefined
     };
     onGroupsChange((current) => {
-      const renamed = current.map((g) => {
-        if (g.id === selectedGroup.id) return nextGroup;
-        return {
-          ...g,
-          parentKey: g.parentKey === oldKey ? nextKey : g.parentKey,
-          mergeTargetKey: g.mergeTargetKey === oldKey ? nextKey : g.mergeTargetKey
-        };
-      });
+      const renamed = isPendingCreatedGroup
+        ? [...current, nextGroup]
+        : current.map((g) => {
+            if (g.id === selectedGroup.id) return nextGroup;
+            return {
+              ...g,
+              parentKey: g.parentKey === oldKey ? nextKey : g.parentKey,
+              mergeTargetKey: g.mergeTargetKey === oldKey ? nextKey : g.mergeTargetKey
+            };
+          });
       return syncSubtopicContributors(recalculateTopicLevels(renamed));
     });
+    setPendingCreatedGroup(null);
     setSelectedKey(nextKey);
     onSelectedKeyChange(nextKey);
     setNotice({ key: "admin.notice.saved" });
+    recordPortalEvent({
+      action: "topic_admin.topic.save",
+      actorRole: mode,
+      category: "topic_admin",
+      level: "info",
+      objectId: nextGroup.id,
+      objectType: "topic_group",
+      productLineKey: productLine.key,
+      result: "success",
+      sourceSystem: "merge_portal",
+      topicKey: nextGroup.key,
+      metadata: {
+        cadence: nextGroup.cadence,
+        contributorCount: nextContributors.length,
+        level: nextGroup.level,
+        metricsCount: metrics.length,
+        oldKey,
+        parentKey: nextGroup.parentKey ?? null,
+        templateUpdated: Boolean(nextGroup.reportTemplate)
+      }
+    });
+  }
+
+  function updateDraftDomain(domainKey: string) {
+    const normalizedDomainKey = normalizeTopicGroupKey(domainKey);
+    setDraft((current) => {
+      const parentTopic = current.parentKey ? groups.find((group) => group.key === current.parentKey) : undefined;
+      const parentStillInDomain =
+        parentTopic && domainKeyForGroup(parentTopic, groups) === normalizedDomainKey;
+      return {
+        ...current,
+        domainKey: normalizedDomainKey,
+        parentKey: parentStillInDomain ? current.parentKey : "",
+        mergeTargetKey: parentStillInDomain ? current.parentKey : normalizedDomainKey
+      };
+    });
   }
 
   function updateDraftMember(index: number, patch: Partial<TopicContributor>) {
@@ -2772,15 +4157,43 @@ function TopicGroupAdmin({
     return contributorRouteKey(topicKey, { key: contributorKey });
   }
 
-  function copyRouteKey(routeKey: string) {
+  async function copyRouteKey(routeKey: string) {
     if (!routeKey) return;
-    const copyPromise = navigator.clipboard?.writeText(routeKey);
-    void copyPromise?.catch(() => undefined);
-    setCopiedRouteKey(routeKey);
-    setNotice({ key: "admin.notice.routeKeyCopied" });
-    window.setTimeout(() => {
-      setCopiedRouteKey((current) => (current === routeKey ? null : current));
-    }, 1400);
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API is unavailable");
+      await navigator.clipboard.writeText(routeKey);
+      setCopiedRouteKey(routeKey);
+      setNotice({ key: "admin.notice.routeKeyCopied" });
+      recordPortalEvent({
+        action: "topic_admin.route_key.copy",
+        actorRole: mode,
+        category: "topic_admin",
+        level: "info",
+        productLineKey: productLine.key,
+        result: "success",
+        routeKey,
+        sourceSystem: "merge_portal",
+        topicKey: selectedGroup?.key
+      });
+      window.setTimeout(() => {
+        setCopiedRouteKey((current) => (current === routeKey ? null : current));
+      }, 1400);
+    } catch (error) {
+      setNotice({ key: "admin.notice.routeKeyCopyFailed" });
+      recordPortalEvent({
+        action: "topic_admin.route_key.copy",
+        actorRole: mode,
+        category: "topic_admin",
+        errorCode: "clipboard_write_failed",
+        level: "error",
+        message: error instanceof Error ? error.message : "Failed to copy route key",
+        productLineKey: productLine.key,
+        result: "failure",
+        routeKey,
+        sourceSystem: "merge_portal",
+        topicKey: selectedGroup?.key
+      });
+    }
   }
 
   function requestRemoveDraftMember(index: number) {
@@ -2834,6 +4247,10 @@ function TopicGroupAdmin({
 
   function deleteTopicGroup() {
     if (!selectedGroup) return;
+    if (isPendingCreatedGroup) {
+      discardPendingCreatedGroup();
+      return;
+    }
     if (children.length > 0) { setNotice({ key: "admin.notice.deleteChildrenFirst" }); return; }
     const remaining = groups.filter((g) => g.id !== selectedGroup.id);
     const fallback = parentGroup ?? remaining[0];
@@ -2842,6 +4259,42 @@ function TopicGroupAdmin({
     if (fallback) onSelectedKeyChange(fallback.key);
     setDetailOpen(false);
     setNotice({ key: "admin.notice.deleted", values: { key: selectedGroup.key } });
+    recordPortalEvent({
+      action: "topic_admin.topic.delete",
+      actorRole: mode,
+      category: "topic_admin",
+      level: "warn",
+      objectId: selectedGroup.id,
+      objectType: "topic_group",
+      productLineKey: productLine.key,
+      result: "success",
+      sourceSystem: "merge_portal",
+      topicKey: selectedGroup.key,
+      metadata: {
+        level: selectedGroup.level,
+        parentKey: selectedGroup.parentKey ?? null
+      }
+    });
+  }
+
+  function discardPendingCreatedGroup() {
+    if (!pendingCreatedGroup) return;
+    const fallback = pendingCreatedGroup.parentKey
+      ? groups.find((group) => group.key === pendingCreatedGroup.parentKey)
+      : groups[0];
+    setPendingCreatedGroup(null);
+    setSelectedKey(fallback?.key ?? "");
+    if (fallback) onSelectedKeyChange(fallback.key);
+    setDetailOpen(false);
+    setNotice({ key: "admin.notice.draftDiscarded" });
+  }
+
+  function closeDetailOrDiscardDraft() {
+    if (isPendingCreatedGroup) {
+      discardPendingCreatedGroup();
+      return;
+    }
+    setDetailOpen(false);
   }
 
   function toggleTopicGroup(key: string) {
@@ -2853,6 +4306,7 @@ function TopicGroupAdmin({
   }
 
   function openTopicGroupDetail(key: string) {
+    setPendingCreatedGroup(null);
     setSelectedKey(key);
     onSelectedKeyChange(key);
     setDetailOpen(true);
@@ -2909,14 +4363,24 @@ function TopicGroupAdmin({
         </section>
       ) : (
         <section className="topic-settings-panel topic-detail-page">
-          {isSuperAdmin && (
-            <button className="secondary-button topic-back-button" onClick={() => setDetailOpen(false)} type="button">
+          {isSuperAdmin && !selectedGroupIsDomain && (
+            <button className="secondary-button topic-back-button" onClick={closeDetailOrDiscardDraft} type="button">
               <ArrowLeft size={15} />
               {t("admin.backToList")}
             </button>
           )}
 
-          {selectedGroup ? (
+          {selectedGroup ? selectedGroupIsDomain ? (
+            <DomainDetailPage
+              domain={selectedGroup}
+              groups={groups}
+              onBack={isSuperAdmin ? closeDetailOrDiscardDraft : undefined}
+              onCreateTopic={insertChildTopic}
+              onOpenTopic={openTopicGroupDetail}
+              productLine={productLine}
+              t={t}
+            />
+          ) : (
             <>
               <div className="topic-setup-hero">
                 <div>
@@ -2972,12 +4436,25 @@ function TopicGroupAdmin({
                     <input value={draft.theme} onChange={(e) => setDraft({ ...draft, theme: e.target.value })} />
                   </label>
                   <label>
+                    <span>{t("admin.form.domain")}</span>
+                    <select
+                      aria-label={t("admin.form.domain")}
+                      onChange={(e) => updateDraftDomain(e.target.value)}
+                      value={draft.domainKey}
+                    >
+                      {domainGroups.map((domain) => (
+                        <option key={domain.key} value={domain.key}>{domain.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
                     <span>{t("admin.form.metrics")}</span>
                     <input value={draft.metricsText} onChange={(e) => setDraft({ ...draft, metricsText: e.target.value })} />
                   </label>
                   <div className="topic-form-field parent-topic-field">
                     <span>{t("admin.form.parent")}</span>
                     <ParentTopicPicker
+                      domainKey={draft.domainKey}
                       groups={groups}
                       onChange={(parentKey) => setDraft({ ...draft, parentKey, mergeTargetKey: parentKey })}
                       selectedTopicId={selectedGroup.id}
@@ -3197,13 +4674,162 @@ function TopicGroupAdmin({
   );
 }
 
+function DomainDetailPage({
+  domain,
+  groups,
+  onBack,
+  onCreateTopic,
+  onOpenTopic,
+  productLine,
+  t
+}: {
+  domain: TopicGroup;
+  groups: TopicGroup[];
+  onBack?: () => void;
+  onCreateTopic: () => void;
+  onOpenTopic: (key: string) => void;
+  productLine: ProductLine;
+  t: TFunction;
+}) {
+  const domainTopics = sortTopicGroups(
+    groups.filter((group) => group.key !== domain.key && domainKeyForGroup(group, groups) === domain.key)
+  );
+  const rootTopics = sortTopicGroups(groups.filter((group) => group.parentKey === domain.key));
+  const picContributor = domain.contributors.find((contributor) => contributor.role === "pic");
+  const subtopicCount = domainTopics.filter((topic) => topic.level === "L3").length;
+
+  return (
+    <section className="domain-detail-page" aria-label={t("domain.detail.aria", { name: domain.name })}>
+      {onBack && (
+        <button className="secondary-button topic-back-button" onClick={onBack} type="button">
+          <ArrowLeft size={15} />
+          {t("admin.backToList")}
+        </button>
+      )}
+      <div className="domain-detail-hero">
+        <div>
+          <p className="eyebrow">{t("domain.detail.eyebrow")}</p>
+          <h2>{domain.name}</h2>
+          <p>{domain.description || t("domain.detail.descriptionFallback")}</p>
+        </div>
+        <button className="primary-button" onClick={onCreateTopic} type="button">
+          <Plus size={15} />
+          {t("domain.detail.newTopic")}
+        </button>
+      </div>
+
+      <div className="domain-detail-grid">
+        <article className="domain-meta-card">
+          <span>{t("domain.detail.productLine")}</span>
+          <strong>{productLine.name}</strong>
+          <code>/{productLine.key}</code>
+        </article>
+        <article className="domain-meta-card">
+          <span>{t("domain.detail.domainKey")}</span>
+          <strong>{domain.key}</strong>
+          <code>{domain.id}</code>
+        </article>
+        <article className="domain-meta-card">
+          <span>{t("domain.detail.pic")}</span>
+          <strong>{picContributor?.name ?? domain.pic}</strong>
+          <code>{picContributor?.email ?? "-"}</code>
+        </article>
+        <article className="domain-meta-card">
+          <span>{t("domain.detail.topicCount")}</span>
+          <strong>{domainTopics.length}</strong>
+          <code>{t("domain.detail.subtopicCount", { count: subtopicCount })}</code>
+        </article>
+      </div>
+
+      <section className="topic-settings-card domain-topic-card">
+        <div className="topic-settings-card-head">
+          <div>
+            <h3>{t("domain.detail.topics.title")}</h3>
+            <p>{t("domain.detail.topics.description")}</p>
+          </div>
+        </div>
+        {rootTopics.length > 0 ? (
+          <div className="domain-topic-tree" role="tree" aria-label={t("domain.detail.topics.aria")}>
+            {rootTopics.map((topic) => (
+              <DomainTopicSummaryNode
+                depth={0}
+                groups={groups}
+                key={topic.id}
+                onOpenTopic={onOpenTopic}
+                topic={topic}
+                t={t}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="empty-state domain-topic-empty">{t("domain.detail.topics.empty")}</div>
+        )}
+      </section>
+    </section>
+  );
+}
+
+function DomainTopicSummaryNode({
+  depth,
+  groups,
+  onOpenTopic,
+  topic,
+  t
+}: {
+  depth: number;
+  groups: TopicGroup[];
+  onOpenTopic: (key: string) => void;
+  topic: TopicGroup;
+  t: TFunction;
+}) {
+  const children = sortTopicGroups(groups.filter((group) => group.parentKey === topic.key));
+
+  return (
+    <div className="domain-topic-node" role="treeitem" aria-expanded={children.length > 0 ? true : undefined}>
+      <button
+        className="domain-topic-row"
+        onClick={() => onOpenTopic(topic.key)}
+        style={{ paddingLeft: 12 + depth * 20 }}
+        type="button"
+      >
+        <span className="topic-level">{t(domainTaxonomyLabelKeys[topic.level])}</span>
+        <span className="topic-tree-label">
+          <strong>{topic.name}</strong>
+          <code>{topic.key}</code>
+        </span>
+        <span className="domain-topic-meta">
+          {t("domain.detail.contributors", {
+            count: topic.contributors.filter((contributor) => contributor.role !== "subtopic").length
+          })}
+        </span>
+      </button>
+      {children.length > 0 && (
+        <div className="domain-topic-children">
+          {children.map((child) => (
+            <DomainTopicSummaryNode
+              depth={depth + 1}
+              groups={groups}
+              key={child.id}
+              onOpenTopic={onOpenTopic}
+              topic={child}
+              t={t}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function ParentTopicPicker({
+  domainKey,
   groups,
   onChange,
   selectedTopicId,
   t,
   value
 }: {
+  domainKey: string;
   groups: TopicGroup[];
   onChange: (parentKey: string) => void;
   selectedTopicId: string;
@@ -3218,8 +4844,15 @@ function ParentTopicPicker({
     return selectedTopic ? topicDescendantKeys(groups, selectedTopic.key) : new Set<string>();
   }, [groups, selectedTopicId]);
   const rootGroups = useMemo(
-    () => sortTopicGroups(groups.filter((group) => !group.parentKey && !excludedKeys.has(group.key))),
-    [excludedKeys, groups]
+    () =>
+      sortTopicGroups(
+        groups.filter((group) =>
+          group.level !== "L1" &&
+          group.parentKey === domainKey &&
+          !excludedKeys.has(group.key)
+        )
+      ),
+    [domainKey, excludedKeys, groups]
   );
 
   function toggleTopicGroup(key: string) {
@@ -3466,13 +5099,14 @@ function StatusPill({ label, value, tone }: { label: string; value: number; tone
 
 // ─── Pure helpers ─────────────────────────────────────────────────────────────
 
-function toTopicGroupDraft(group: TopicGroup): TopicGroupDraft {
+function toTopicGroupDraft(group: TopicGroup, groups: TopicGroup[]): TopicGroupDraft {
   return {
     key: group.key,
     name: group.name,
+    domainKey: domainKeyForGroup(group, groups),
     theme: group.theme,
     metricsText: group.metrics.join(", "),
-    parentKey: group.parentKey ?? "",
+    parentKey: parentTopicKeyForGroup(group, groups),
     contributors: group.contributors.map((m) => ({ ...m })),
     description: group.description,
     mergeTargetKey: group.mergeTargetKey ?? "",
@@ -3489,6 +5123,7 @@ function emptyTopicGroupDraft(): TopicGroupDraft {
   return {
     key: "",
     name: "",
+    domainKey: "",
     theme: "",
     metricsText: "",
     parentKey: "",
@@ -3500,6 +5135,25 @@ function emptyTopicGroupDraft(): TopicGroupDraft {
     templateRawText: "",
     templateMarkdown: "",
     templatePrompt: ""
+  };
+}
+
+function createDomainGroup(groups: TopicGroup[], productLineKey: string): TopicGroup {
+  const key = makeUniqueTopicGroupKey(groups, "new-domain");
+  return {
+    id: `domain-${key.replace(/[^a-z0-9]+/gi, "-")}`,
+    productLineKey,
+    key,
+    name: "New Domain",
+    level: "L1",
+    theme: "New Domain",
+    metrics: [],
+    pic: "Unassigned",
+    memberCount: 0,
+    contributors: [],
+    description: "",
+    cadence: "weekly",
+    inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
   };
 }
 
@@ -3523,6 +5177,26 @@ function createTopicGroup(groups: TopicGroup[], productLineKey: string, parent?:
     cadence: parent?.cadence ?? "weekly",
     inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
   };
+}
+
+function domainKeyForGroup(group: TopicGroup, groups: TopicGroup[]): string {
+  if (group.level === "L1") return group.key;
+  let current: TopicGroup | undefined = group;
+  const visited = new Set<string>();
+  while (current?.parentKey && !visited.has(current.parentKey)) {
+    visited.add(current.parentKey);
+    const parent = groups.find((candidate) => candidate.key === current?.parentKey);
+    if (!parent) break;
+    if (parent.level === "L1") return parent.key;
+    current = parent;
+  }
+  return groups.find((candidate) => candidate.level === "L1")?.key ?? "";
+}
+
+function parentTopicKeyForGroup(group: TopicGroup, groups: TopicGroup[]): string {
+  if (!group.parentKey) return "";
+  const parent = groups.find((candidate) => candidate.key === group.parentKey);
+  return parent && parent.level !== "L1" ? parent.key : "";
 }
 
 function productLineKeyFromPath(pathname: string): string {
@@ -3608,6 +5282,15 @@ function topicAncestorKeys(group: TopicGroup, groups: TopicGroup[]): string[] {
 function formatPortalTimestamp(date = new Date()): string {
   const pad = (value: number) => value.toString().padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
 }
 
 function topicGroupBreadcrumb(group: TopicGroup, groups: TopicGroup[]): string[] {

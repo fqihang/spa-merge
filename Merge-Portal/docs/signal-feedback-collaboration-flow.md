@@ -149,7 +149,7 @@ Potential solutions:
 
 Riskiest assumption: Route-based sync is enough for V0 before a full invite/account system exists.
 
-Assumption test: Use `growth.checkout/mina` fixture routes and verify pushes/pulls resolve to the correct Topic Group and member.
+Assumption test: Use `merge-t-growth-checkout-mina` routes and verify pushes/pulls resolve to the correct Topic Group and member through the Portal route registry.
 
 #### O3: Contributors need feedback identity and provenance
 
@@ -252,7 +252,7 @@ Content-Type: application/json
 ```json
 {
   "idempotency_key": "spa-local-uuid",
-  "push_route_key": "growth.checkout/mina",
+  "push_route_key": "merge-t-growth-checkout-mina",
   "topic_group_key": "growth.checkout",
   "member_key": "mina",
   "source_type": "idea",
@@ -269,7 +269,7 @@ Content-Type: application/json
 ```
 
 ```http
-GET /feedbacks?push_route_key=growth.checkout/mina&since_cursor=cursor_123
+GET /feedbacks?push_route_key=merge-t-growth-checkout-mina&since_cursor=cursor_123
 ```
 
 ```json
@@ -422,4 +422,3 @@ Acceptance criteria:
 4. SPA pulls feedback by route and cursor.
 5. SPA attaches feedback under the source signal.
 6. SPA runs a simulated LLM compile that creates a new idea draft or archive recommendation.
-

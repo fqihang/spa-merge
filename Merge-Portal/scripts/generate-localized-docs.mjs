@@ -1,9 +1,15 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const docsSourceDir = path.resolve(__dirname, "../docs");
 const docsDir = path.resolve(__dirname, "../public/docs");
+
+const markdownVisualDocs = {
+  metricsGuide: await readVisualDocFromMarkdown("metrics-management-guide.md"),
+  metricsyncSkill: await readVisualDocFromMarkdown("skill-metricsync.md")
+};
 
 const locales = {
   zh: { htmlLang: "zh-CN" },
@@ -40,9 +46,9 @@ const docs = [
       zh: {
         title: "产品宣言",
         eyebrow: "Product Manifesto",
-        h1: "让个人信号变成可治理的组织行动",
-        lead: "SPA 不是另一个重型知识库，Merge Portal 也不是一个周报收件箱。它们共同解决一个问题：个人每天产生的思想、badcase、idea、指标异常和 agent finding，如何低摩擦地进入 Topic 网络，被反馈、被合并、被继续使用。",
-        chips: ["SPA captures", "Merge Portal merges", "Metrics operates", "Permissions govern", "Agents extend"],
+        h1: "SPA、Merge Portal、指标和权限如何一起工作",
+        lead: "这篇文档解释四个模块的分工：SPA 负责个人侧 capture 和 review，Merge Portal 负责 Topic 协作与向上合并，Metrics Management 负责指标定义和值，Organization / Permission 负责身份、ACL、access key 和审计。",
+        chips: ["个人信号", "Topic 协作", "指标真实", "权限治理", "Agent 扩展"],
         sections: [
           soulSection("zh"),
           topicShiftSection("zh"),
@@ -56,9 +62,9 @@ const docs = [
       en: {
         title: "Product Manifesto",
         eyebrow: "Product Manifesto",
-        h1: "Turn Personal Signals Into Governed Organizational Action",
-        lead: "SPA is not another heavy knowledge base, and Merge Portal is not a weekly-report inbox. Together they answer one question: how do everyday ideas, badcases, metric anomalies, and agent findings move into the Topic network with low friction, then become feedback, merged knowledge, and reusable organizational action?",
-        chips: ["SPA captures", "Merge Portal merges", "Metrics operates", "Permissions govern", "Agents extend"],
+        h1: "How SPA, Merge Portal, Metrics, And Permissions Work Together",
+        lead: "This document explains the operating model: SPA owns personal capture and review, Merge Portal owns Topic collaboration and upward merge, Metrics Management owns metric definitions and values, and Organization / Permission owns identity, ACL, access keys, and audit.",
+        chips: ["Personal signals", "Topic collaboration", "Metric truth", "Permission governance", "Agent extension"],
         sections: [
           soulSection("en"),
           topicShiftSection("en"),
@@ -72,9 +78,9 @@ const docs = [
       id: {
         title: "Manifesto Produk",
         eyebrow: "Product Manifesto",
-        h1: "Ubah Sinyal Personal Menjadi Aksi Organisasi Yang Terkelola",
-        lead: "SPA bukan knowledge base berat lain, dan Merge Portal bukan kotak masuk laporan mingguan. Keduanya menjawab satu pertanyaan: bagaimana idea, badcase, anomali metrik, dan temuan agent sehari-hari masuk ke jaringan Topic dengan low friction, lalu menjadi feedback, knowledge yang di-merge, dan aksi organisasi?",
-        chips: ["SPA captures", "Merge Portal merges", "Metrics operates", "Permissions govern", "Agents extend"],
+        h1: "Cara SPA, Merge Portal, Metrics, Dan Permission Bekerja Bersama",
+        lead: "Dokumen ini menjelaskan operating model: SPA memiliki capture dan review personal, Merge Portal memiliki kolaborasi Topic dan upward merge, Metrics Management memiliki definisi dan nilai metrik, sedangkan Organization / Permission memiliki identity, ACL, access key, dan audit.",
+        chips: ["Personal signals", "Topic collaboration", "Metric truth", "Permission governance", "Agent extension"],
         sections: [
           soulSection("id"),
           topicShiftSection("id"),
@@ -132,26 +138,8 @@ const docs = [
   },
   {
     file: "metrics-management-guide.html",
-    content: {
-      zh: guideDoc("指标管理指南", "Metrics Management / Operating Truth", "Metrics Management 是独立的一等产品模块。它不只是 Topic 设置里的一个字段，而是负责指标定义、指标值、Metric Set 层级、权限、access key 和更新审计的运营真实层。", ["Metric", "Metric Set", "MetricUpdate", "ACL", "Access key", "L1/L2/L3"], [
-        cardsSection("核心对象", [["Metric", "定义和值", "name、natural-language 口径、SQL 口径、value type、display/raw value、Domain 和 ACL。"], ["Metric Set", "运营层级", "用表格优先方式组织 L1/L2/L3，帮助管理者按业务结构阅读指标。"], ["MetricUpdate", "可审计写入", "actor email、source、reason、before/after value 和 timestamp。"]]),
-        flowSection("运营流程", [["Create set", "Super admin 创建 Metric Set 并设置 admin。"], ["Organize", "Admin 用表格管理 hierarchy 和 metric membership。"], ["Maintain", "Owner 维护 definitions、values、Domains 和 ACL。"], ["Access", "Agent/API 通过 email-bound access key 读取或申请写入。"], ["Audit", "每次写入都留下 MetricUpdate history。"]]),
-        calloutSection("重要边界", "Topic 和 Merge Portal 可以引用 metric ids/keys，但不要复制 metric definitions，也不要宣称 SQL 已执行，除非有授权 data connector 实际运行。"),
-        tableSection("权限与写入检查", ["检查项", "为什么必须有"], [["Actor email", "确认人或 agent 代表哪个 email principal。"], ["Scope", "access key 必须包含 read/write 对应 scope。"], ["Permission", "Metric ACL 必须允许目标动作。"], ["Reason", "写入需要业务原因，方便审计和复盘。"]])
-      ]),
-      en: guideDoc("Metrics Management Guide", "Metrics Management / Operating Truth", "Metrics Management is an independent first-class product module. It is not a field inside Topic setup; it owns metric definitions, values, Metric Set hierarchy, permissions, access keys, and update audit.", ["Metric", "Metric Set", "MetricUpdate", "ACL", "Access key", "L1/L2/L3"], [
-        cardsSection("Core objects", [["Metric", "Definition and value", "Name, natural-language definition, SQL definition, value type, display/raw value, Domain, and ACL."], ["Metric Set", "Operating hierarchy", "Table-first L1/L2/L3 organization so managers read metrics by business structure."], ["MetricUpdate", "Auditable write", "Actor email, source, reason, before/after value, and timestamp."]]),
-        flowSection("Operating flow", [["Create set", "Super admin creates a Metric Set and assigns an admin."], ["Organize", "Admin manages hierarchy and metric membership in a table."], ["Maintain", "Owner maintains definitions, values, Domains, and ACL."], ["Access", "Agent/API reads or requests writes through email-bound access keys."], ["Audit", "Every write leaves MetricUpdate history."]]),
-        calloutSection("Important boundary", "Topic and Merge Portal may reference metric ids/keys, but they should not copy metric definitions or claim SQL has executed unless an authorized data connector actually ran it."),
-        tableSection("Permission and write checks", ["Check", "Why it is required"], [["Actor email", "Identify which email principal the person or agent represents."], ["Scope", "Access key must include the matching read/write scope."], ["Permission", "Metric ACL must allow the target action."], ["Reason", "Writes need a business reason for audit and review."]])
-      ]),
-      id: guideDoc("Panduan Metrics Management", "Metrics Management / Operating Truth", "Metrics Management adalah modul first-class yang independen. Ini bukan field di setup Topic; ia memiliki metric definitions, values, hierarchy Metric Set, permissions, access keys, dan audit update.", ["Metric", "Metric Set", "MetricUpdate", "ACL", "Access key", "L1/L2/L3"], [
-        cardsSection("Objek inti", [["Metric", "Definisi dan nilai", "Name, natural-language definition, SQL definition, value type, display/raw value, Domain, dan ACL."], ["Metric Set", "Hierarchy operasional", "Organisasi L1/L2/L3 table-first agar manager membaca metrics menurut struktur bisnis."], ["MetricUpdate", "Write yang dapat diaudit", "Actor email, source, reason, before/after value, dan timestamp."]]),
-        flowSection("Flow operasi", [["Create set", "Super admin membuat Metric Set dan menetapkan admin."], ["Organize", "Admin mengelola hierarchy dan metric membership dalam table."], ["Maintain", "Owner menjaga definitions, values, Domains, dan ACL."], ["Access", "Agent/API membaca atau meminta write melalui email-bound access key."], ["Audit", "Setiap write meninggalkan history MetricUpdate."]]),
-        calloutSection("Boundary penting", "Topic dan Merge Portal boleh mereferensikan metric ids/keys, tetapi tidak menyalin metric definitions atau mengklaim SQL berjalan kecuali authorized data connector benar-benar menjalankannya."),
-        tableSection("Permission dan write checks", ["Check", "Mengapa diperlukan"], [["Actor email", "Mengidentifikasi email principal yang diwakili manusia atau agent."], ["Scope", "Access key harus memiliki scope read/write yang sesuai."], ["Permission", "Metric ACL harus mengizinkan aksi target."], ["Reason", "Write perlu alasan bisnis untuk audit dan review."]])
-      ])
-    }
+    className: markdownVisualDocs.metricsGuide.className,
+    content: markdownVisualDocs.metricsGuide.content
   },
   {
     file: "organization-permission-model.html",
@@ -216,41 +204,7 @@ const docs = [
       output: ["source ids", "route key", "author email", "Topic key", "portal request id", "feedback cursor", "validation result", "recommended next step"]
     }
   }),
-  skillBlueprint("skill-metricsync.html", {
-    zh: {
-      title: "/metricsync Skill 蓝图",
-      eyebrow: "Agent Skill Blueprint",
-      lead: "用于 Metrics Management 的读取、层级查看、值更新和 report sync。它必须尊重 Metric Set hierarchy、Metric ACL、access-key scope 和 MetricUpdate audit。",
-      command: "Create an agent skill with user-facing name /metricsync. Use folder/id metricsync.",
-      packageId: "metricsync",
-      useWhen: ["用户要读取 Metric Set 或 metric definition。", "用户要把指标上下文同步进 report。", "用户要通过可审计动作更新 metric value。", "用户要校验 Topic/report 是否引用了正确 metric。"],
-      tools: ["GET /metrics", "GET /metric-sets/:id/tree", "POST /metric-access-keys", "MetricUpdate audit record"],
-      rules: ["通过 email-bound access key 认证为 email principal。", "保留 natural-language 口径、SQL 口径、value type、display/raw value、Domains、ACL 和 L1/L2/L3 hierarchy。", "缺 actor email、scope、write permission、source 或 reason 时阻止写入。"],
-      output: ["metric ids", "hierarchy path", "permission check", "before/after values", "audit expectation", "validation result"]
-    },
-    en: {
-      title: "/metricsync Skill Blueprint",
-      eyebrow: "Agent Skill Blueprint",
-      lead: "For Metrics Management reads, hierarchy inspection, value updates, and report sync. It must respect Metric Set hierarchy, Metric ACL, access-key scope, and MetricUpdate audit.",
-      command: "Create an agent skill with user-facing name /metricsync. Use folder/id metricsync.",
-      packageId: "metricsync",
-      useWhen: ["The user wants to read a Metric Set or metric definition.", "The user wants to sync metric context into a report.", "The user wants to update metric values through an auditable action.", "The user wants to validate whether a Topic/report references the right metric."],
-      tools: ["GET /metrics", "GET /metric-sets/:id/tree", "POST /metric-access-keys", "MetricUpdate audit record"],
-      rules: ["Authenticate as an email principal through an email-bound access key.", "Preserve natural-language definition, SQL definition, value type, display/raw value, Domains, ACL, and L1/L2/L3 hierarchy.", "Block writes when actor email, scope, write permission, source, or reason is missing."],
-      output: ["metric ids", "hierarchy path", "permission check", "before/after values", "audit expectation", "validation result"]
-    },
-    id: {
-      title: "Blueprint Skill /metricsync",
-      eyebrow: "Agent Skill Blueprint",
-      lead: "Untuk read Metrics Management, inspeksi hierarchy, update value, dan sync report. Skill harus menghormati hierarchy Metric Set, Metric ACL, scope access-key, dan audit MetricUpdate.",
-      command: "Create an agent skill with user-facing name /metricsync. Use folder/id metricsync.",
-      packageId: "metricsync",
-      useWhen: ["User ingin membaca Metric Set atau metric definition.", "User ingin sync konteks metric ke report.", "User ingin update metric value melalui aksi yang dapat diaudit.", "User ingin validasi apakah Topic/report mereferensikan metric yang benar."],
-      tools: ["GET /metrics", "GET /metric-sets/:id/tree", "POST /metric-access-keys", "MetricUpdate audit record"],
-      rules: ["Autentikasi sebagai email principal melalui email-bound access key.", "Pertahankan natural-language definition, SQL definition, value type, display/raw value, Domains, ACL, dan hierarchy L1/L2/L3.", "Blokir write bila actor email, scope, write permission, source, atau reason hilang."],
-      output: ["metric ids", "hierarchy path", "permission check", "before/after values", "audit expectation", "validation result"]
-    }
-  }),
+  skillBlueprint("skill-metricsync.html", markdownVisualDocs.metricsyncSkill.content),
   skillBlueprint("skill-spa-capture.html", {
     zh: {
       title: "/spa-capture Skill 蓝图",
@@ -290,6 +244,19 @@ const docs = [
 
 function guideDoc(title, eyebrow, lead, chips, sections) {
   return { title, eyebrow, lead, chips, sections };
+}
+
+async function readVisualDocFromMarkdown(fileName) {
+  const markdown = await readFile(path.join(docsSourceDir, fileName), "utf8");
+  const match = markdown.match(/```json visual-doc\s*([\s\S]*?)```/);
+  if (!match) {
+    throw new Error(`missing visual-doc JSON block in ${fileName}`);
+  }
+  const parsed = JSON.parse(match[1]);
+  if (!parsed.content?.zh || !parsed.content?.en || !parsed.content?.id) {
+    throw new Error(`visual-doc JSON in ${fileName} must include zh, en, and id content`);
+  }
+  return parsed;
 }
 
 function soulSection(locale) {
@@ -377,10 +344,12 @@ function apiCatalog(title, eyebrow, lead) {
       { type: "command", title: "MCP service", command: "npm run mcp" },
       { type: "api", title: "Available surfaces", groups: [
         ["SPA MCP tools", ["capture_lead", "capture_memory", "query_leads", "process_lead", "query_threads", "query_memory", "create_weekly_draft", "update_memory_status"]],
-        ["SPA HTTP APIs", ["POST /leads", "POST /leads/image", "POST /threads/:id/compile", "GET /weekly/reports", "POST /integrations/merge-portal/pair/preview", "POST /integrations/merge-portal/pair/accept", "GET /metrics", "GET /metric-sets/:id/tree", "POST /metric-access-keys"]],
+        ["Metrics MCP tools", ["metrics_query", "metric_set_read", "metric_value_update"]],
+        ["SPA HTTP APIs", ["POST /leads", "POST /leads/image", "POST /threads/:id/compile", "GET /weekly/reports", "POST /integrations/merge-portal/pair/preview", "POST /integrations/merge-portal/pair/accept"]],
+        ["Metrics APIs", ["GET /metrics", "GET /metrics/:id", "POST /metrics", "PATCH /metrics/:id", "POST /metrics/:id/value", "GET /metric-sets", "GET /metric-sets/:id/tree", "PUT /metric-sets/:id/items", "GET /metric-audit-log", "POST /metric-access-keys", "POST /metric-access-keys/:id/revoke"]],
         ["Merge Portal APIs", ["POST /api/pair/preview", "POST /api/merge-requests", "GET /api/feedbacks"]]
       ] },
-      calloutSection("Integration rules", "Prefer MCP when the runtime supports MCP. Use HTTP APIs for custom automation outside MCP. Keep write actions human-approved unless a future policy explicitly authorizes automation. Preserve source ids, route keys, actor email, affected ids, and validation results.")
+      calloutSection("Integration rules", "Prefer MCP when the runtime supports MCP. Use HTTP APIs for custom automation outside MCP. Metrics MCP tools and HTTP APIs share the same email principal, scope, object permission, source, reason, and audit policy. Preserve source ids, route keys, actor email, affected ids, and validation results.")
     ]
   };
 }
