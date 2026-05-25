@@ -33,7 +33,7 @@ export const projectTopicKeyKinds = ["project", "topic"] as const;
 
 export const projectTopicKeyMatchTypes = ["contains", "exact"] as const;
 
-export const leadStatuses = ["inbox", "triaged", "threaded", "merged", "archived"] as const;
+export const leadStatuses = ["inbox", "triaged", "threaded", "merged", "materialized", "archived"] as const;
 
 export const threadTypes = ["follow_up", "badcase", "goodcase", "idea", "verification", "gap"] as const;
 
