@@ -86,6 +86,45 @@ describe("TaskManager", () => {
       error: "task_interrupted_by_restart"
     });
   });
+
+  it("skips a scheduled task when the same lock key is already running", async () => {
+    const store = makeStore();
+    const tasks = new TaskManager(store);
+
+    const running = tasks.enqueue({
+      type: "seatalk.group.sync",
+      trigger_source: "manual",
+      payload: { lock_key: "seatalk:reader", group_id: "group-1" }
+    });
+    store.updateTaskJob(running.id, {
+      status: "running",
+      started_at: new Date().toISOString(),
+      progress: { stage: "running" }
+    });
+
+    const run = await tasks.runSingleFlight(
+      {
+        type: "seatalk.group.sync",
+        trigger_source: "schedule",
+        payload: { lock_key: "seatalk:reader", group_id: "group-1" },
+        max_attempts: 1
+      },
+      "seatalk:reader",
+      () => ({ ok: true })
+    );
+
+    expect(run.job).toMatchObject({
+      status: "failed",
+      error: "task_conflict_active:seatalk:reader",
+      result: {
+        ok: false,
+        skipped: true,
+        conflict: true,
+        active_job_id: running.id,
+        error: "task_conflict_active:seatalk:reader"
+      }
+    });
+  });
 });
 
 describe("CaptureIngestionService", () => {

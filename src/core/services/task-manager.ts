@@ -50,6 +50,56 @@ export class TaskManager {
     return this.runJob<T>(job.id, handler);
   }
 
+  async runSingleFlight<T = unknown>(
+    input: TaskJobInput,
+    lockKey: string,
+    handler?: TaskHandler<T>
+  ): Promise<{ job: TaskJob; result?: T | Record<string, unknown> }> {
+    const normalizedLockKey = lockKey.trim();
+    if (!normalizedLockKey) {
+      return this.runNow<T>(input, handler);
+    }
+
+    const active = this.findActiveByLockKey(normalizedLockKey);
+    if (active) {
+      const error = `task_conflict_active:${normalizedLockKey}`;
+      const job = this.enqueue({
+        ...input,
+        payload: {
+          ...(input.payload ?? {}),
+          lock_key: normalizedLockKey,
+          conflict_active_job_id: active.id
+        },
+        max_attempts: 1
+      });
+      const failed = this.store.updateTaskJob(job.id, {
+        status: "failed",
+        result: {
+          ok: false,
+          skipped: true,
+          conflict: true,
+          active_job_id: active.id,
+          error
+        },
+        progress: { stage: "skipped" },
+        error,
+        completed_at: new Date().toISOString()
+      });
+      return { job: failed, result: failed.result };
+    }
+
+    return this.runNow<T>(
+      {
+        ...input,
+        payload: {
+          ...(input.payload ?? {}),
+          lock_key: normalizedLockKey
+        }
+      },
+      handler
+    );
+  }
+
   async runJob<T = unknown>(id: string, handlerOverride?: TaskHandler<T>): Promise<{ job: TaskJob; result?: T }> {
     const queued = this.store.getTaskJob(id);
     if (!queued) {
@@ -110,6 +160,10 @@ export class TaskManager {
         completed_at: new Date().toISOString()
       });
     }
+  }
+
+  private findActiveByLockKey(lockKey: string): TaskJob | undefined {
+    return this.store.listTaskJobs({ status: "running", limit: 500 }).find((job) => job.payload.lock_key === lockKey);
   }
 }
 
