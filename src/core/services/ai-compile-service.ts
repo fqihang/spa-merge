@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { normalizeLeanArtifactCard, type CompileStageTrace, type CompileWorkflowTrace, type LeanArtifactCard } from "../../shared/lean-artifacts";
 import type { BrainPromptKey, BrainProvider, Lead, Thread, ThreadInput, ThreadType } from "../../shared/types";
 import { brainProviderTypes, leadCompileTargetTypes } from "../../shared/types";
 import { runOpenAICompatibleChatCompletion } from "../brain";
@@ -36,12 +37,14 @@ interface IdeaCompilePayload {
 interface LeadDistributionCompileResult {
   target_type: ThreadType;
   title: string;
-  description: string;
-  visual_description: string;
-  business_meaning: string;
-  problem: string;
-  question: string;
-  answer: string;
+  description?: string;
+  visual_description?: string;
+  business_meaning?: string;
+  problem?: string;
+  question?: string;
+  answer?: string;
+  lean_artifact?: LeanArtifactCard;
+  compile_trace?: Partial<CompileWorkflowTrace>;
   knowledge_tags: string[];
   classification_tags: string[];
   reason: string;
@@ -83,7 +86,15 @@ export class AiCompileService {
         "lead_distribution.skipped",
         timedFields(startedAt, { lead_id: leadId, provider: selected.provider, reason: selected.reason ?? "provider_not_configured" })
       );
-      return lead;
+      return this.store.updateLead(lead.id, {
+        meta: {
+          ...lead.meta,
+          compile_failed: buildCompileFailure("route_transform", "provider_not_configured", {
+            provider: selected.provider,
+            provider_reason: selected.reason ?? "provider_not_configured"
+          })
+        }
+      });
     }
 
     const config = this.store.getBrainProviderConfig(selected.provider);
@@ -107,6 +118,10 @@ export class AiCompileService {
         return this.store.updateLead(lead.id, {
           meta: {
             ...lead.meta,
+            compile_failed: buildCompileFailure("route_transform", "invalid_llm_json", {
+              provider: config.provider,
+              model: result.model
+            }),
             lead_distribution_compile: {
               source: "llm",
               provider: config.provider,
@@ -143,6 +158,7 @@ export class AiCompileService {
             source: "llm",
             provider: config.provider,
             model: result.model,
+            compile_trace: normalizeCompileTrace(normalizedCompile.compile_trace, config.provider, result.model),
             raw_response: result.content,
             generated_at: new Date().toISOString()
           }
@@ -158,6 +174,9 @@ export class AiCompileService {
       return this.store.updateLead(lead.id, {
         meta: {
           ...lead.meta,
+          compile_failed: buildCompileFailure("route_transform", error instanceof Error ? error.message : "lead_distribution_compile_failed", {
+            provider: selected.provider
+          }),
           lead_distribution_compile: {
             source: "fallback",
             provider: selected.provider,
@@ -505,6 +524,8 @@ function parseLeadDistributionCompileResult(content: string): LeadDistributionCo
       problem: typeof value.problem === "string" ? truncateForPrompt(value.problem.trim(), 1_600) : "",
       question: typeof value.question === "string" ? truncateForPrompt(value.question.trim(), 1_000) : "",
       answer: typeof value.answer === "string" ? truncateForPrompt(value.answer.trim(), 1_000) : "",
+      lean_artifact: normalizeLeanArtifactCard(value.lean_artifact, target as ThreadType),
+      compile_trace: normalizeCompileTraceInput(value.compile_trace),
       knowledge_tags: normalizeCompileTags(value.knowledge_tags),
       classification_tags: normalizeCompileTags(value.classification_tags),
       reason: typeof value.reason === "string" ? truncateForPrompt(value.reason.trim(), 400) : ""
@@ -521,10 +542,117 @@ function normalizeLeadDistributionCompile(lead: Lead, compile: LeadDistributionC
       ? "Image content needs a vision-capable Brain provider and a local image asset before SPA can summarize it."
       : lead.raw_content);
   const title = firstSpecificText(compile.title, summarizeForTitle(description), lead.summary) || lead.summary;
+  const leanArtifact =
+    normalizeLeanArtifactCard(compile.lean_artifact, compile.target_type) ??
+    normalizeLeanArtifactCard(
+      {
+        type: compile.target_type,
+        title,
+        sections: legacyCompileSections(compile.target_type, { ...compile, description }),
+        topic_names: compile.classification_tags ?? [],
+        reason: compile.reason
+      },
+      compile.target_type
+    );
   return {
     ...compile,
     title: truncateForPrompt(title, 120),
-    description: truncateForPrompt(description, 4_000)
+    description: truncateForPrompt(description, 4_000),
+    lean_artifact: leanArtifact,
+    compile_trace: normalizeCompileTrace(compile.compile_trace)
+  };
+}
+
+function legacyCompileSections(type: ThreadType, compile: LeadDistributionCompileResult) {
+  if (type === "badcase") {
+    return [
+      { key: "what_happened", label: "What happened", value: compile.description ?? "" },
+      { key: "why_it_matters", label: "Why it matters", value: compile.problem ?? compile.business_meaning ?? "" },
+      { key: "lesson_or_next_action", label: "Lesson or next action", value: compile.answer ?? "" }
+    ];
+  }
+  if (type === "goodcase") {
+    return [
+      { key: "what_worked", label: "What worked", value: compile.description ?? "" },
+      { key: "why_it_matters", label: "Why it matters", value: compile.problem ?? compile.business_meaning ?? "" },
+      { key: "reusable_hint", label: "Reusable hint", value: compile.answer ?? "" }
+    ];
+  }
+  if (type === "idea") {
+    return [
+      { key: "idea", label: "Idea", value: compile.description ?? "" },
+      { key: "why_it_matters", label: "Why it matters", value: compile.problem ?? compile.business_meaning ?? "" },
+      { key: "next_action", label: "Next action", value: compile.answer ?? "" }
+    ];
+  }
+  if (type === "verification") {
+    return [
+      { key: "finding", label: "Finding", value: compile.problem ?? compile.description ?? "" },
+      { key: "reason", label: "Reason", value: compile.answer ?? compile.business_meaning ?? compile.reason ?? "" }
+    ];
+  }
+  return [
+    { key: "note", label: "Note", value: compile.description ?? compile.business_meaning ?? "" },
+    { key: "next_action", label: "Next action", value: compile.answer ?? "" },
+    { key: "due_date", label: "Due date", value: "" }
+  ];
+}
+
+function buildCompileFailure(stage: string, reason: string, extra: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    retryable: true,
+    stage,
+    reason,
+    failed_at: new Date().toISOString(),
+    ...extra
+  };
+}
+
+function normalizeCompileTrace(
+  input: Partial<CompileWorkflowTrace> | undefined,
+  provider?: string,
+  model?: string
+): CompileWorkflowTrace {
+  const inputStages = Array.isArray(input?.stages) ? input.stages : [];
+  const stages = inputStages
+    .map((stage) => normalizeCompileStage(stage))
+    .filter((stage): stage is CompileStageTrace => Boolean(stage));
+  return {
+    version: "inbox-compile-v1",
+    generated_at: typeof input?.generated_at === "string" ? input.generated_at : new Date().toISOString(),
+    stages: stages.length
+      ? stages
+      : [
+          { stage: "normalize", status: "ok", summary: "Lead source and metadata normalized." },
+          { stage: "understand", status: "ok", summary: "Lead content interpreted." },
+          { stage: "route_transform", status: "ok", summary: "Lead routed and transformed into one artifact." },
+          { stage: "materialize", status: "ok", summary: "Artifact ready for materialization." }
+        ],
+    provider,
+    model,
+    prompt_key: "lead_distribution_compile",
+    prompt_version: typeof input?.prompt_version === "string" ? input.prompt_version : undefined
+  };
+}
+
+function normalizeCompileTraceInput(input: unknown): Partial<CompileWorkflowTrace> | undefined {
+  return input && typeof input === "object" ? (input as Partial<CompileWorkflowTrace>) : undefined;
+}
+
+function normalizeCompileStage(input: unknown): CompileStageTrace | undefined {
+  if (!input || typeof input !== "object") return undefined;
+  const record = input as Record<string, unknown>;
+  const stage = record.stage;
+  const status = record.status;
+  if (stage !== "normalize" && stage !== "understand" && stage !== "route_transform" && stage !== "materialize") return undefined;
+  if (status !== "ok" && status !== "warning" && status !== "failed") return undefined;
+  return {
+    stage,
+    status,
+    summary: typeof record.summary === "string" ? truncateForPrompt(record.summary.trim(), 500) : "",
+    warnings: Array.isArray(record.warnings)
+      ? record.warnings.filter((warning): warning is string => typeof warning === "string" && Boolean(warning.trim())).map((warning) => truncateForPrompt(warning.trim(), 300))
+      : undefined
   };
 }
 

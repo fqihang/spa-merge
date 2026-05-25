@@ -111,3 +111,105 @@ describe("AiCompileService image lead distribution", () => {
     }
   });
 });
+
+describe("AiCompileService lean lead distribution", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it("stores a lean artifact and compact trace from lead distribution compile", async () => {
+    const { dir, store } = makeStore();
+    try {
+      store.updateBrainConfig({
+        openai: {
+          base_url: "https://brain.test/v1",
+          api_key: "test-key",
+          model: "lean-test",
+          enabled: true
+        }
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          openAIResponse({
+            target_type: "badcase",
+            title: "Checkout disabled",
+            lean_artifact: {
+              type: "badcase",
+              title: "Checkout disabled",
+              sections: [
+                { key: "what_happened", label: "What happened", value: "Checkout CTA is disabled in the screenshot." },
+                { key: "why_it_matters", label: "Why it matters", value: "The user cannot continue payment." },
+                { key: "lesson_or_next_action", label: "Lesson or next action", value: "Check eligibility and error copy." }
+              ],
+              topic_names: ["Checkout"],
+              reason: "Negative product case with clear user impact."
+            },
+            compile_trace: {
+              stages: [
+                { stage: "normalize", status: "ok", summary: "Image lead normalized." },
+                { stage: "understand", status: "ok", summary: "Screenshot indicates blocked checkout." },
+                { stage: "route_transform", status: "ok", summary: "Routed to badcase." },
+                { stage: "materialize", status: "ok", summary: "Ready to create one badcase artifact." }
+              ]
+            },
+            knowledge_tags: ["badcase", "checkout"],
+            classification_tags: ["Checkout"],
+            reason: "Negative case"
+          })
+        )
+      );
+
+      const lead = store.createLead({
+        source: "clipboard",
+        content: "Screenshot",
+        summary: "Screenshot",
+        meta: { requested_target_type: "badcase" }
+      });
+
+      const updated = await new AiCompileService(store).prepareLeadDistributionCompile(lead.id);
+
+      expect(updated?.meta.requested_target_type).toBe("badcase");
+      expect(updated?.meta.lead_distribution_compile).toMatchObject({
+        source: "llm",
+        target_type: "badcase",
+        lean_artifact: {
+          type: "badcase",
+          title: "Checkout disabled"
+        },
+        compile_trace: {
+          version: "inbox-compile-v1",
+          stages: expect.arrayContaining([expect.objectContaining({ stage: "normalize", status: "ok" })])
+        }
+      });
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps provider failures retryable on the lead", async () => {
+    const { dir, store } = makeStore();
+    try {
+      const lead = store.createLead({
+        source: "clipboard",
+        content: "A lead that needs compile",
+        summary: "A lead that needs compile"
+      });
+
+      const updated = await new AiCompileService(store).prepareLeadDistributionCompile(lead.id);
+
+      expect(updated?.status).toBe("inbox");
+      expect(updated?.meta.compile_failed).toMatchObject({
+        retryable: true,
+        stage: "route_transform",
+        reason: "provider_not_configured"
+      });
+      expect(updated?.meta.requested_target_type).toBeUndefined();
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
