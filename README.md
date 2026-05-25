@@ -7,13 +7,13 @@ S Personal Assistance, a local-first Mac office memory assistant for capture, pr
 Build a desktop companion that is always present on macOS:
 
 - Dock app and menu bar entry for a visible work-memory presence.
-- Quick capture for project updates, ideas, cases, risks, todos, and knowledge gaps.
+- Quick capture for project updates, ideas, cases, risks, todos, and follow-ups.
 - Image lead capture from macOS Services/Quick Actions, with files stored under `~/Library/Application Support/SPA/lead-assets/images/`.
 - Project CRUD with descriptions that act as future classification context.
 - Lead-first flow: raw signals enter the Inbox feature as Leads, receive knowledge tags and project/topic classification tags, then move through pipeline/agent processing into typed threads and durable memory artifacts.
-- Thread types currently include ideas and gaps; the table uses plain text plus JSON metadata so future plugins can add more thread types.
+- Product-facing artifact types currently include Follow-up, Badcase, Goodcase, Idea, and Insights; legacy gap records can remain as compatibility data.
 - Brain settings for OpenAI-compatible providers including OpenAI, DeepSeek, GLM, and custom endpoints.
-- Editable Brain prompts for chat, lead triage, thread proposal, gap questions, weekly drafts, and knowledge merge.
+- Editable Brain prompts for chat, lead triage, artifact proposal, clarification questions, weekly drafts, and knowledge merge.
 - Chat over the latest local knowledge using the active Brain provider for ask, search, summarize, and discover flows.
 - Local SQLite storage under `~/Library/Application Support/SPA/memory.sqlite`.
 - HTTP API, CLI, and MCP server so Codex or other agents can send information into the same local memory.

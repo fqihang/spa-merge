@@ -206,7 +206,7 @@ Admin Utility
 - SPA push: `POST /merge-requests`.
 - SPA pull: `GET /feedbacks`.
 - Local compile: SPA `signal_feedback_compile` Brain prompt.
-- Admin routing: Topic Group key plus member key forms `<topic_group_key>/<member_key>`.
+- Admin routing: Topic Group key plus member key forms a `merge-t-<domain>-<topic>-<member-id>` route key.
 
 ### Data Requirements
 
@@ -272,4 +272,3 @@ Admin Utility
 | Version | Date | Author | Changes |
 | --- | --- | --- | --- |
 | 0.1 | 2026-05-17 | Codex | Initial user-story-led redesign PRD. |
-

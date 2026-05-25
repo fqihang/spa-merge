@@ -1,7 +1,7 @@
 import type { BrainPromptKey, Thread, ThreadInput, ThreadType } from "../../types";
 import type { ViewKey } from "../../app-types";
 
-export const artifactViewKeys = ["followUps", "badcases", "goodcases", "ideas", "verifications", "gaps"] as const;
+export const artifactViewKeys = ["followUps", "badcases", "goodcases", "ideas", "verifications"] as const;
 
 export type ArtifactViewKey = (typeof artifactViewKeys)[number];
 export type ArtifactFieldKey = "description" | "problem" | "question" | "answer";
@@ -33,7 +33,7 @@ export interface ArtifactModule {
   requiresTopic: boolean;
   defaultCorrectionTarget: ThreadType;
   correctionTargets: ThreadType[];
-  canSuggestVerification: boolean;
+  canSuggestInsight: boolean;
   emptyCompileMessage: string;
   defaultDraft: () => ThreadInput;
   createFields: ArtifactFieldDefinition[];
@@ -69,11 +69,6 @@ function noValidation(): string | undefined {
   return undefined;
 }
 
-function requireTopic(input: Pick<ThreadInput, "classification_tags">, context: ArtifactValidationContext): string | undefined {
-  const selectedTopic = context.selectedTopic || input.classification_tags?.[0] || "";
-  return selectedTopic ? undefined : "Verification must be assigned to an existing Topic before it can be saved.";
-}
-
 export const artifactModules: ArtifactModule[] = [
   {
     type: "follow_up",
@@ -85,7 +80,7 @@ export const artifactModules: ArtifactModule[] = [
     requiresTopic: false,
     defaultCorrectionTarget: "idea",
     correctionTargets: artifactCorrectionTargets,
-    canSuggestVerification: false,
+    canSuggestInsight: false,
     emptyCompileMessage: "Run AI Compile to structure this follow-up and prepare the next step.",
     defaultDraft: () => buildDefaultDraft("follow_up"),
     createFields: [
@@ -112,7 +107,7 @@ export const artifactModules: ArtifactModule[] = [
     requiresTopic: false,
     defaultCorrectionTarget: "idea",
     correctionTargets: artifactCorrectionTargets,
-    canSuggestVerification: true,
+    canSuggestInsight: true,
     emptyCompileMessage: "Run AI Compile to turn this badcase into structured problem analysis and lessons.",
     defaultDraft: () => buildDefaultDraft("badcase"),
     createFields: standardCreateFields,
@@ -131,7 +126,7 @@ export const artifactModules: ArtifactModule[] = [
     requiresTopic: false,
     defaultCorrectionTarget: "idea",
     correctionTargets: artifactCorrectionTargets,
-    canSuggestVerification: true,
+    canSuggestInsight: true,
     emptyCompileMessage: "Run AI Compile to extract the reusable pattern and constraints from this goodcase.",
     defaultDraft: () => buildDefaultDraft("goodcase"),
     createFields: standardCreateFields,
@@ -150,7 +145,7 @@ export const artifactModules: ArtifactModule[] = [
     requiresTopic: false,
     defaultCorrectionTarget: "badcase",
     correctionTargets: artifactCorrectionTargets,
-    canSuggestVerification: true,
+    canSuggestInsight: true,
     emptyCompileMessage: "Run Idea Compile to let SPA structure, polish, critique, suggest, and affirm this idea.",
     defaultDraft: () => buildDefaultDraft("idea"),
     createFields: standardCreateFields,
@@ -162,64 +157,39 @@ export const artifactModules: ArtifactModule[] = [
   {
     type: "verification",
     viewKey: "verifications",
-    knowledgeTag: "verification",
+    knowledgeTag: "insight",
     compilePromptKey: "verification_compile",
     compileMetaKey: "verification_compile",
     supportsCompile: true,
-    requiresTopic: true,
-    defaultCorrectionTarget: "idea",
-    correctionTargets: artifactCorrectionTargets,
-    canSuggestVerification: false,
-    emptyCompileMessage: "Run AI Compile to structure this verification test into hypothesis, conditions, and success criteria.",
-    defaultDraft: () => buildDefaultDraft("verification"),
-    createFields: [
-      { key: "description", label: "Description", control: "textarea", grow: true },
-      { key: "problem", label: "Hypothesis / problem", control: "textarea", grow: true },
-      { key: "question", label: "Validation conditions", control: "input" },
-      { key: "answer", label: "Human Answer", control: "input" }
-    ],
-    detailFields: [
-      { key: "description", label: "Description", control: "textarea", grow: true },
-      { key: "problem", label: "Hypothesis / problem", control: "textarea", grow: true },
-      { key: "question", label: "Validation conditions", control: "input" },
-      { key: "answer", label: "Human Answer", control: "input" }
-    ],
-    preview: (thread) => thread.question || thread.problem || thread.description,
-    compileSections: (meta) => readGenericCompileSections(meta, "verification_compile"),
-    validate: requireTopic
-  },
-  {
-    type: "gap",
-    viewKey: "gaps",
-    knowledgeTag: "gap",
-    supportsCompile: false,
     requiresTopic: false,
     defaultCorrectionTarget: "idea",
     correctionTargets: artifactCorrectionTargets,
-    canSuggestVerification: false,
-    emptyCompileMessage: "",
-    defaultDraft: () => buildDefaultDraft("gap"),
+    canSuggestInsight: false,
+    emptyCompileMessage: "Run AI Compile to extract the key finding, evidence basis, and report angle.",
+    defaultDraft: () => ({ ...buildDefaultDraft("verification"), knowledge_tags: ["insight"] }),
     createFields: [
-      { key: "description", label: "Description", control: "textarea", grow: true },
-      { key: "question", label: "Question", control: "input" },
-      { key: "answer", label: "Human Answer", control: "input" }
+      { key: "description", label: "Context / source", control: "textarea", grow: true },
+      { key: "problem", label: "Key finding", control: "textarea", grow: true },
+      { key: "question", label: "Evidence / basis", control: "input" },
+      { key: "answer", label: "Report angle / next use", control: "input" }
     ],
     detailFields: [
-      { key: "description", label: "Description", control: "textarea", grow: true },
-      { key: "question", label: "Question", control: "input" },
-      { key: "answer", label: "Human Answer", control: "input" }
+      { key: "description", label: "Context / source", control: "textarea", grow: true },
+      { key: "problem", label: "Key finding", control: "textarea", grow: true },
+      { key: "question", label: "Evidence / basis", control: "input" },
+      { key: "answer", label: "Report angle / next use", control: "input" }
     ],
-    preview: (thread) => thread.question || thread.description,
-    compileSections: () => [],
+    preview: (thread) => thread.problem || thread.question || thread.description,
+    compileSections: (meta) => readGenericCompileSections(meta, "verification_compile"),
     validate: noValidation
-  }
+  },
 ];
 
 const artifactModulesByType = new Map<ThreadType, ArtifactModule>(artifactModules.map((module) => [module.type, module]));
 const artifactModulesByView = new Map<ArtifactViewKey, ArtifactModule>(artifactModules.map((module) => [module.viewKey, module]));
 
 export function getArtifactModuleByType(type: ThreadType): ArtifactModule {
-  const module = artifactModulesByType.get(type) ?? artifactModulesByType.get("idea");
+  const module = artifactModulesByType.get(type === "gap" ? "follow_up" : type) ?? artifactModulesByType.get("idea");
   if (!module) {
     throw new Error(`artifact module not found: ${type}`);
   }
@@ -240,6 +210,7 @@ export function artifactViewToThreadType(view: ViewKey): ThreadType | undefined 
 }
 
 export function threadTypeToArtifactView(type: ThreadType): ArtifactViewKey {
+  if (type === "gap") return "followUps";
   return getArtifactModuleByType(type).viewKey;
 }
 

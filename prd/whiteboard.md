@@ -57,12 +57,16 @@ Requirements:
 - Whiteboard should appear in the daily knowledge/product navigation area.
 - The page opens into a canvas-first workspace, not a list/detail CRUD layout.
 - The primary surface is the canvas. Secondary controls should stay compact and contextual.
+- The board tree/vault is a left-side drawer, not a permanent wide column and not a top-tab control. It is collapsed by default into a narrow left rail, opens from that same rail, and can close after the user selects a board so the canvas keeps most of the working width.
+- Whiteboard should not show a redundant metadata bar above the canvas for board title, folder, topic, or save state. Title editing belongs in the top tab, folder/board navigation belongs in the left drawer, and autosave remains passive.
 
 Acceptance criteria:
 
 - User can create, open, rename, and delete a whiteboard.
 - User can pan, zoom, zoom to fit, and reset zoom.
 - Whiteboard layout persists locally.
+- Opening Whiteboard shows the canvas with only a narrow left drawer rail visible; the full tree/vault stays hidden until the user expands the left drawer.
+- The canvas starts immediately below the tab bar and does not show a second board title row, folder selector, topic selector, or visible saved status strip.
 
 ### Cards
 
@@ -164,6 +168,7 @@ Acceptance criteria:
 - Whiteboard should feel closer to Obsidian Canvas than to a CRUD management page.
 - User must be able to name each whiteboard and organize whiteboards under a directory tree.
 - The active whiteboard name should be visible in a top tab-style area, with quick creation of additional whiteboards.
+- Closing a top whiteboard tab only removes that tab from the current tab strip and switches to a neighboring open tab. It must not delete the saved whiteboard; deletion remains a separate explicit destructive action.
 - The primary canvas interaction is free note creation through explicit creation controls, or double-clicking true blank canvas space to create an editable note card at that location.
 - MVP note cards are lightweight thinking notes; future versions may let SPA pipeline consider selected notes for knowledge compilation, but MVP does not automatically ingest them into Inbox or artifacts.
 

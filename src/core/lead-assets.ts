@@ -18,6 +18,11 @@ interface ImageBytes {
   originalFilename?: string;
 }
 
+export interface StoreImageAssetInput extends ImageBytes {
+  filename?: string;
+  capturedAt?: string;
+}
+
 export function resolveLeadAssetRoot(): string {
   return process.env.SPA_ASSET_DIR || path.join(path.dirname(resolveDbPath()), "lead-assets");
 }
@@ -33,41 +38,7 @@ export async function captureImageLead(store: LeadWriter, input: ImageLeadInput)
   }
 
   const image = await readImageInput(input);
-  if (image.bytes.byteLength > MAX_IMAGE_BYTES) {
-    throw new Error(`Image is too large. Max size is ${Math.round(MAX_IMAGE_BYTES / 1024 / 1024)}MB.`);
-  }
-
-  const mimeType = normalizeImageMimeType(image.mimeType, image.bytes, image.originalFilename);
-  if (!mimeType) {
-    throw new Error("Input is not a supported image.");
-  }
-
-  const now = new Date().toISOString();
-  const hash = createHash("sha256").update(image.bytes).digest("hex");
-  const extension = extensionForMimeType(mimeType);
-  const datePath = now.slice(0, 10).replaceAll("-", "/");
-  const safeBase = safeFilenameBase(input.filename || image.originalFilename || "image");
-  const storedFilename = `${safeBase}-${hash.slice(0, 12)}.${extension}`;
-  const relativePath = path.posix.join(datePath, storedFilename);
-  const destination = path.join(resolveLeadImageDir(), ...relativePath.split("/"));
-  fs.mkdirSync(path.dirname(destination), { recursive: true });
-
-  if (!fs.existsSync(destination)) {
-    fs.writeFileSync(destination, image.bytes);
-  }
-
-  const asset: LeadImageAsset = {
-    kind: "image",
-    stored_filename: storedFilename,
-    relative_path: relativePath,
-    path: destination,
-    mime_type: mimeType,
-    byte_size: image.bytes.byteLength,
-    sha256: hash,
-    original_url: image.originalUrl,
-    original_filename: image.originalFilename,
-    captured_at: now
-  };
+  const asset = await storeImageAsset({ ...image, filename: input.filename });
 
   const title = input.caption?.trim() || image.originalFilename || image.originalUrl || "Image lead";
   const source = input.source?.trim() || "macos-service:image";
@@ -89,6 +60,44 @@ export async function captureImageLead(store: LeadWriter, input: ImageLeadInput)
       attachments: [asset]
     }
   });
+}
+
+export async function storeImageAsset(input: StoreImageAssetInput): Promise<LeadImageAsset> {
+  if (input.bytes.byteLength > MAX_IMAGE_BYTES) {
+    throw new Error(`Image is too large. Max size is ${Math.round(MAX_IMAGE_BYTES / 1024 / 1024)}MB.`);
+  }
+
+  const mimeType = normalizeImageMimeType(input.mimeType, input.bytes, input.filename || input.originalFilename);
+  if (!mimeType) {
+    throw new Error("Input is not a supported image.");
+  }
+
+  const now = input.capturedAt ?? new Date().toISOString();
+  const hash = createHash("sha256").update(input.bytes).digest("hex");
+  const extension = extensionForMimeType(mimeType);
+  const datePath = now.slice(0, 10).replaceAll("-", "/");
+  const safeBase = safeFilenameBase(input.filename || input.originalFilename || "image");
+  const storedFilename = `${safeBase}-${hash.slice(0, 12)}.${extension}`;
+  const relativePath = path.posix.join(datePath, storedFilename);
+  const destination = path.join(resolveLeadImageDir(), ...relativePath.split("/"));
+  fs.mkdirSync(path.dirname(destination), { recursive: true });
+
+  if (!fs.existsSync(destination)) {
+    fs.writeFileSync(destination, input.bytes);
+  }
+
+  return {
+    kind: "image",
+    stored_filename: storedFilename,
+    relative_path: relativePath,
+    path: destination,
+    mime_type: mimeType,
+    byte_size: input.bytes.byteLength,
+    sha256: hash,
+    original_url: input.originalUrl,
+    original_filename: input.originalFilename,
+    captured_at: now
+  };
 }
 
 function mergeTags(primary: string[], fallback: string[]): string[] {

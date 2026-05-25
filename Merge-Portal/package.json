@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "docs:generate": "node scripts/generate-localized-docs.mjs",
+    "harness:diagnostics": "node scripts/diagnostic-harness.mjs",
     "test": "node scripts/prototype-smoke.mjs",
+    "test:trace": "npm run test && npm run harness:diagnostics",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

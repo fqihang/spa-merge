@@ -1,4 +1,4 @@
-import type { CaptureEventInput, CaptureEventResult, CaptureRouteRequest } from "../../shared/types";
+import type { CaptureEventInput, CaptureEventResult, CaptureRouteRequest, Lead } from "../../shared/types";
 import type { MemoryStore } from "../db";
 import { ArtifactService } from "./artifact-service";
 
@@ -7,7 +7,8 @@ const CAPTURE_PROTOCOL_VERSION = "capture-v1";
 export class CaptureIngestionService {
   constructor(
     private readonly store: MemoryStore,
-    private readonly artifacts = new ArtifactService(store)
+    private readonly artifacts = new ArtifactService(store),
+    private readonly options: { onLeadCaptured?: (lead: Lead, result: CaptureEventResult) => void } = {}
   ) {}
 
   async ingestEvent(input: CaptureEventInput): Promise<CaptureEventResult> {
@@ -41,12 +42,14 @@ export class CaptureIngestionService {
 
   async routeInboundMessage(id: string, route: CaptureRouteRequest = {}, created = false): Promise<CaptureEventResult> {
     const routed = await this.artifacts.autoProcessInboundRouteIfEnabled(this.store.routeInboundMessage(id, route));
-    return {
+    const result = {
       inbound: routed.inbound,
       lead: routed.lead,
       created,
       routed: true
     };
+    if (result.lead) this.options.onLeadCaptured?.(result.lead, result);
+    return result;
   }
 }
 

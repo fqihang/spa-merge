@@ -1,4 +1,5 @@
 import type { ProductLine } from "./types";
+import { recordPortalEvent } from "./portal-events";
 
 export type AuthMode = "mock" | "oauth";
 
@@ -27,7 +28,16 @@ export function readAuthSession(): AuthUser | null {
       mode: parsed.mode === "oauth" ? "oauth" : "mock",
       authenticatedAt: parsed.authenticatedAt || new Date().toISOString()
     };
-  } catch {
+  } catch (error) {
+    recordPortalEvent({
+      action: "auth.session.read",
+      category: "auth",
+      errorCode: "auth_session_corrupt",
+      level: "warn",
+      message: error instanceof Error ? error.message : "Failed to parse stored auth session",
+      result: "failure",
+      sourceSystem: "merge_portal"
+    });
     return null;
   }
 }
@@ -35,12 +45,33 @@ export function readAuthSession(): AuthUser | null {
 export function writeAuthSession(user: AuthUser) {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(user));
+  recordPortalEvent({
+    action: "auth.session.write",
+    actorEmail: user.email,
+    category: "auth",
+    level: "info",
+    result: "success",
+    sourceSystem: "merge_portal",
+    metadata: {
+      mode: user.mode,
+      provider: user.provider
+    }
+  });
 }
 
 export function clearAuthSession() {
   if (typeof window === "undefined") return;
+  const user = readAuthSession();
   window.localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
   window.localStorage.removeItem(GOOGLE_OAUTH_STATE_STORAGE_KEY);
+  recordPortalEvent({
+    action: "auth.session.clear",
+    actorEmail: user?.email,
+    category: "auth",
+    level: "info",
+    result: "success",
+    sourceSystem: "merge_portal"
+  });
 }
 
 export function consumeMockAuthFromUrl(fallbackEmail: string): AuthUser | null {
@@ -52,6 +83,14 @@ export function consumeMockAuthFromUrl(fallbackEmail: string): AuthUser | null {
   const user = createAuthUser(email, "mock");
   url.searchParams.delete("mock");
   window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  recordPortalEvent({
+    action: "auth.mock.consume",
+    actorEmail: user.email,
+    category: "auth",
+    level: "info",
+    result: "success",
+    sourceSystem: "merge_portal"
+  });
   return user;
 }
 

@@ -1,4 +1,4 @@
-import { Loader2, Save, Sparkles, Wand2 } from "lucide-react";
+import { Archive, Loader2, Save, Sparkles, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { threadStatuses } from "../../../shared/types";
 import type { Lead, Project, Thread, ThreadType } from "../../types";
@@ -15,6 +15,7 @@ export function ThreadPanel({
   apiBase,
   disabled,
   onSave,
+  onArchive,
   onCompile,
   onOpenCorrectionCreate
 }: {
@@ -24,6 +25,7 @@ export function ThreadPanel({
   apiBase: string;
   disabled: boolean;
   onSave: (thread: Thread) => Promise<void>;
+  onArchive: (thread: Thread) => Promise<void>;
   onCompile: (thread: Thread) => Promise<Thread>;
   onOpenCorrectionCreate: (thread: Thread, targetType: ThreadType, instruction: string) => Promise<void>;
 }) {
@@ -38,6 +40,7 @@ export function ThreadPanel({
   }, [thread]);
 
   const module = getArtifactModuleByType(draft.type);
+  const displayType = draft.type === "gap" ? "follow_up" : draft.type;
   const currentTopic = draft.classification_tags.find((tag) => projects.some((project) => project.name === tag)) ?? "";
   const sourceIsImage = Boolean(sourceLead && getLeadImageAsset(sourceLead));
   const sourceText = sourceLead?.raw_content || draft.description;
@@ -70,7 +73,7 @@ export function ThreadPanel({
     >
       <div className="detail-head">
         <div>
-          <span className={`type-pill type-${draft.type}`}>{draft.type}</span>
+          <span className={`type-pill type-${displayType}`}>{threadTypeLabel(draft.type)}</span>
           <textarea
             className="thread-title-control"
             aria-label="Title"
@@ -109,6 +112,10 @@ export function ThreadPanel({
             {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
             <span>Save</span>
           </button>
+          <button className="mini-button" disabled={disabled} type="button" onClick={() => void onArchive(draft)}>
+            <Archive size={16} />
+            <span>Archive</span>
+          </button>
         </div>
       </div>
       {validationMessage ? <div className="info-banner">{validationMessage}</div> : null}
@@ -140,7 +147,7 @@ export function ThreadPanel({
         <section className="idea-compile-card">
           <div className="section-head-row">
             <div>
-              <span className={`type-pill type-${draft.type}`}>SPA Compile</span>
+              <span className={`type-pill type-${displayType}`}>SPA Compile</span>
               <h3>{threadTypeLabel(draft.type)} compile</h3>
             </div>
             <button className="mini-button" disabled={disabled || compiling} type="button" onClick={() => void runCompile()}>
@@ -198,7 +205,7 @@ export function ThreadPanel({
             <Wand2 size={15} />
             <span>Create draft</span>
           </button>
-          {module.canSuggestVerification ? (
+          {module.canSuggestInsight ? (
             <button
               className="mini-button"
               disabled={disabled || !currentTopic}
@@ -207,16 +214,16 @@ export function ThreadPanel({
                 void onOpenCorrectionCreate(
                   draft,
                   "verification",
-                  `Please turn this ${draft.type} into a verification test for Topic "${currentTopic}". Propose idea, hypothesis, validation conditions, success criteria, and minimum test.`
+                  `Please turn this ${draft.type} into an Insight for Topic "${currentTopic}". Extract the key finding, evidence basis, implication, report angle, and open questions.`
                 )
               }
             >
               <Sparkles size={15} />
-              <span>Suggest verification</span>
+              <span>Suggest insight</span>
             </button>
           ) : null}
         </div>
-        {module.canSuggestVerification && !currentTopic ? <p className="form-helper">Assign a Topic before asking SPA to design a verification test.</p> : null}
+        {module.canSuggestInsight && !currentTopic ? <p className="form-helper">Assign a Topic before asking SPA to extract a scoped insight.</p> : null}
       </section>
     </form>
   );

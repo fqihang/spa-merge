@@ -10,7 +10,7 @@ const typeHeadings: Record<EntryType, string> = {
   badcase: "反向证据",
   goodcase: "正向证据",
   idea: "Idea",
-  gap: "知识缺口",
+  gap: "待补充事项",
   todo: "下周计划",
   note: "补充记录"
 };
@@ -157,7 +157,7 @@ function missingSignals(entries: MemoryEntry[]): string[] {
 function buildKnowledgeSection(entries: MemoryEntry[]): string[] {
   const evidence = entries.filter((entry) => entry.type === "evidence" || entry.type === "badcase" || entry.type === "goodcase" || entry.type === "gap");
   if (evidence.length === 0) {
-    return ["- 暂无明确证据或知识缺口素材。"];
+    return ["- 暂无明确证据或待补充素材。"];
   }
   return evidence.slice(0, 8).map((entry) => `- [${entry.type}] ${entry.summary}`);
 }

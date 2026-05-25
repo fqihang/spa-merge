@@ -19,8 +19,21 @@ npm run dev -- --host 127.0.0.1 --port 5174
 
 ```bash
 npm run typecheck
+npm run harness:diagnostics
 npm run test
 npm run build
+```
+
+`npm run test` writes a structured smoke report to:
+
+```txt
+../.tmp/merge-portal-smoke-report.json
+```
+
+`npm run harness:diagnostics` writes the logging/audit contract report to:
+
+```txt
+../.tmp/merge-portal-diagnostic-harness-report.json
 ```
 
 ## Structure
@@ -34,8 +47,22 @@ Merge-Portal/
 ```
 
 See `docs/ralph-loop.md` for the active goal-driven development loop.
+See `docs/diagnostic-harness.md` for the logging and audit harness rules.
 See `docs/topic-groups.md` for Topic Group key and layered merge rules.
 See `docs/weekly-template-merge-research.md` for the weekly template research that shapes Topic Group merge.
+
+## Diagnostics
+
+Merge Portal records lightweight structured diagnostic and audit events through `src/portal-events.ts`.
+
+Current V0 storage is intentionally local to the prototype:
+
+- in-memory event list for the running page
+- `localStorage` persistence under `merge-portal.audit.events`
+- smoke harness report under `../.tmp/merge-portal-smoke-report.json`
+- diagnostic harness report under `../.tmp/merge-portal-diagnostic-harness-report.json`
+
+Events must include stable action names, category, result, timestamp, and enough context to debug SPA push/pull and admin workflows. Route/API failures should use machine-readable error codes such as `invalid_route_key`, `unassigned_route_key`, or `inactive_contributor`.
 
 ## Core Flow
 

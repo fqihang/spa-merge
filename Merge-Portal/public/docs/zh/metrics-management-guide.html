@@ -7,45 +7,48 @@
     <link rel="stylesheet" href="../docs-visual.css" />
   </head>
   <body>
-    <main class="doc-page">
+    <main class="doc-page metrics-guide-page">
       <section class="hero doc-hero">
         <p class="eyebrow">Metrics Management / Operating Truth</p>
         <h1>指标管理指南</h1>
-        <p>Metrics Management 是独立的一等产品模块。它不只是 Topic 设置里的一个字段，而是负责指标定义、指标值、Metric Set 层级、权限、access key 和更新审计的运营真实层。</p>
-        <div class="chip-row"><span class="chip">Metric</span><span class="chip">Metric Set</span><span class="chip">MetricUpdate</span><span class="chip">ACL</span><span class="chip">Access key</span><span class="chip">L1/L2/L3</span></div>
+        <p>指标管理是独立的一等产品模块。它负责指标定义、指标集层级、指标值查看、权限、Access Keys 和审计记录，让组织先运转指标驱动模式，再和 Topic、Merge Portal、agent skill 整合。</p>
+        <div class="chip-row"><span class="chip">Metric Set</span><span class="chip">Metric definition</span><span class="chip">Metric View</span><span class="chip">Access Keys</span><span class="chip">Audit Log</span></div>
       </section>
       <section class="panel">
-        <span class="label">核心对象</span>
-
+        <span class="label">先理解四个工作面</span>
+        <p class="section-lead">新用户不需要先理解数据库。先知道每个页面要完成什么工作。</p>
         <div class="card-grid">
-          <article class="card"><span class="label">Metric</span><h2>定义和值</h2><p>name、natural-language 口径、SQL 口径、value type、display/raw value、Domain 和 ACL。</p></article>
-          <article class="card"><span class="label">Metric Set</span><h2>运营层级</h2><p>用表格优先方式组织 L1/L2/L3，帮助管理者按业务结构阅读指标。</p></article>
-          <article class="card"><span class="label">MetricUpdate</span><h2>可审计写入</h2><p>actor email、source、reason、before/after value 和 timestamp。</p></article>
+          <article class="card"><span class="label">Metric Set Table</span><h2>定义层级和指标</h2><p>树形结构表达业务方向与 L1/L2/L3；展开后的 Metric meta 卡只维护指标名称、key、值类型、口径、Domain、只读权限和读写权限。</p></article>
+          <article class="card"><span class="label">Metric View</span><h2>查看和更新当前值</h2><p>当前值不放在指标集定义表里。用户只能看到自己有读取权限的指标，只有读写权限用户可以保存新值。</p></article>
+          <article class="card"><span class="label">Access Keys</span><h2>给 agent/API/MCP 一个 email 身份</h2><p>Access Key 绑定 email 和 scopes，类似 SSH key。HTTP API 与 MCP 工具都会先解析 email principal，再检查 scope 和指标 ACL。</p></article>
+          <article class="card"><span class="label">Audit Log</span><h2>知道谁改了什么</h2><p>记录创建、保存、删除、值更新和 key 动作。页面默认不展示 before/after 值，避免泄露敏感指标。</p></article>
         </div>
       </section>
       <section class="panel">
-        <span class="label">运营流程</span>
+        <span class="label">管理员的日常操作</span>
         <div class="flow">
-          <article class="flow-step"><span class="number">1</span><strong>Create set</strong><p>Super admin 创建 Metric Set 并设置 admin。</p></article>
-          <article class="flow-step"><span class="number">2</span><strong>Organize</strong><p>Admin 用表格管理 hierarchy 和 metric membership。</p></article>
-          <article class="flow-step"><span class="number">3</span><strong>Maintain</strong><p>Owner 维护 definitions、values、Domains 和 ACL。</p></article>
-          <article class="flow-step"><span class="number">4</span><strong>Access</strong><p>Agent/API 通过 email-bound access key 读取或申请写入。</p></article>
-          <article class="flow-step"><span class="number">5</span><strong>Audit</strong><p>每次写入都留下 MetricUpdate history。</p></article>
+          <article class="flow-step"><span class="number">1</span><strong>Create set</strong><p>Product line super admin 新建 Metric Set，设置名字、Owner 和 Admin。</p></article>
+          <article class="flow-step"><span class="number">2</span><strong>Define rows</strong><p>Admin 先通过 Metric Set 树理解层级，再在展开的 Metric meta 卡里编辑指标名、key、值类型、Domain、只读名单、读写名单、口径和 SQL。</p></article>
+          <article class="flow-step"><span class="number">3</span><strong>Save safely</strong><p>每行保存时校验必填项和层级规则；删除指标或指标集需要二次确认。</p></article>
+          <article class="flow-step"><span class="number">4</span><strong>Update values</strong><p>在 Metric View 查看当前值；有写权限的人可以直接更新值。</p></article>
+          <article class="flow-step"><span class="number">5</span><strong>Audit and integrate</strong><p>Audit Log 记录写入动作；agent 或 API 通过 Access Key 读取或写入授权指标。</p></article>
         </div>
       </section>
-      <section class="callout"><strong>重要边界</strong><p>Topic 和 Merge Portal 可以引用 metric ids/keys，但不要复制 metric definitions，也不要宣称 SQL 已执行，除非有授权 data connector 实际运行。</p></section>
       <section class="panel">
-        <span class="label">权限与写入检查</span>
+        <span class="label">保存指标时的质量门禁</span>
         <table class="matrix">
-          <thead><tr><th>检查项</th><th>为什么必须有</th></tr></thead>
+          <thead><tr><th>规则</th><th>用户看到的含义</th></tr></thead>
           <tbody>
-            <tr><td>Actor email</td><td>确认人或 agent 代表哪个 email principal。</td></tr>
-            <tr><td>Scope</td><td>access key 必须包含 read/write 对应 scope。</td></tr>
-            <tr><td>Permission</td><td>Metric ACL 必须允许目标动作。</td></tr>
-            <tr><td>Reason</td><td>写入需要业务原因，方便审计和复盘。</td></tr>
+            <tr><td>读写权限至少一个 email</td><td>任何指标都必须有人可以负责维护。</td></tr>
+            <tr><td>L3 不能缺 L2，L2 不能缺 L1</td><td>层级只能从上到下留空，不能出现断层。</td></tr>
+            <tr><td>Domain 必须来自配置</td><td>指标归属要跟 Merge Portal 的 Domain 体系一致，不能随手输入。</td></tr>
+            <tr><td>多个 Domain 用结构化数据保存</td><td>未来 Domain 改名或清洗时可以被工具识别。</td></tr>
+            <tr><td>值更新进入 Audit Log</td><td>人工、API、MCP、skill 写入都要留下动作记录。</td></tr>
+            <tr><td>成功提示必须来自 API 成功</td><td>Merge Portal 保存、删除、更新值、创建 key 后，必须等 Metrics API 成功再显示成功。</td></tr>
           </tbody>
         </table>
       </section>
+      <section class="callout"><strong>边界</strong><p>Topic 和 Merge Portal 可以引用 metric ids/keys，但不要复制指标定义、SQL 口径或当前值。Metrics Management 才是指标真实来源。</p></section>
 
     </main>
   </body>

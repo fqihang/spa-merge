@@ -1,5 +1,7 @@
 node_modules/
 dist/
+!wails/frontend/dist/
+!wails/frontend/dist/.gitkeep
 .tmp/
 .DS_Store
 *.log

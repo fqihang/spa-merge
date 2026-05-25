@@ -13,6 +13,9 @@ import type {
   BrainPromptPatch,
   BrainPromptsResponse,
   BrainProvider,
+  ArchiveObjectType,
+  ArchiveRecord,
+  ArchiveRecordFilters,
   CaptureInput,
   EntryFilters,
   EntryStatus,
@@ -31,6 +34,27 @@ import type {
   LeadInput,
   LeadStatus,
   MemoryEntry,
+  Metric,
+  MetricAccessKey,
+  MetricAccessKeyFilters,
+  MetricAccessKeyInput,
+  MetricAccessPrincipal,
+  MetricFilters,
+  MetricInput,
+  MetricOrganization,
+  MetricPatch,
+  MetricSet,
+  MetricSetFilters,
+  MetricSetInput,
+  MetricSetItemInput,
+  MetricSetPatch,
+  MetricSetTree,
+  MetricUpdate,
+  MetricUpdateSource,
+  MetricValueUpdateInput,
+  ObsidianIntegrationConfig,
+  ObsidianIntegrationPatch,
+  ObsidianIntegrationPublicConfig,
   Project,
   ProjectAccessGrant,
   ProjectAccessToken,
@@ -39,6 +63,8 @@ import type {
   ProjectAccessTokenScope,
   ProductSettings,
   ProductSettingsPatch,
+  PetNotification,
+  PetNotificationInput,
   ProjectInput,
   ProjectKind,
   ProjectTopicKey,
@@ -46,9 +72,20 @@ import type {
   ProjectTopicKeyKind,
   ProjectTopicKeyMatchType,
   ProjectTopicKeyPatch,
+  QQBotIntegrationMode,
+  QQBotIntegrationConfig,
+  QQBotIntegrationPatch,
+  QQBotIntegrationPublicConfig,
+  QQBotPairedConversation,
+  QQBotPairingCode,
   SeaTalkLaterIntegrationConfig,
   SeaTalkLaterIntegrationPatch,
   SeaTalkLaterIntegrationPublicConfig,
+  SeaTalkSubscription,
+  SeaTalkSubscriptionCaptureMode,
+  SeaTalkSubscriptionInput,
+  SeaTalkSubscriptionKind,
+  SeaTalkSubscriptionPatch,
   TaskJob,
   TaskJobFilters,
   TaskJobInput,
@@ -88,6 +125,7 @@ import type {
   WeeklyTemplateInput,
   WeeklyTemplateSpaFormat
 } from "../shared/types";
+import { defaultPetSettings, petPersonas } from "../shared/pet";
 import {
   brainPromptKeys,
   brainProviderTypes,
@@ -97,6 +135,8 @@ import {
   projectAccessTokenScopes,
   projectTopicKeyKinds,
   projectTopicKeyMatchTypes,
+  seaTalkSubscriptionCaptureModes,
+  seaTalkSubscriptionKinds,
   taskJobStatuses,
   taskTriggerSources
 } from "../shared/types";
@@ -107,13 +147,18 @@ import { buildWeeklyDraft } from "./reports";
 import { createDefaultWeeklyTemplateFormat, normalizeWeeklyTemplateFormat, parseWeeklyTemplateImport } from "./weekly";
 import * as helpers from "./db/helpers";
 import * as leads from "./db/leads";
+import * as metrics from "./db/metrics";
 import type { LeadPatch } from "./db/leads";
 
 const LEGACY_INBOX_PROJECT_NAME = "Inbox";
 const DEFAULT_SEATALK_DIR = path.join(os.homedir(), "Library/Application Support/SeaTalk");
 const DEFAULT_SEATALK_APP = "/Applications/SeaTalk.app";
 const DEFAULT_SEATALK_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const DEFAULT_SEATALK_SQLITE_HELPER = path.join(process.cwd(), "scripts/seatalk/query-seatalk-sqlite.js");
+const DEFAULT_SEATALK_SQLITE_HELPER = path.join(
+  process.env.SPA_REPO_ROOT || process.cwd(),
+  "scripts/seatalk/query-seatalk-sqlite.js"
+);
+const DEFAULT_OBSIDIAN_POLL_INTERVAL_MS = 5 * 60_000;
 
 type EntryRow = Omit<MemoryEntry, "topics">;
 type ThreadRow = Omit<Thread, "lead_id" | "meta" | "knowledge_tags" | "classification_tags"> & {
@@ -181,6 +226,47 @@ type TelegramPairedChatRow = Omit<TelegramPairedChat, "enabled" | "user_id" | "u
   last_seen_at: string | null;
   enabled: 0 | 1;
 };
+type QQBotConfigRow = {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  enabled: 0 | 1;
+  mode: QQBotIntegrationMode | null;
+  app_id: string;
+  app_secret: string;
+  event_secret: string;
+  relay_base_url: string | null;
+  relay_route_key: string | null;
+  relay_pull_secret: string | null;
+  relay_poll_interval_ms: number | null;
+  sandbox: 0 | 1;
+  auto_ack: 0 | 1;
+  require_pairing: 0 | 1;
+  last_token_expires_at: string | null;
+  last_event_at: string | null;
+  last_relay_sync_at: string | null;
+  last_relay_error: string | null;
+  last_error: string | null;
+};
+type QQBotPairedConversationRow = Omit<
+  QQBotPairedConversation,
+  "enabled" | "guild_id" | "channel_id" | "group_id" | "user_id" | "display_name" | "last_seen_at"
+> & {
+  guild_id: string | null;
+  channel_id: string | null;
+  group_id: string | null;
+  user_id: string | null;
+  display_name: string | null;
+  last_seen_at: string | null;
+  enabled: 0 | 1;
+};
+type ConnectorRuntimeLockRow = {
+  key: string;
+  owner_id: string;
+  acquired_at: string;
+  expires_at: string;
+  metadata_json: string;
+};
 type SeaTalkLaterConfigRow = {
   id: string;
   created_at: string;
@@ -204,6 +290,26 @@ type SeaTalkLaterConfigRow = {
   consecutive_failures: number;
   last_source_fingerprint: string | null;
 };
+type ObsidianConfigRow = {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  enabled: 0 | 1;
+  vault_path: string;
+  poll_interval_ms: number;
+  import_existing: 0 | 1;
+  initialized_at: string | null;
+  last_sync_at: string | null;
+  last_success_at: string | null;
+  last_error: string | null;
+  last_warning: string | null;
+  last_duration_ms: number | null;
+  last_files_seen: number | null;
+  last_created_count: number | null;
+  last_skipped_count: number | null;
+  consecutive_failures: number;
+  last_scan_cursor: string | null;
+};
 type SeaTalkLaterItemRow = {
   dedupe_key: string;
   created_at: string;
@@ -219,6 +325,23 @@ type SeaTalkLaterItemRow = {
   first_seen_at: string;
   last_seen_at: string;
 };
+type SeaTalkSubscriptionRow = Omit<
+  SeaTalkSubscription,
+  "enabled" | "workspace_id" | "conversation_id" | "conversation_name" | "bot_id" | "bot_name" | "secret" | "keywords" | "project" | "topics" | "last_event_at" | "last_error"
+> & {
+  enabled: 0 | 1;
+  workspace_id: string | null;
+  conversation_id: string | null;
+  conversation_name: string | null;
+  bot_id: string | null;
+  bot_name: string | null;
+  secret: string | null;
+  keywords_json: string;
+  project: string | null;
+  topics_json: string;
+  last_event_at: string | null;
+  last_error: string | null;
+};
 type TaskJobRow = Omit<TaskJob, "payload" | "progress" | "result" | "error" | "run_after" | "started_at" | "completed_at"> & {
   payload_json: string;
   progress_json: string;
@@ -227,6 +350,13 @@ type TaskJobRow = Omit<TaskJob, "payload" | "progress" | "result" | "error" | "r
   run_after: string | null;
   started_at: string | null;
   completed_at: string | null;
+};
+type ArchiveRecordRow = Omit<ArchiveRecord, "assets_dir" | "reason"> & {
+  assets_dir: string | null;
+  reason: string | null;
+};
+type PetNotificationRow = Omit<PetNotification, "metadata"> & {
+  metadata_json: string;
 };
 
 interface SeaTalkLaterStoredItem {
@@ -502,6 +632,146 @@ export class MemoryStore {
     return this.getTaskJob(id) as TaskJob;
   }
 
+  createPetNotification(input: PetNotificationInput): PetNotification {
+    const now = new Date().toISOString();
+    const settings = this.getProductSettings();
+    const notification: PetNotification = {
+      id: `pet-${randomUUID()}`,
+      created_at: now,
+      updated_at: now,
+      kind: input.kind,
+      source: input.source,
+      title: input.title.trim().slice(0, 120),
+      body: (input.body ?? "").trim().slice(0, 500),
+      target_kind: input.target_kind ?? "none",
+      target_id: input.target_id ?? "",
+      action: input.action ?? "open",
+      status: "queued",
+      auto_dismiss_ms: clampInteger(
+        input.auto_dismiss_ms ?? settings.pet_capture_bubble_auto_dismiss_ms,
+        1500,
+        15_000
+      ),
+      dedupe_key: input.dedupe_key ?? "",
+      metadata: input.metadata ?? {}
+    };
+
+    if (notification.dedupe_key) {
+      const existing = this.db
+        .prepare("SELECT * FROM pet_notifications WHERE dedupe_key = ? AND status IN ('queued', 'shown') LIMIT 1")
+        .get(notification.dedupe_key) as PetNotificationRow | undefined;
+      if (existing) return mapPetNotificationRow(existing);
+    }
+
+    this.db
+      .prepare(
+        `INSERT INTO pet_notifications (
+          id, created_at, updated_at, kind, source, title, body, target_kind, target_id,
+          action, status, auto_dismiss_ms, dedupe_key, metadata_json
+        ) VALUES (
+          @id, @created_at, @updated_at, @kind, @source, @title, @body, @target_kind, @target_id,
+          @action, @status, @auto_dismiss_ms, @dedupe_key, @metadata_json
+        )`
+      )
+      .run({ ...notification, metadata_json: JSON.stringify(notification.metadata) });
+
+    return notification;
+  }
+
+  listPetNotifications(input: { status?: PetNotification["status"]; after?: string; limit?: number } = {}): PetNotification[] {
+    const where: string[] = [];
+    const params: Record<string, unknown> = { limit: Math.min(50, Math.max(1, input.limit ?? 10)) };
+
+    if (input.status) {
+      where.push("status = @status");
+      params.status = input.status;
+    }
+    if (input.after) {
+      where.push("created_at > @after");
+      params.after = input.after;
+    }
+
+    const sqlWhere = where.length > 0 ? `WHERE ${where.join(" AND ")}` : "";
+    const rows = this.db
+      .prepare(`SELECT * FROM pet_notifications ${sqlWhere} ORDER BY created_at ASC LIMIT @limit`)
+      .all(params) as PetNotificationRow[];
+    return rows.map(mapPetNotificationRow);
+  }
+
+  getPetNotification(id: string): PetNotification | undefined {
+    const row = this.db.prepare("SELECT * FROM pet_notifications WHERE id = ?").get(id) as PetNotificationRow | undefined;
+    return row ? mapPetNotificationRow(row) : undefined;
+  }
+
+  markPetNotification(id: string, status: PetNotification["status"]): PetNotification {
+    const now = new Date().toISOString();
+    this.db.prepare("UPDATE pet_notifications SET status = ?, updated_at = ? WHERE id = ?").run(status, now, id);
+    const notification = this.getPetNotification(id);
+    if (!notification) throw new Error(`Pet notification not found: ${id}`);
+    return notification;
+  }
+
+  createArchiveRecord(input: Omit<ArchiveRecord, "id" | "created_at"> & { created_at?: string }): ArchiveRecord {
+    const now = input.created_at ?? new Date().toISOString();
+    const record: ArchiveRecord = {
+      id: randomUUID(),
+      created_at: now,
+      object_type: input.object_type,
+      object_id: input.object_id,
+      title: input.title,
+      summary: input.summary,
+      archive_path: input.archive_path,
+      relative_path: input.relative_path,
+      assets_dir: input.assets_dir,
+      asset_count: input.asset_count,
+      reason: input.reason
+    };
+
+    this.db
+      .prepare(
+        `INSERT INTO archive_records (
+          id, created_at, object_type, object_id, title, summary,
+          archive_path, relative_path, assets_dir, asset_count, reason
+        ) VALUES (
+          @id, @created_at, @object_type, @object_id, @title, @summary,
+          @archive_path, @relative_path, @assets_dir, @asset_count, @reason
+        )`
+      )
+      .run({
+        ...record,
+        assets_dir: record.assets_dir ?? null,
+        reason: record.reason ?? null
+      });
+
+    return record;
+  }
+
+  listArchiveRecords(filters: ArchiveRecordFilters = {}): ArchiveRecord[] {
+    const clauses: string[] = [];
+    const params: Record<string, unknown> = {
+      limit: Math.min(Math.max(filters.limit ?? 100, 1), 500)
+    };
+
+    if (filters.object_type) {
+      clauses.push("object_type = @object_type");
+      params.object_type = filters.object_type;
+    }
+    if (filters.object_id?.trim()) {
+      clauses.push("object_id = @object_id");
+      params.object_id = filters.object_id.trim();
+    }
+    if (filters.q?.trim()) {
+      clauses.push("(title LIKE @q OR summary LIKE @q OR reason LIKE @q OR relative_path LIKE @q)");
+      params.q = `%${filters.q.trim()}%`;
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = this.db
+      .prepare(`SELECT * FROM archive_records ${where} ORDER BY created_at DESC LIMIT @limit`)
+      .all(params) as ArchiveRecordRow[];
+    return rows.map(hydrateArchiveRecord);
+  }
+
   listLeads(filters: LeadFilters = {}): Lead[] {
     return leads.listLeads(this.db, filters);
   }
@@ -559,9 +829,6 @@ export class MemoryStore {
     const id = randomUUID();
     const sourceLead = input.lead_id ? this.getLead(input.lead_id) : undefined;
     const classificationTags = this.filterExistingProjectNames(input.classification_tags ?? sourceLead?.classification_tags ?? []);
-    if (input.type === "verification" && classificationTags.length === 0) {
-      throw new Error("verification must be assigned to an existing Topic");
-    }
     const thread: Thread = {
       id,
       created_at: now,
@@ -656,10 +923,6 @@ export class MemoryStore {
       knowledge_tags: patch.knowledge_tags ? normalizeTagList(patch.knowledge_tags) : existing.knowledge_tags,
       classification_tags: patch.classification_tags ? this.filterExistingProjectNames(patch.classification_tags) : existing.classification_tags
     };
-    if (updated.type === "verification" && updated.classification_tags.length === 0) {
-      throw new Error("verification must be assigned to an existing Topic");
-    }
-
     const transaction = this.db.transaction(() => {
       this.db
         .prepare(
@@ -1012,6 +1275,94 @@ export class MemoryStore {
   getProjectByName(name: string): Project | undefined {
     const normalized = normalizeProjectName(name);
     return this.listProjects().find((project) => project.name === normalized);
+  }
+
+  getMetricOrganization(): MetricOrganization {
+    return metrics.listMetricOrganization(this.db);
+  }
+
+  listMetrics(filters: MetricFilters = {}): Metric[] {
+    return metrics.listMetrics(this.db, filters);
+  }
+
+  getMetric(id: string): Metric | undefined {
+    return metrics.getMetric(this.db, id);
+  }
+
+  createMetric(input: MetricInput): Metric {
+    return metrics.createMetric(this.db, input);
+  }
+
+  updateMetric(id: string, patch: MetricPatch): Metric {
+    return metrics.updateMetric(this.db, id, patch);
+  }
+
+  updateMetricValue(id: string, input: MetricValueUpdateInput): Metric {
+    return metrics.updateMetricValue(this.db, id, input);
+  }
+
+  archiveMetric(
+    id: string,
+    actorEmail?: string,
+    reason?: string,
+    actorKeyFingerprint?: string,
+    source?: MetricUpdateSource
+  ): Metric {
+    return metrics.archiveMetric(this.db, id, actorEmail, reason, actorKeyFingerprint, source);
+  }
+
+  listMetricUpdates(metricId: string): MetricUpdate[] {
+    return metrics.listMetricUpdates(this.db, metricId);
+  }
+
+  listMetricAuditLog(limit?: number): MetricUpdate[] {
+    return metrics.listMetricAuditLog(this.db, limit);
+  }
+
+  listMetricSets(filters: MetricSetFilters = {}): MetricSet[] {
+    return metrics.listMetricSets(this.db, filters);
+  }
+
+  getMetricSetTree(id: string): MetricSetTree | undefined {
+    return metrics.getMetricSetTree(this.db, id);
+  }
+
+  createMetricSet(input: MetricSetInput): MetricSet {
+    return metrics.createMetricSet(this.db, input);
+  }
+
+  updateMetricSet(id: string, patch: MetricSetPatch): MetricSet {
+    return metrics.updateMetricSet(this.db, id, patch);
+  }
+
+  archiveMetricSet(id: string, actorEmail?: string, actorKeyFingerprint?: string, source?: MetricUpdateSource): MetricSet {
+    return metrics.archiveMetricSet(this.db, id, actorEmail, actorKeyFingerprint, source);
+  }
+
+  saveMetricSetItems(
+    metricSetId: string,
+    items: MetricSetItemInput[],
+    actorEmail?: string,
+    actorKeyFingerprint?: string,
+    source?: MetricUpdateSource
+  ): MetricSetTree {
+    return metrics.saveMetricSetItems(this.db, metricSetId, items, actorEmail, actorKeyFingerprint, source);
+  }
+
+  listMetricAccessKeys(filters: MetricAccessKeyFilters = {}): MetricAccessKey[] {
+    return metrics.listMetricAccessKeys(this.db, filters);
+  }
+
+  createMetricAccessKey(input: MetricAccessKeyInput): MetricAccessKey {
+    return metrics.createMetricAccessKey(this.db, input);
+  }
+
+  revokeMetricAccessKey(id: string): MetricAccessKey {
+    return metrics.revokeMetricAccessKey(this.db, id);
+  }
+
+  resolveMetricAccessPrincipal(credential: string): MetricAccessPrincipal {
+    return metrics.resolveMetricAccessPrincipal(this.db, credential);
   }
 
   listWhiteboards(filters: WhiteboardFilters = {}): Whiteboard[] {
@@ -1620,7 +1971,7 @@ export class MemoryStore {
       bot_id: tokenChanged ? undefined : existing.bot_id,
       bot_username: tokenChanged ? undefined : existing.bot_username,
       bot_first_name: tokenChanged ? undefined : existing.bot_first_name,
-      poll_interval_ms: clampInteger(patch.poll_interval_ms ?? existing.poll_interval_ms, 1_000, 60_000),
+      poll_interval_ms: clampInteger(patch.poll_interval_ms ?? existing.poll_interval_ms, 60_000, 60 * 60_000),
       long_poll_timeout_sec: clampInteger(patch.long_poll_timeout_sec ?? existing.long_poll_timeout_sec, 1, 50),
       auto_ack: patch.auto_ack ?? existing.auto_ack,
       last_error: tokenChanged ? undefined : existing.last_error,
@@ -1667,6 +2018,56 @@ export class MemoryStore {
       new Date().toISOString()
     );
     return this.getTelegramIntegrationConfig();
+  }
+
+  acquireConnectorRuntimeLock(
+    key: string,
+    ownerId: string,
+    ttlMs: number,
+    metadata: Record<string, unknown> = {}
+  ): boolean {
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const expiresAt = new Date(now.getTime() + ttlMs).toISOString();
+    const transaction = this.db.transaction(() => {
+      const existing = this.db
+        .prepare("SELECT * FROM connector_runtime_locks WHERE key = ?")
+        .get(key) as ConnectorRuntimeLockRow | undefined;
+      if (existing && existing.owner_id !== ownerId && Date.parse(existing.expires_at) > now.getTime()) {
+        return false;
+      }
+      this.db
+        .prepare(
+          `INSERT INTO connector_runtime_locks (key, owner_id, acquired_at, expires_at, metadata_json)
+           VALUES (@key, @owner_id, @acquired_at, @expires_at, @metadata_json)
+           ON CONFLICT(key) DO UPDATE SET
+             owner_id = excluded.owner_id,
+             acquired_at = excluded.acquired_at,
+             expires_at = excluded.expires_at,
+             metadata_json = excluded.metadata_json`
+        )
+        .run({
+          key,
+          owner_id: ownerId,
+          acquired_at: nowIso,
+          expires_at: expiresAt,
+          metadata_json: JSON.stringify(metadata)
+        });
+      return true;
+    });
+    return transaction() as boolean;
+  }
+
+  refreshConnectorRuntimeLock(key: string, ownerId: string, ttlMs: number): boolean {
+    const now = new Date();
+    const result = this.db
+      .prepare("UPDATE connector_runtime_locks SET expires_at = ? WHERE key = ? AND owner_id = ?")
+      .run(new Date(now.getTime() + ttlMs).toISOString(), key, ownerId);
+    return result.changes > 0;
+  }
+
+  releaseConnectorRuntimeLock(key: string, ownerId: string): void {
+    this.db.prepare("DELETE FROM connector_runtime_locks WHERE key = ? AND owner_id = ?").run(key, ownerId);
   }
 
   createTelegramPairingCode(ttlMs = 10 * 60 * 1000): TelegramPairingCode {
@@ -1792,6 +2193,214 @@ export class MemoryStore {
       });
   }
 
+  getQQBotIntegrationConfig(): QQBotIntegrationPublicConfig {
+    const config = this.getQQBotIntegrationInternalConfig();
+    return {
+      ...config,
+      app_secret: maskApiKey(config.app_secret),
+      event_secret: maskApiKey(config.event_secret),
+      relay_pull_secret: maskApiKey(config.relay_pull_secret),
+      configured:
+        config.mode === "team_relay"
+          ? Boolean(config.relay_base_url.trim() && config.relay_route_key.trim())
+          : Boolean(config.app_id.trim() && config.app_secret.trim()),
+      relay_configured: Boolean(config.relay_base_url.trim() && config.relay_route_key.trim()),
+      developer_configured: Boolean(config.app_id.trim() && config.app_secret.trim())
+    };
+  }
+
+  getQQBotIntegrationInternalConfig(): QQBotIntegrationConfig {
+    const row = this.db.prepare("SELECT * FROM qq_bot_config WHERE id = 'default'").get() as QQBotConfigRow | undefined;
+    return hydrateQQBotConfig(row, this.listQQBotPairedConversations());
+  }
+
+  updateQQBotIntegrationConfig(patch: QQBotIntegrationPatch): QQBotIntegrationPublicConfig {
+    const existing = this.getQQBotIntegrationInternalConfig();
+    const now = new Date().toISOString();
+    const nextAppId = patch.app_id !== undefined ? patch.app_id.trim() : existing.app_id;
+    const nextSecret = normalizeSecretPatch(patch.app_secret, existing.app_secret);
+    const nextEventSecret = normalizeSecretPatch(patch.event_secret, existing.event_secret);
+    const nextRelayPullSecret = normalizeSecretPatch(patch.relay_pull_secret, existing.relay_pull_secret);
+    const credentialChanged = nextAppId !== existing.app_id || nextSecret !== existing.app_secret;
+    const next: QQBotIntegrationConfig = {
+      ...existing,
+      enabled: patch.enabled ?? existing.enabled,
+      mode: patch.mode ?? existing.mode,
+      app_id: nextAppId,
+      app_secret: nextSecret,
+      event_secret: nextEventSecret,
+      relay_base_url: patch.relay_base_url !== undefined ? patch.relay_base_url.trim() : existing.relay_base_url,
+      relay_route_key: patch.relay_route_key !== undefined ? patch.relay_route_key.trim() : existing.relay_route_key,
+      relay_pull_secret: nextRelayPullSecret,
+      relay_poll_interval_ms: clampInteger(patch.relay_poll_interval_ms ?? existing.relay_poll_interval_ms, 60_000, 60 * 60_000),
+      sandbox: patch.sandbox ?? existing.sandbox,
+      auto_ack: patch.auto_ack ?? existing.auto_ack,
+      require_pairing: patch.require_pairing ?? existing.require_pairing,
+      last_token_expires_at: credentialChanged ? undefined : existing.last_token_expires_at,
+      last_error: credentialChanged ? undefined : existing.last_error
+    };
+
+    this.saveQQBotConfig(next, now);
+    return this.getQQBotIntegrationConfig();
+  }
+
+  updateQQBotRuntimeState(patch: {
+    last_token_expires_at?: string;
+    last_event_at?: string;
+    last_relay_sync_at?: string;
+    last_relay_error?: string;
+    last_error?: string;
+  }): QQBotIntegrationPublicConfig {
+    const config = this.getQQBotIntegrationInternalConfig();
+    this.saveQQBotConfig(
+      {
+        ...config,
+        last_token_expires_at: patch.last_token_expires_at ?? config.last_token_expires_at,
+        last_event_at: patch.last_event_at ?? config.last_event_at,
+        last_relay_sync_at: patch.last_relay_sync_at ?? config.last_relay_sync_at,
+        last_relay_error: patch.last_relay_error,
+        last_error: patch.last_error
+      },
+      new Date().toISOString()
+    );
+    return this.getQQBotIntegrationConfig();
+  }
+
+  createQQBotPairingCode(ttlMs = 10 * 60 * 1000): QQBotPairingCode {
+    const now = new Date();
+    const code = randomBytes(3).toString("hex").toUpperCase();
+    const pairing: QQBotPairingCode = {
+      code,
+      expires_at: new Date(now.getTime() + ttlMs).toISOString()
+    };
+    this.db
+      .prepare(
+        `INSERT INTO qq_bot_pairing_codes (code, created_at, expires_at, used_at)
+          VALUES (@code, @created_at, @expires_at, NULL)`
+      )
+      .run({ ...pairing, created_at: now.toISOString() });
+    return pairing;
+  }
+
+  consumeQQBotPairingCode(code: string): boolean {
+    const normalized = code.trim().toUpperCase();
+    if (!normalized) return false;
+    const now = new Date().toISOString();
+    const row = this.db
+      .prepare("SELECT code FROM qq_bot_pairing_codes WHERE code = ? AND used_at IS NULL AND expires_at > ?")
+      .get(normalized, now) as { code: string } | undefined;
+    if (!row) return false;
+    this.db.prepare("UPDATE qq_bot_pairing_codes SET used_at = ? WHERE code = ?").run(now, normalized);
+    return true;
+  }
+
+  pairQQBotConversation(input: {
+    conversation_id: string;
+    conversation_type: string;
+    guild_id?: string;
+    channel_id?: string;
+    group_id?: string;
+    user_id?: string;
+    display_name?: string;
+  }): QQBotPairedConversation {
+    const now = new Date().toISOString();
+    const conversation: QQBotPairedConversation = {
+      conversation_id: input.conversation_id,
+      conversation_type: input.conversation_type,
+      guild_id: input.guild_id,
+      channel_id: input.channel_id,
+      group_id: input.group_id,
+      user_id: input.user_id,
+      display_name: input.display_name,
+      paired_at: now,
+      last_seen_at: now,
+      enabled: true
+    };
+    this.db
+      .prepare(
+        `INSERT INTO qq_bot_paired_conversations (
+          conversation_id, conversation_type, guild_id, channel_id, group_id, user_id,
+          display_name, paired_at, last_seen_at, enabled
+        ) VALUES (
+          @conversation_id, @conversation_type, @guild_id, @channel_id, @group_id, @user_id,
+          @display_name, @paired_at, @last_seen_at, @enabled
+        )
+        ON CONFLICT(conversation_id) DO UPDATE SET
+          conversation_type = excluded.conversation_type,
+          guild_id = excluded.guild_id,
+          channel_id = excluded.channel_id,
+          group_id = excluded.group_id,
+          user_id = excluded.user_id,
+          display_name = excluded.display_name,
+          last_seen_at = excluded.last_seen_at,
+          enabled = excluded.enabled`
+      )
+      .run({
+        ...conversation,
+        guild_id: conversation.guild_id ?? null,
+        channel_id: conversation.channel_id ?? null,
+        group_id: conversation.group_id ?? null,
+        user_id: conversation.user_id ?? null,
+        display_name: conversation.display_name ?? null,
+        last_seen_at: conversation.last_seen_at ?? null,
+        enabled: conversation.enabled ? 1 : 0
+      });
+    return conversation;
+  }
+
+  listQQBotPairedConversations(): QQBotPairedConversation[] {
+    const rows = this.db
+      .prepare("SELECT * FROM qq_bot_paired_conversations ORDER BY paired_at DESC")
+      .all() as QQBotPairedConversationRow[];
+    return rows.map(hydrateQQBotPairedConversation);
+  }
+
+  isQQBotConversationAllowed(conversationId: string): boolean {
+    const row = this.db
+      .prepare("SELECT conversation_id FROM qq_bot_paired_conversations WHERE conversation_id = ? AND enabled = 1")
+      .get(conversationId) as { conversation_id: string } | undefined;
+    return Boolean(row);
+  }
+
+  hasProcessedQQBotEvent(eventId: string, conversationId?: string, messageId?: string): boolean {
+    const row = this.db
+      .prepare(
+        `SELECT event_id FROM qq_bot_processed_events
+          WHERE event_id = @event_id
+            OR (@conversation_id IS NOT NULL AND @message_id IS NOT NULL AND conversation_id = @conversation_id AND message_id = @message_id)
+          LIMIT 1`
+      )
+      .get({
+        event_id: eventId,
+        conversation_id: conversationId ?? null,
+        message_id: messageId ?? null
+      }) as { event_id: string } | undefined;
+    return Boolean(row);
+  }
+
+  recordQQBotProcessedEvent(input: {
+    event_id: string;
+    conversation_id?: string;
+    message_id?: string;
+    lead_id?: string;
+  }): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO qq_bot_processed_events (
+          event_id, conversation_id, message_id, lead_id, processed_at
+        ) VALUES (
+          @event_id, @conversation_id, @message_id, @lead_id, @processed_at
+        )`
+      )
+      .run({
+        event_id: input.event_id,
+        conversation_id: input.conversation_id ?? null,
+        message_id: input.message_id ?? null,
+        lead_id: input.lead_id ?? null,
+        processed_at: new Date().toISOString()
+      });
+  }
+
   getSeaTalkLaterIntegrationConfig(): SeaTalkLaterIntegrationPublicConfig {
     const config = this.getSeaTalkLaterIntegrationInternalConfig();
     return {
@@ -1860,6 +2469,76 @@ export class MemoryStore {
     return this.getSeaTalkLaterIntegrationConfig();
   }
 
+  getObsidianIntegrationConfig(): ObsidianIntegrationPublicConfig {
+    const config = this.getObsidianIntegrationInternalConfig();
+    const vaultPath = expandHomePath(config.vault_path);
+    return {
+      ...config,
+      vault_path: vaultPath,
+      configured: Boolean(vaultPath.trim() && fs.existsSync(vaultPath) && fs.statSync(vaultPath).isDirectory())
+    };
+  }
+
+  getObsidianIntegrationInternalConfig(): ObsidianIntegrationConfig {
+    const row = this.db.prepare("SELECT * FROM obsidian_config WHERE id = 'default'").get() as ObsidianConfigRow | undefined;
+    return hydrateObsidianConfig(row);
+  }
+
+  updateObsidianIntegrationConfig(patch: ObsidianIntegrationPatch): ObsidianIntegrationPublicConfig {
+    const existing = this.getObsidianIntegrationInternalConfig();
+    const nextVaultPath = normalizePathPatch(patch.vault_path, existing.vault_path);
+    const vaultChanged = nextVaultPath !== existing.vault_path;
+    const importExistingTurnedOn = patch.import_existing === true && !existing.import_existing;
+    const next: ObsidianIntegrationConfig = {
+      ...existing,
+      enabled: patch.enabled ?? existing.enabled,
+      vault_path: nextVaultPath,
+      poll_interval_ms: clampInteger(patch.poll_interval_ms ?? existing.poll_interval_ms, 60_000, 24 * 60 * 60_000),
+      import_existing: patch.import_existing ?? existing.import_existing,
+      initialized_at: vaultChanged || importExistingTurnedOn ? undefined : existing.initialized_at,
+      last_scan_cursor: vaultChanged || importExistingTurnedOn ? undefined : existing.last_scan_cursor,
+      last_error: vaultChanged ? undefined : existing.last_error,
+      last_warning: vaultChanged || importExistingTurnedOn ? undefined : existing.last_warning
+    };
+
+    this.saveObsidianConfig(next, new Date().toISOString());
+    return this.getObsidianIntegrationConfig();
+  }
+
+  updateObsidianSyncState(patch: {
+    initialized_at?: string;
+    last_sync_at?: string;
+    last_success_at?: string;
+    last_error?: string;
+    last_warning?: string;
+    last_duration_ms?: number;
+    last_files_seen?: number;
+    last_created_count?: number;
+    last_skipped_count?: number;
+    consecutive_failures?: number;
+    last_scan_cursor?: string;
+  }): ObsidianIntegrationPublicConfig {
+    const config = this.getObsidianIntegrationInternalConfig();
+    this.saveObsidianConfig(
+      {
+        ...config,
+        initialized_at: patch.initialized_at ?? config.initialized_at,
+        last_sync_at: patch.last_sync_at ?? config.last_sync_at,
+        last_success_at: patch.last_success_at ?? config.last_success_at,
+        last_error: patch.last_error,
+        last_warning: patch.last_warning,
+        last_duration_ms: patch.last_duration_ms ?? config.last_duration_ms,
+        last_files_seen: patch.last_files_seen ?? config.last_files_seen,
+        last_created_count: patch.last_created_count ?? config.last_created_count,
+        last_skipped_count: patch.last_skipped_count ?? config.last_skipped_count,
+        consecutive_failures: patch.consecutive_failures ?? config.consecutive_failures,
+        last_scan_cursor: patch.last_scan_cursor ?? config.last_scan_cursor
+      },
+      new Date().toISOString()
+    );
+    return this.getObsidianIntegrationConfig();
+  }
+
   getSeaTalkLaterItem(dedupeKey: string): SeaTalkLaterStoredItem | undefined {
     const row = this.db.prepare("SELECT * FROM seatalk_later_items WHERE dedupe_key = ?").get(dedupeKey) as SeaTalkLaterItemRow | undefined;
     if (!row) return undefined;
@@ -1918,8 +2597,87 @@ export class MemoryStore {
         lead_id: input.lead_id ?? null,
         first_seen_at: now,
         last_seen_at: now
-      });
+    });
     return this.getSeaTalkLaterItem(input.dedupe_key) as SeaTalkLaterStoredItem;
+  }
+
+  listSeaTalkSubscriptions(kind?: SeaTalkSubscriptionKind): SeaTalkSubscription[] {
+    const normalizedKind = kind ? normalizeSeaTalkSubscriptionKind(kind) : undefined;
+    const rows = normalizedKind
+      ? (this.db
+          .prepare("SELECT * FROM seatalk_subscriptions WHERE kind = ? ORDER BY updated_at DESC, created_at DESC")
+          .all(normalizedKind) as SeaTalkSubscriptionRow[])
+      : (this.db.prepare("SELECT * FROM seatalk_subscriptions ORDER BY updated_at DESC, created_at DESC").all() as SeaTalkSubscriptionRow[]);
+    return rows.map(hydrateSeaTalkSubscription);
+  }
+
+  getSeaTalkSubscription(id: string): SeaTalkSubscription | undefined {
+    const row = this.db.prepare("SELECT * FROM seatalk_subscriptions WHERE id = ?").get(id) as SeaTalkSubscriptionRow | undefined;
+    return row ? hydrateSeaTalkSubscription(row) : undefined;
+  }
+
+  createSeaTalkSubscription(input: SeaTalkSubscriptionInput): SeaTalkSubscription {
+    const now = new Date().toISOString();
+    const subscription = normalizeSeaTalkSubscriptionInput(input, now);
+    this.db
+      .prepare(
+        `INSERT INTO seatalk_subscriptions (
+          id, created_at, updated_at, kind, enabled, name, workspace_id, conversation_id,
+          conversation_name, bot_id, bot_name, secret, route_mode, capture_mode,
+          keywords_json, project, topics_json, last_event_at, last_error
+        ) VALUES (
+          @id, @created_at, @updated_at, @kind, @enabled, @name, @workspace_id, @conversation_id,
+          @conversation_name, @bot_id, @bot_name, @secret, @route_mode, @capture_mode,
+          @keywords_json, @project, @topics_json, @last_event_at, @last_error
+        )`
+      )
+      .run(serializeSeaTalkSubscription(subscription));
+    return this.getSeaTalkSubscription(subscription.id) as SeaTalkSubscription;
+  }
+
+  updateSeaTalkSubscription(id: string, patch: SeaTalkSubscriptionPatch): SeaTalkSubscription {
+    const existing = this.getSeaTalkSubscription(id);
+    if (!existing) {
+      throw new Error(`seatalk subscription not found: ${id}`);
+    }
+    const now = new Date().toISOString();
+    const next: SeaTalkSubscription = {
+      ...existing,
+      updated_at: now,
+      enabled: patch.enabled ?? existing.enabled,
+      name: normalizeOptionalStringPatch(patch.name, existing.name) ?? existing.name,
+      workspace_id: normalizeOptionalStringPatch(patch.workspace_id, existing.workspace_id),
+      conversation_id: normalizeOptionalStringPatch(patch.conversation_id, existing.conversation_id),
+      conversation_name: normalizeOptionalStringPatch(patch.conversation_name, existing.conversation_name),
+      bot_id: normalizeOptionalStringPatch(patch.bot_id, existing.bot_id),
+      bot_name: normalizeOptionalStringPatch(patch.bot_name, existing.bot_name),
+      secret: normalizeOptionalStringPatch(patch.secret, existing.secret),
+      route_mode: normalizeInboundRouteModeValue(patch.route_mode ?? existing.route_mode),
+      capture_mode: normalizeSeaTalkSubscriptionCaptureMode(patch.capture_mode ?? existing.capture_mode),
+      keywords: patch.keywords === undefined ? existing.keywords : normalizeStringList(patch.keywords),
+      project: normalizeOptionalStringPatch(patch.project, existing.project),
+      topics: patch.topics === undefined ? existing.topics : normalizeStringList(patch.topics)
+    };
+    this.saveSeaTalkSubscription(next);
+    return this.getSeaTalkSubscription(id) as SeaTalkSubscription;
+  }
+
+  deleteSeaTalkSubscription(id: string): boolean {
+    const result = this.db.prepare("DELETE FROM seatalk_subscriptions WHERE id = ?").run(id);
+    return result.changes > 0;
+  }
+
+  recordSeaTalkSubscriptionEvent(id: string, patch: { last_event_at?: string; last_error?: string }): SeaTalkSubscription | undefined {
+    const existing = this.getSeaTalkSubscription(id);
+    if (!existing) return undefined;
+    const next: SeaTalkSubscription = {
+      ...existing,
+      updated_at: new Date().toISOString(),
+      last_event_at: patch.last_event_at ?? existing.last_event_at,
+      last_error: patch.last_error
+    };
+    this.saveSeaTalkSubscription(next);
+    return this.getSeaTalkSubscription(id);
   }
 
   getBrainConfig(): BrainConfigResponse {
@@ -2078,6 +2836,104 @@ export class MemoryStore {
         merge_target_key TEXT,
         push_route_key TEXT,
         UNIQUE(project_id, key)
+      );
+
+      CREATE TABLE IF NOT EXISTS metric_product_lines (
+        key TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        super_admin_email TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS metric_domains (
+        id TEXT PRIMARY KEY,
+        product_line_key TEXT NOT NULL,
+        key TEXT NOT NULL,
+        name TEXT NOT NULL,
+        pic_email TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(product_line_key, key)
+      );
+
+      CREATE TABLE IF NOT EXISTS metrics (
+        id TEXT PRIMARY KEY,
+        product_line_key TEXT NOT NULL,
+        key TEXT NOT NULL,
+        name TEXT NOT NULL,
+        definition_text TEXT NOT NULL DEFAULT '',
+        definition_sql TEXT NOT NULL DEFAULT '',
+        value_type TEXT NOT NULL DEFAULT 'number',
+        unit TEXT NOT NULL DEFAULT '',
+        currency_code TEXT NOT NULL DEFAULT '',
+        current_value TEXT NOT NULL DEFAULT '',
+        current_value_raw TEXT NOT NULL DEFAULT '',
+        current_value_as_of TEXT NOT NULL DEFAULT '',
+        domains_json TEXT NOT NULL DEFAULT '[]',
+        read_acl_json TEXT NOT NULL DEFAULT '[]',
+        write_acl_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'active',
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_by TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        UNIQUE(product_line_key, key)
+      );
+
+      CREATE TABLE IF NOT EXISTS metric_updates (
+        id TEXT PRIMARY KEY,
+        metric_id TEXT NOT NULL REFERENCES metrics(id) ON DELETE CASCADE,
+        update_type TEXT NOT NULL,
+        actor_email TEXT NOT NULL DEFAULT '',
+        actor_key_fingerprint TEXT NOT NULL DEFAULT '',
+        changed_at TEXT NOT NULL,
+        before_json TEXT NOT NULL DEFAULT '{}',
+        after_json TEXT NOT NULL DEFAULT '{}',
+        reason TEXT NOT NULL DEFAULT '',
+        source TEXT NOT NULL DEFAULT 'ui'
+      );
+
+      CREATE TABLE IF NOT EXISTS metric_sets (
+        id TEXT PRIMARY KEY,
+        product_line_key TEXT NOT NULL,
+        key TEXT NOT NULL,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        admin_emails_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL DEFAULT 'active',
+        created_by TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_by TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL,
+        UNIQUE(product_line_key, key)
+      );
+
+      CREATE TABLE IF NOT EXISTS metric_set_items (
+        id TEXT PRIMARY KEY,
+        metric_set_id TEXT NOT NULL REFERENCES metric_sets(id) ON DELETE CASCADE,
+        metric_id TEXT NOT NULL REFERENCES metrics(id) ON DELETE CASCADE,
+        level TEXT NOT NULL,
+        parent_metric_id TEXT NOT NULL DEFAULT '',
+        sort_order INTEGER NOT NULL DEFAULT 0,
+        display_name_override TEXT NOT NULL DEFAULT '',
+        rollup_note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        UNIQUE(metric_set_id, metric_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS metric_access_keys (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL,
+        name TEXT NOT NULL,
+        public_key TEXT NOT NULL,
+        fingerprint TEXT NOT NULL UNIQUE,
+        scopes_json TEXT NOT NULL DEFAULT '[]',
+        created_at TEXT NOT NULL,
+        last_used_at TEXT NOT NULL DEFAULT '',
+        revoked_at TEXT NOT NULL DEFAULT '',
+        expires_at TEXT NOT NULL DEFAULT ''
       );
 
       CREATE TABLE IF NOT EXISTS store_meta (
@@ -2273,7 +3129,7 @@ export class MemoryStore {
         bot_id INTEGER,
         bot_username TEXT,
         bot_first_name TEXT,
-        poll_interval_ms INTEGER NOT NULL DEFAULT 2500,
+        poll_interval_ms INTEGER NOT NULL DEFAULT 60000,
         long_poll_timeout_sec INTEGER NOT NULL DEFAULT 25,
         auto_ack INTEGER NOT NULL DEFAULT 1,
         last_update_id INTEGER,
@@ -2308,6 +3164,66 @@ export class MemoryStore {
         lead_id TEXT REFERENCES leads(id) ON DELETE SET NULL,
         processed_at TEXT NOT NULL,
         UNIQUE(chat_id, message_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS qq_bot_config (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        mode TEXT NOT NULL DEFAULT 'team_relay',
+        app_id TEXT NOT NULL DEFAULT '',
+        app_secret TEXT NOT NULL DEFAULT '',
+        event_secret TEXT NOT NULL DEFAULT '',
+        relay_base_url TEXT NOT NULL DEFAULT '',
+        relay_route_key TEXT NOT NULL DEFAULT '',
+        relay_pull_secret TEXT NOT NULL DEFAULT '',
+        relay_poll_interval_ms INTEGER NOT NULL DEFAULT 60000,
+        sandbox INTEGER NOT NULL DEFAULT 1,
+        auto_ack INTEGER NOT NULL DEFAULT 1,
+        require_pairing INTEGER NOT NULL DEFAULT 1,
+        last_token_expires_at TEXT,
+        last_event_at TEXT,
+        last_relay_sync_at TEXT,
+        last_relay_error TEXT,
+        last_error TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS qq_bot_paired_conversations (
+        conversation_id TEXT PRIMARY KEY,
+        conversation_type TEXT NOT NULL,
+        guild_id TEXT,
+        channel_id TEXT,
+        group_id TEXT,
+        user_id TEXT,
+        display_name TEXT,
+        paired_at TEXT NOT NULL,
+        last_seen_at TEXT,
+        enabled INTEGER NOT NULL DEFAULT 1
+      );
+
+      CREATE TABLE IF NOT EXISTS qq_bot_pairing_codes (
+        code TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        used_at TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS qq_bot_processed_events (
+        event_id TEXT PRIMARY KEY,
+        conversation_id TEXT,
+        message_id TEXT,
+        lead_id TEXT REFERENCES leads(id) ON DELETE SET NULL,
+        processed_at TEXT NOT NULL,
+        UNIQUE(conversation_id, message_id)
+      );
+
+      CREATE TABLE IF NOT EXISTS connector_runtime_locks (
+        key TEXT PRIMARY KEY,
+        owner_id TEXT NOT NULL,
+        acquired_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL,
+        metadata_json TEXT NOT NULL DEFAULT '{}'
       );
 
       CREATE TABLE IF NOT EXISTS seatalk_later_config (
@@ -2350,6 +3266,49 @@ export class MemoryStore {
         last_seen_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS seatalk_subscriptions (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 1,
+        name TEXT NOT NULL DEFAULT '',
+        workspace_id TEXT,
+        conversation_id TEXT,
+        conversation_name TEXT,
+        bot_id TEXT,
+        bot_name TEXT,
+        secret TEXT,
+        route_mode TEXT NOT NULL DEFAULT 'capture',
+        capture_mode TEXT NOT NULL DEFAULT 'all_messages',
+        keywords_json TEXT NOT NULL DEFAULT '[]',
+        project TEXT,
+        topics_json TEXT NOT NULL DEFAULT '[]',
+        last_event_at TEXT,
+        last_error TEXT
+      );
+
+      CREATE TABLE IF NOT EXISTS obsidian_config (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        vault_path TEXT NOT NULL DEFAULT '',
+        poll_interval_ms INTEGER NOT NULL DEFAULT 300000,
+        import_existing INTEGER NOT NULL DEFAULT 0,
+        initialized_at TEXT,
+        last_sync_at TEXT,
+        last_success_at TEXT,
+        last_error TEXT,
+        last_warning TEXT,
+        last_duration_ms INTEGER,
+        last_files_seen INTEGER,
+        last_created_count INTEGER,
+        last_skipped_count INTEGER,
+        consecutive_failures INTEGER NOT NULL DEFAULT 0,
+        last_scan_cursor TEXT
+      );
+
       CREATE TABLE IF NOT EXISTS task_jobs (
         id TEXT PRIMARY KEY,
         created_at TEXT NOT NULL,
@@ -2369,6 +3328,37 @@ export class MemoryStore {
         max_attempts INTEGER NOT NULL DEFAULT 1
       );
 
+      CREATE TABLE IF NOT EXISTS pet_notifications (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        source TEXT NOT NULL,
+        title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '',
+        target_kind TEXT NOT NULL DEFAULT 'none',
+        target_id TEXT NOT NULL DEFAULT '',
+        action TEXT NOT NULL DEFAULT 'open',
+        status TEXT NOT NULL DEFAULT 'queued',
+        auto_dismiss_ms INTEGER NOT NULL DEFAULT 4000,
+        dedupe_key TEXT NOT NULL DEFAULT '',
+        metadata_json TEXT NOT NULL DEFAULT '{}'
+      );
+
+      CREATE TABLE IF NOT EXISTS archive_records (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        object_type TEXT NOT NULL,
+        object_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        summary TEXT NOT NULL DEFAULT '',
+        archive_path TEXT NOT NULL,
+        relative_path TEXT NOT NULL,
+        assets_dir TEXT,
+        asset_count INTEGER NOT NULL DEFAULT 0,
+        reason TEXT
+      );
+
       CREATE INDEX IF NOT EXISTS idx_entries_created_at ON entries(created_at);
       CREATE INDEX IF NOT EXISTS idx_entries_project ON entries(project);
       CREATE INDEX IF NOT EXISTS idx_entries_status ON entries(status);
@@ -2378,6 +3368,15 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_project_topic_keys_project ON project_topic_keys(project_id);
       CREATE INDEX IF NOT EXISTS idx_project_topic_keys_key ON project_topic_keys(key);
       CREATE INDEX IF NOT EXISTS idx_project_topic_keys_enabled ON project_topic_keys(enabled);
+      CREATE INDEX IF NOT EXISTS idx_metric_domains_product_line ON metric_domains(product_line_key);
+      CREATE INDEX IF NOT EXISTS idx_metrics_product_line ON metrics(product_line_key);
+      CREATE INDEX IF NOT EXISTS idx_metrics_key ON metrics(key);
+      CREATE INDEX IF NOT EXISTS idx_metrics_status ON metrics(status);
+      CREATE INDEX IF NOT EXISTS idx_metric_updates_metric ON metric_updates(metric_id, changed_at);
+      CREATE INDEX IF NOT EXISTS idx_metric_sets_product_line ON metric_sets(product_line_key);
+      CREATE INDEX IF NOT EXISTS idx_metric_sets_status ON metric_sets(status);
+      CREATE INDEX IF NOT EXISTS idx_metric_set_items_set ON metric_set_items(metric_set_id, sort_order);
+      CREATE INDEX IF NOT EXISTS idx_metric_access_keys_email ON metric_access_keys(email);
       CREATE INDEX IF NOT EXISTS idx_leads_status ON leads(status);
       CREATE INDEX IF NOT EXISTS idx_leads_source ON leads(source);
       CREATE INDEX IF NOT EXISTS idx_inbound_messages_received_at ON inbound_messages(received_at);
@@ -2415,14 +3414,27 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_whiteboards_updated_at ON whiteboards(updated_at);
       CREATE INDEX IF NOT EXISTS idx_telegram_paired_chats_enabled ON telegram_paired_chats(enabled);
       CREATE INDEX IF NOT EXISTS idx_telegram_processed_updates_message ON telegram_processed_updates(chat_id, message_id);
+      CREATE INDEX IF NOT EXISTS idx_qq_bot_paired_conversations_enabled ON qq_bot_paired_conversations(enabled);
+      CREATE INDEX IF NOT EXISTS idx_qq_bot_processed_events_message ON qq_bot_processed_events(conversation_id, message_id);
       CREATE INDEX IF NOT EXISTS idx_seatalk_later_items_status ON seatalk_later_items(status);
       CREATE INDEX IF NOT EXISTS idx_seatalk_later_items_lead ON seatalk_later_items(lead_id);
+      CREATE INDEX IF NOT EXISTS idx_seatalk_subscriptions_kind ON seatalk_subscriptions(kind);
+      CREATE INDEX IF NOT EXISTS idx_seatalk_subscriptions_enabled ON seatalk_subscriptions(enabled);
+      CREATE INDEX IF NOT EXISTS idx_seatalk_subscriptions_conversation ON seatalk_subscriptions(conversation_id);
+      CREATE INDEX IF NOT EXISTS idx_seatalk_subscriptions_bot ON seatalk_subscriptions(bot_id);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_status ON task_jobs(status);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_type ON task_jobs(type);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_run_after ON task_jobs(run_after);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_created_at ON task_jobs(created_at);
+      CREATE INDEX IF NOT EXISTS idx_pet_notifications_status_created ON pet_notifications(status, created_at);
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_pet_notifications_active_dedupe
+        ON pet_notifications(dedupe_key)
+        WHERE dedupe_key <> '' AND status IN ('queued', 'shown');
+      CREATE INDEX IF NOT EXISTS idx_archive_records_created_at ON archive_records(created_at);
+      CREATE INDEX IF NOT EXISTS idx_archive_records_object ON archive_records(object_type, object_id);
     `);
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_projects_kind ON projects(kind)");
+    this.ensureQQBotConfigColumns();
     this.migrateLegacyInboxProjectOnce();
     this.seedProjectsFromEntries();
     this.seedTopicsFromProjects();
@@ -2503,6 +3515,66 @@ export class MemoryStore {
       });
   }
 
+  private saveQQBotConfig(config: QQBotIntegrationConfig, updatedAt: string): void {
+    const createdAt = this.db
+      .prepare("SELECT created_at FROM qq_bot_config WHERE id = 'default'")
+      .get() as { created_at: string } | undefined;
+    this.db
+      .prepare(
+        `INSERT INTO qq_bot_config (
+          id, created_at, updated_at, enabled, mode, app_id, app_secret, event_secret,
+          relay_base_url, relay_route_key, relay_pull_secret, relay_poll_interval_ms,
+          sandbox, auto_ack, require_pairing, last_token_expires_at, last_event_at,
+          last_relay_sync_at, last_relay_error, last_error
+        ) VALUES (
+          'default', @created_at, @updated_at, @enabled, @mode, @app_id, @app_secret, @event_secret,
+          @relay_base_url, @relay_route_key, @relay_pull_secret, @relay_poll_interval_ms,
+          @sandbox, @auto_ack, @require_pairing, @last_token_expires_at, @last_event_at,
+          @last_relay_sync_at, @last_relay_error, @last_error
+        )
+        ON CONFLICT(id) DO UPDATE SET
+          updated_at = excluded.updated_at,
+          enabled = excluded.enabled,
+          mode = excluded.mode,
+          app_id = excluded.app_id,
+          app_secret = excluded.app_secret,
+          event_secret = excluded.event_secret,
+          relay_base_url = excluded.relay_base_url,
+          relay_route_key = excluded.relay_route_key,
+          relay_pull_secret = excluded.relay_pull_secret,
+          relay_poll_interval_ms = excluded.relay_poll_interval_ms,
+          sandbox = excluded.sandbox,
+          auto_ack = excluded.auto_ack,
+          require_pairing = excluded.require_pairing,
+          last_token_expires_at = excluded.last_token_expires_at,
+          last_event_at = excluded.last_event_at,
+          last_relay_sync_at = excluded.last_relay_sync_at,
+          last_relay_error = excluded.last_relay_error,
+          last_error = excluded.last_error`
+      )
+      .run({
+        created_at: createdAt?.created_at ?? updatedAt,
+        updated_at: updatedAt,
+        enabled: config.enabled ? 1 : 0,
+        mode: config.mode,
+        app_id: config.app_id,
+        app_secret: config.app_secret,
+        event_secret: config.event_secret,
+        relay_base_url: config.relay_base_url,
+        relay_route_key: config.relay_route_key,
+        relay_pull_secret: config.relay_pull_secret,
+        relay_poll_interval_ms: config.relay_poll_interval_ms,
+        sandbox: config.sandbox ? 1 : 0,
+        auto_ack: config.auto_ack ? 1 : 0,
+        require_pairing: config.require_pairing ? 1 : 0,
+        last_token_expires_at: config.last_token_expires_at ?? null,
+        last_event_at: config.last_event_at ?? null,
+        last_relay_sync_at: config.last_relay_sync_at ?? null,
+        last_relay_error: config.last_relay_error ?? null,
+        last_error: config.last_error ?? null
+      });
+  }
+
   private saveSeaTalkLaterConfig(config: SeaTalkLaterIntegrationConfig, updatedAt: string): void {
     const createdAt = this.db
       .prepare("SELECT created_at FROM seatalk_later_config WHERE id = 'default'")
@@ -2564,6 +3636,87 @@ export class MemoryStore {
         last_created_count: config.last_created_count ?? null,
         consecutive_failures: config.consecutive_failures,
         last_source_fingerprint: config.last_source_fingerprint ?? null
+      });
+  }
+
+  private saveSeaTalkSubscription(subscription: SeaTalkSubscription): void {
+    this.db
+      .prepare(
+        `UPDATE seatalk_subscriptions
+          SET updated_at = @updated_at,
+              enabled = @enabled,
+              name = @name,
+              workspace_id = @workspace_id,
+              conversation_id = @conversation_id,
+              conversation_name = @conversation_name,
+              bot_id = @bot_id,
+              bot_name = @bot_name,
+              secret = @secret,
+              route_mode = @route_mode,
+              capture_mode = @capture_mode,
+              keywords_json = @keywords_json,
+              project = @project,
+              topics_json = @topics_json,
+              last_event_at = @last_event_at,
+              last_error = @last_error
+        WHERE id = @id`
+      )
+      .run(serializeSeaTalkSubscription(subscription));
+  }
+
+  private saveObsidianConfig(config: ObsidianIntegrationConfig, updatedAt: string): void {
+    const createdAt = this.db
+      .prepare("SELECT created_at FROM obsidian_config WHERE id = 'default'")
+      .get() as { created_at: string } | undefined;
+    this.db
+      .prepare(
+        `INSERT INTO obsidian_config (
+          id, created_at, updated_at, enabled, vault_path, poll_interval_ms, import_existing,
+          initialized_at, last_sync_at, last_success_at, last_error, last_warning,
+          last_duration_ms, last_files_seen, last_created_count, last_skipped_count,
+          consecutive_failures, last_scan_cursor
+        ) VALUES (
+          'default', @created_at, @updated_at, @enabled, @vault_path, @poll_interval_ms, @import_existing,
+          @initialized_at, @last_sync_at, @last_success_at, @last_error, @last_warning,
+          @last_duration_ms, @last_files_seen, @last_created_count, @last_skipped_count,
+          @consecutive_failures, @last_scan_cursor
+        )
+        ON CONFLICT(id) DO UPDATE SET
+          updated_at = excluded.updated_at,
+          enabled = excluded.enabled,
+          vault_path = excluded.vault_path,
+          poll_interval_ms = excluded.poll_interval_ms,
+          import_existing = excluded.import_existing,
+          initialized_at = excluded.initialized_at,
+          last_sync_at = excluded.last_sync_at,
+          last_success_at = excluded.last_success_at,
+          last_error = excluded.last_error,
+          last_warning = excluded.last_warning,
+          last_duration_ms = excluded.last_duration_ms,
+          last_files_seen = excluded.last_files_seen,
+          last_created_count = excluded.last_created_count,
+          last_skipped_count = excluded.last_skipped_count,
+          consecutive_failures = excluded.consecutive_failures,
+          last_scan_cursor = excluded.last_scan_cursor`
+      )
+      .run({
+        created_at: createdAt?.created_at ?? updatedAt,
+        updated_at: updatedAt,
+        enabled: config.enabled ? 1 : 0,
+        vault_path: config.vault_path,
+        poll_interval_ms: config.poll_interval_ms,
+        import_existing: config.import_existing ? 1 : 0,
+        initialized_at: config.initialized_at ?? null,
+        last_sync_at: config.last_sync_at ?? null,
+        last_success_at: config.last_success_at ?? null,
+        last_error: config.last_error ?? null,
+        last_warning: config.last_warning ?? null,
+        last_duration_ms: config.last_duration_ms ?? null,
+        last_files_seen: config.last_files_seen ?? null,
+        last_created_count: config.last_created_count ?? null,
+        last_skipped_count: config.last_skipped_count ?? null,
+        consecutive_failures: config.consecutive_failures,
+        last_scan_cursor: config.last_scan_cursor ?? null
       });
   }
 
@@ -2795,8 +3948,8 @@ export class MemoryStore {
       ["idea", "A proposal, product thought, improvement idea, or opportunity."],
       ["evidence", "Neutral note: captured source material, reference, webpage, screenshot, document, observation, or proof point."],
       ["gap", "Incomplete information, clarification need, or knowledge gap."],
-      ["badcase", "Negative note: failure example, regression, incident, pain point, or lesson source."],
-      ["goodcase", "Positive note: successful example, reusable pattern, proof point, or positive signal."],
+      ["badcase", "Badcase: failure example, regression, incident, pain point, or lesson source."],
+      ["goodcase", "Goodcase: successful example, reusable pattern, proof point, or positive signal."],
       ["decision", "A decision, alignment, conclusion, or chosen direction."],
       ["todo", "A follow-up action or next planned step."],
       ["note", "General contextual information."]
@@ -2882,6 +4035,16 @@ export class MemoryStore {
     }
   }
 
+  private ensureQQBotConfigColumns(): void {
+    this.ensureColumn("qq_bot_config", "mode", "TEXT NOT NULL DEFAULT 'team_relay'");
+    this.ensureColumn("qq_bot_config", "relay_base_url", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("qq_bot_config", "relay_route_key", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("qq_bot_config", "relay_pull_secret", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("qq_bot_config", "relay_poll_interval_ms", "INTEGER NOT NULL DEFAULT 60000");
+    this.ensureColumn("qq_bot_config", "last_relay_sync_at", "TEXT");
+    this.ensureColumn("qq_bot_config", "last_relay_error", "TEXT");
+  }
+
   private backfillEntryOccurredAt(): void {
     this.db.prepare("UPDATE entries SET occurred_at = created_at WHERE occurred_at = ''").run();
   }
@@ -2924,21 +4087,49 @@ export class MemoryStore {
 
   getProductSettings(): ProductSettings {
     const raw = this.readStoreMeta("product_settings");
-    if (!raw) return { auto_compile_new_leads: false };
+    if (!raw) return { auto_compile_new_leads: false, archive_vault_path: "", ...defaultPetSettings };
     try {
       const value = JSON.parse(raw) as Partial<ProductSettings>;
+      const persona = petPersonas.includes(value.pet_persona as ProductSettings["pet_persona"])
+        ? (value.pet_persona as ProductSettings["pet_persona"])
+        : defaultPetSettings.pet_persona;
       return {
-        auto_compile_new_leads: Boolean(value.auto_compile_new_leads)
+        auto_compile_new_leads: Boolean(value.auto_compile_new_leads),
+        archive_vault_path: typeof value.archive_vault_path === "string" ? expandHomePath(value.archive_vault_path) : "",
+        pet_enabled: typeof value.pet_enabled === "boolean" ? value.pet_enabled : defaultPetSettings.pet_enabled,
+        pet_persona: persona,
+        pet_capture_bubble_auto_dismiss_ms:
+          typeof value.pet_capture_bubble_auto_dismiss_ms === "number" && value.pet_capture_bubble_auto_dismiss_ms >= 1500
+            ? Math.min(15_000, Math.round(value.pet_capture_bubble_auto_dismiss_ms))
+            : defaultPetSettings.pet_capture_bubble_auto_dismiss_ms,
+        pet_future_reminders_enabled:
+          typeof value.pet_future_reminders_enabled === "boolean"
+            ? value.pet_future_reminders_enabled
+            : defaultPetSettings.pet_future_reminders_enabled,
+        pet_future_reminder_frequency:
+          value.pet_future_reminder_frequency === "startup_only" || value.pet_future_reminder_frequency === "off"
+            ? value.pet_future_reminder_frequency
+            : defaultPetSettings.pet_future_reminder_frequency
       };
     } catch {
-      return { auto_compile_new_leads: false };
+      return { auto_compile_new_leads: false, archive_vault_path: "", ...defaultPetSettings };
     }
   }
 
   updateProductSettings(patch: ProductSettingsPatch): ProductSettings {
+    const existing = this.getProductSettings();
     const next: ProductSettings = {
-      ...this.getProductSettings(),
-      ...patch
+      ...existing,
+      auto_compile_new_leads: patch.auto_compile_new_leads ?? existing.auto_compile_new_leads,
+      archive_vault_path: patch.archive_vault_path === undefined ? existing.archive_vault_path : expandHomePath(patch.archive_vault_path),
+      pet_enabled: patch.pet_enabled ?? existing.pet_enabled,
+      pet_persona: patch.pet_persona ?? existing.pet_persona,
+      pet_capture_bubble_auto_dismiss_ms:
+        patch.pet_capture_bubble_auto_dismiss_ms === undefined
+          ? existing.pet_capture_bubble_auto_dismiss_ms
+          : Math.min(15_000, Math.max(1500, Math.round(patch.pet_capture_bubble_auto_dismiss_ms))),
+      pet_future_reminders_enabled: patch.pet_future_reminders_enabled ?? existing.pet_future_reminders_enabled,
+      pet_future_reminder_frequency: patch.pet_future_reminder_frequency ?? existing.pet_future_reminder_frequency
     };
     this.writeStoreMeta("product_settings", JSON.stringify(next));
     return next;
@@ -3440,6 +4631,34 @@ function hydrateTaskJob(row: TaskJobRow): TaskJob {
   };
 }
 
+function mapPetNotificationRow(row: PetNotificationRow): PetNotification {
+  return {
+    id: row.id,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    kind: row.kind,
+    source: row.source,
+    title: row.title,
+    body: row.body,
+    target_kind: row.target_kind,
+    target_id: row.target_id,
+    action: row.action,
+    status: row.status,
+    auto_dismiss_ms: clampInteger(row.auto_dismiss_ms, 1500, 15_000),
+    dedupe_key: row.dedupe_key,
+    metadata: parseJsonObject(row.metadata_json)
+  };
+}
+
+function hydrateArchiveRecord(row: ArchiveRecordRow): ArchiveRecord {
+  return {
+    ...row,
+    object_type: row.object_type as ArchiveObjectType,
+    assets_dir: row.assets_dir ?? undefined,
+    reason: row.reason ?? undefined
+  };
+}
+
 function normalizeTaskJobStatus(value?: string): TaskJobStatus {
   return taskJobStatuses.includes(value as TaskJobStatus) ? (value as TaskJobStatus) : "queued";
 }
@@ -3451,6 +4670,107 @@ function normalizeTaskTriggerSource(value?: string): TaskTriggerSource {
 function normalizeOptionalIso(value?: string): string | undefined {
   const normalized = value?.trim();
   return normalized || undefined;
+}
+
+function hydrateSeaTalkSubscription(row: SeaTalkSubscriptionRow): SeaTalkSubscription {
+  return {
+    ...row,
+    kind: normalizeSeaTalkSubscriptionKind(row.kind),
+    enabled: Boolean(row.enabled),
+    workspace_id: row.workspace_id ?? undefined,
+    conversation_id: row.conversation_id ?? undefined,
+    conversation_name: row.conversation_name ?? undefined,
+    bot_id: row.bot_id ?? undefined,
+    bot_name: row.bot_name ?? undefined,
+    secret: row.secret ?? undefined,
+    route_mode: normalizeInboundRouteModeValue(row.route_mode),
+    capture_mode: normalizeSeaTalkSubscriptionCaptureMode(row.capture_mode),
+    keywords: parseStringArray(row.keywords_json),
+    project: row.project ?? undefined,
+    topics: parseStringArray(row.topics_json),
+    last_event_at: row.last_event_at ?? undefined,
+    last_error: row.last_error ?? undefined
+  };
+}
+
+function normalizeSeaTalkSubscriptionInput(input: SeaTalkSubscriptionInput, now: string): SeaTalkSubscription {
+  const kind = normalizeSeaTalkSubscriptionKind(input.kind);
+  const name =
+    normalizeOptionalString(input.name) ||
+    normalizeOptionalString(input.conversation_name) ||
+    normalizeOptionalString(input.bot_name) ||
+    normalizeOptionalString(input.conversation_id) ||
+    normalizeOptionalString(input.bot_id) ||
+    (kind === "group" ? "SeaTalk Group" : "SeaTalk Bot");
+  return {
+    id: randomUUID(),
+    created_at: now,
+    updated_at: now,
+    kind,
+    enabled: input.enabled ?? true,
+    name,
+    workspace_id: normalizeOptionalString(input.workspace_id),
+    conversation_id: normalizeOptionalString(input.conversation_id),
+    conversation_name: normalizeOptionalString(input.conversation_name),
+    bot_id: normalizeOptionalString(input.bot_id),
+    bot_name: normalizeOptionalString(input.bot_name),
+    secret: normalizeOptionalString(input.secret),
+    route_mode: normalizeInboundRouteModeValue(input.route_mode),
+    capture_mode: normalizeSeaTalkSubscriptionCaptureMode(input.capture_mode),
+    keywords: normalizeStringList(input.keywords),
+    project: normalizeOptionalString(input.project),
+    topics: normalizeStringList(input.topics)
+  };
+}
+
+function serializeSeaTalkSubscription(subscription: SeaTalkSubscription): Record<string, unknown> {
+  return {
+    ...subscription,
+    enabled: subscription.enabled ? 1 : 0,
+    workspace_id: subscription.workspace_id ?? null,
+    conversation_id: subscription.conversation_id ?? null,
+    conversation_name: subscription.conversation_name ?? null,
+    bot_id: subscription.bot_id ?? null,
+    bot_name: subscription.bot_name ?? null,
+    secret: subscription.secret ?? null,
+    keywords_json: JSON.stringify(subscription.keywords),
+    project: subscription.project ?? null,
+    topics_json: JSON.stringify(subscription.topics),
+    last_event_at: subscription.last_event_at ?? null,
+    last_error: subscription.last_error ?? null
+  };
+}
+
+function normalizeSeaTalkSubscriptionKind(value?: string): SeaTalkSubscriptionKind {
+  return seaTalkSubscriptionKinds.includes(value as SeaTalkSubscriptionKind) ? (value as SeaTalkSubscriptionKind) : "group";
+}
+
+function normalizeSeaTalkSubscriptionCaptureMode(value?: string): SeaTalkSubscriptionCaptureMode {
+  return seaTalkSubscriptionCaptureModes.includes(value as SeaTalkSubscriptionCaptureMode)
+    ? (value as SeaTalkSubscriptionCaptureMode)
+    : "all_messages";
+}
+
+function normalizeInboundRouteModeValue(value?: string): InboundRouteMode {
+  return inboundRouteModes.includes(value as InboundRouteMode) ? (value as InboundRouteMode) : "capture";
+}
+
+function normalizeOptionalString(value?: string): string | undefined {
+  const normalized = value?.trim();
+  return normalized || undefined;
+}
+
+function normalizeOptionalStringPatch(input: string | undefined, existing: string | undefined): string | undefined {
+  return input === undefined ? existing : normalizeOptionalString(input);
+}
+
+function normalizeStringList(values?: string[]): string[] {
+  const normalized = new Set<string>();
+  for (const value of values ?? []) {
+    const item = value.trim();
+    if (item) normalized.add(item);
+  }
+  return [...normalized];
 }
 
 function hydrateSeaTalkLaterConfig(row: SeaTalkLaterConfigRow | undefined): SeaTalkLaterIntegrationConfig {
@@ -3476,6 +4796,26 @@ function hydrateSeaTalkLaterConfig(row: SeaTalkLaterConfigRow | undefined): SeaT
   };
 }
 
+function hydrateObsidianConfig(row: ObsidianConfigRow | undefined): ObsidianIntegrationConfig {
+  return {
+    enabled: Boolean(row?.enabled),
+    vault_path: row?.vault_path || "",
+    poll_interval_ms: clampInteger(row?.poll_interval_ms ?? DEFAULT_OBSIDIAN_POLL_INTERVAL_MS, 60_000, 24 * 60 * 60_000),
+    import_existing: row?.import_existing === undefined ? false : Boolean(row.import_existing),
+    initialized_at: row?.initialized_at ?? undefined,
+    last_sync_at: row?.last_sync_at ?? undefined,
+    last_success_at: row?.last_success_at ?? undefined,
+    last_error: row?.last_error ?? undefined,
+    last_warning: row?.last_warning ?? undefined,
+    last_duration_ms: row?.last_duration_ms ?? undefined,
+    last_files_seen: row?.last_files_seen ?? undefined,
+    last_created_count: row?.last_created_count ?? undefined,
+    last_skipped_count: row?.last_skipped_count ?? undefined,
+    consecutive_failures: row?.consecutive_failures ?? 0,
+    last_scan_cursor: row?.last_scan_cursor ?? undefined
+  };
+}
+
 function hydrateTelegramConfig(row: TelegramConfigRow | undefined, pairedChats: TelegramPairedChat[]): TelegramIntegrationConfig {
   return {
     enabled: Boolean(row?.enabled),
@@ -3483,7 +4823,7 @@ function hydrateTelegramConfig(row: TelegramConfigRow | undefined, pairedChats: 
     bot_id: row?.bot_id ?? undefined,
     bot_username: row?.bot_username ?? undefined,
     bot_first_name: row?.bot_first_name ?? undefined,
-    poll_interval_ms: clampInteger(row?.poll_interval_ms ?? 2500, 1_000, 60_000),
+    poll_interval_ms: clampInteger(row?.poll_interval_ms ?? 60_000, 60_000, 60 * 60_000),
     long_poll_timeout_sec: clampInteger(row?.long_poll_timeout_sec ?? 25, 1, 50),
     auto_ack: row?.auto_ack === undefined ? true : Boolean(row.auto_ack),
     last_update_id: row?.last_update_id ?? undefined,
@@ -3501,6 +4841,44 @@ function hydrateTelegramPairedChat(row: TelegramPairedChatRow): TelegramPairedCh
     chat_type: row.chat_type,
     user_id: row.user_id ?? undefined,
     username: row.username ?? undefined,
+    display_name: row.display_name ?? undefined,
+    paired_at: row.paired_at,
+    last_seen_at: row.last_seen_at ?? undefined,
+    enabled: Boolean(row.enabled)
+  };
+}
+
+function hydrateQQBotConfig(row: QQBotConfigRow | undefined, pairedConversations: QQBotPairedConversation[]): QQBotIntegrationConfig {
+  return {
+    enabled: Boolean(row?.enabled),
+    mode: row?.mode === "developer_bot" ? "developer_bot" : "team_relay",
+    app_id: row?.app_id ?? "",
+    app_secret: row?.app_secret ?? "",
+    event_secret: row?.event_secret ?? "",
+    relay_base_url: row?.relay_base_url ?? "",
+    relay_route_key: row?.relay_route_key ?? "",
+    relay_pull_secret: row?.relay_pull_secret ?? "",
+    relay_poll_interval_ms: clampInteger(row?.relay_poll_interval_ms ?? 60_000, 60_000, 60 * 60_000),
+    sandbox: row?.sandbox === undefined ? true : Boolean(row.sandbox),
+    auto_ack: row?.auto_ack === undefined ? true : Boolean(row.auto_ack),
+    require_pairing: row?.require_pairing === undefined ? true : Boolean(row.require_pairing),
+    last_token_expires_at: row?.last_token_expires_at ?? undefined,
+    last_event_at: row?.last_event_at ?? undefined,
+    last_relay_sync_at: row?.last_relay_sync_at ?? undefined,
+    last_relay_error: row?.last_relay_error ?? undefined,
+    last_error: row?.last_error ?? undefined,
+    paired_conversations: pairedConversations
+  };
+}
+
+function hydrateQQBotPairedConversation(row: QQBotPairedConversationRow): QQBotPairedConversation {
+  return {
+    conversation_id: row.conversation_id,
+    conversation_type: row.conversation_type,
+    guild_id: row.guild_id ?? undefined,
+    channel_id: row.channel_id ?? undefined,
+    group_id: row.group_id ?? undefined,
+    user_id: row.user_id ?? undefined,
     display_name: row.display_name ?? undefined,
     paired_at: row.paired_at,
     last_seen_at: row.last_seen_at ?? undefined,
@@ -3536,7 +4914,7 @@ function inferThreadProposals(lead: Lead): ThreadProposal[] {
   const distributionCompile = readLeadDistributionCompile(lead.meta);
 
   if (requestedTargetType && requestedTargetType !== "lead") {
-    const targetType = requestedTargetType === "verification" && lead.classification_tags.length === 0 ? "idea" : requestedTargetType;
+    const targetType = requestedTargetType;
     return [
       {
         type: targetType,
@@ -3544,12 +4922,12 @@ function inferThreadProposals(lead: Lead): ThreadProposal[] {
         description: distributionCompile?.description || content,
         problem:
           distributionCompile?.problem ??
-          (targetType === "follow_up" || targetType === "verification" ? "" : inferProblemText(content)),
+          (targetType === "follow_up" ? "" : targetType === "verification" ? inferInsightText(content) : inferProblemText(content)),
         question:
           distributionCompile?.question ??
-          (targetType === "verification" ? inferVerificationQuestionText(content) : targetType === "follow_up" ? inferQuestionText(content) : ""),
+          (targetType === "verification" ? inferInsightBasisQuestionText(content) : targetType === "follow_up" ? inferQuestionText(content) : ""),
         answer: distributionCompile?.answer,
-        reason: targetType === requestedTargetType ? "lead_requested_target_type" : "verification_missing_topic_fallback"
+        reason: "lead_requested_target_type"
       }
     ];
   }
@@ -3563,23 +4941,24 @@ function inferThreadProposals(lead: Lead): ThreadProposal[] {
   const looksLikeGoodcase =
     tagSet.has("goodcase") ||
     /goodcase|good case|成功|正向|有效|复用|增长|改善|提升|亮点|最佳实践|值得推广|成功案例/i.test(content);
-  const looksLikeVerification =
+  const looksLikeInsight =
     tagSet.has("verification") ||
-    /verification|验证|实验|experiment|hypothesis|假设|指标|成功标准|AB|A\/B|测试方案|验证条件/i.test(content);
+    tagSet.has("insight") ||
+    /insight|key finding|finding|结论|洞察|发现|判断|可见|说明|表明|意味着|汇报|report angle|verification|验证|实验|experiment|hypothesis|假设|指标|成功标准|AB|A\/B|测试方案|验证条件/i.test(content);
   const looksLikeIdea =
     tagSet.has("idea") ||
     /idea|想法|灵感|可以尝试|建议|proposal|maybe|我觉得|应该|不应该|不需要|没必要|可以优化|优化|影响.*(?:留存|转化|体验)|用户.*(?:留存|体验)/i.test(
       content
     );
 
-  if (looksLikeVerification && lead.classification_tags.length > 0) {
+  if (looksLikeInsight) {
     proposals.push({
       type: "verification",
       title: lead.summary || summarizeLead(content),
       description: content,
-      problem: inferProblemText(content),
-      question: inferVerificationQuestionText(content),
-      reason: "lead_matches_verification_signal"
+      problem: inferInsightText(content),
+      question: inferInsightBasisQuestionText(content),
+      reason: "lead_matches_insight_signal"
     });
   }
 
@@ -3618,12 +4997,12 @@ function inferThreadProposals(lead: Lead): ThreadProposal[] {
 
   if (looksLikeGap && proposals.length === 0) {
     proposals.push({
-      type: "gap",
+      type: "follow_up",
       title: lead.summary || summarizeLead(content),
       description: content,
       problem: "",
       question: inferQuestionText(content),
-      reason: "lead_matches_gap_signal"
+      reason: "lead_gap_signal_as_follow_up"
     });
   }
 
@@ -3653,6 +5032,8 @@ function readLeadDistributionCompile(meta: Record<string, unknown>):
   | {
       title?: string;
       description?: string;
+      visual_description?: string;
+      business_meaning?: string;
       problem?: string;
       question?: string;
       answer?: string;
@@ -3661,9 +5042,13 @@ function readLeadDistributionCompile(meta: Record<string, unknown>):
   const value = meta.lead_distribution_compile;
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
   const record = value as Record<string, unknown>;
+  const visualDescription = readCompileString(record.visual_description);
+  const businessMeaning = readCompileString(record.business_meaning);
   return {
     title: readCompileString(record.title),
-    description: readCompileString(record.description),
+    description: readCompileString(record.description) ?? visualDescription ?? businessMeaning,
+    visual_description: visualDescription,
+    business_meaning: businessMeaning,
     problem: readCompileString(record.problem),
     question: readCompileString(record.question),
     answer: readCompileString(record.answer)
@@ -3691,11 +5076,16 @@ function inferQuestionText(content: string): string {
   return "这里需要 human 补充哪些事实、边界或决策信息？";
 }
 
-function inferVerificationQuestionText(content: string): string {
+function inferInsightText(content: string): string {
+  const firstSentence = content.split(/[。.!?\n]/).map((item) => item.trim()).find(Boolean);
+  return firstSentence ? `关键结论：${firstSentence.slice(0, 120)}` : "";
+}
+
+function inferInsightBasisQuestionText(content: string): string {
   const topicHint = content.match(/topic[:：]\s*([^\n,，]+)/i)?.[1]?.trim();
   return topicHint
-    ? `围绕 ${topicHint}，这个验证需要明确哪些指标、样本和成功标准？`
-    : "这个验证需要挂到哪个 Topic，并用什么指标判断假设成立？";
+    ? `围绕 ${topicHint}，这个结论的依据、影响和汇报角度是什么？`
+    : "这个结论的依据、影响和适合写进汇报的角度是什么？";
 }
 
 function buildEvidenceTopics(lead: Lead): string[] {
@@ -3712,6 +5102,9 @@ function readStringMeta(meta: Record<string, unknown>, key: string): string | un
 export function resolveDbPath(): string {
   if (process.env.SPA_DB_PATH || process.env.POA_DB_PATH) {
     return process.env.SPA_DB_PATH || process.env.POA_DB_PATH || "";
+  }
+  if (process.env.SPA_DATA_DIR?.trim()) {
+    return path.join(process.env.SPA_DATA_DIR.trim(), "memory.sqlite");
   }
 
   return path.join(os.homedir(), "Library", "Application Support", "SPA", "memory.sqlite");

@@ -3,6 +3,10 @@
 Date: 2026-05-24
 Status: Restored manifesto depth for Merge Portal Docs
 
+## Reader Goal
+
+This document should help a first-time reader understand how SPA, Merge Portal, Metrics Management, and Organization / Permission fit together. It should read like product documentation: clear model first, then module boundaries, workflows, and governance rules. Keep the manifesto sentence memorable, but avoid turning the page into a promotional hero.
+
 ## Product Soul
 
 想法不该等到周五才被整理，知识不该困在某个人的笔记本里。
@@ -14,7 +18,12 @@ SPA and Merge Portal are not two unrelated tools. They are two positions in the 
 - Metrics Management gives the work an operating truth layer.
 - Organization and Permission make the system governable for humans and agents.
 
-The goal is not to build another heavy knowledge base. The goal is to let thoughts and knowledge flow with lower friction: SPA catches personal thinking; Merge Portal makes it visible, discussable, mergeable, and reusable inside Topics.
+The goal is not to build another heavy knowledge base. The operating model is:
+
+- SPA catches personal thinking and keeps it private until review.
+- Merge Portal makes approved reports and signals visible, discussable, mergeable, and reusable inside Topics.
+- Metrics Management keeps metric definitions and values independent from Topic metadata.
+- Organization / Permission keeps human and agent access governable.
 
 ## Background: Work Is Moving From Project To Topic
 
@@ -125,7 +134,7 @@ The in-product preview may be curated for scanability, but it must not reduce th
 
 The full HTML should be richer and closer to the manifesto article:
 
-- Hero with the Product Soul and the five-part operating model.
+- A document-style title section that states how SPA, Merge Portal, Metrics Management, and Organization / Permission work together. Avoid marketing-style hero chrome.
 - A section explaining why work moves from Project to Topic.
 - SPA workflow and SPA vs manual knowledge-tool positioning.
 - Merge Portal Topic communication model with separate report and signal lanes.

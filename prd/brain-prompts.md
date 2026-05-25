@@ -1,6 +1,6 @@
 # SPA Brain Prompt Requirements
 
-Last updated: 2026-05-22
+Last updated: 2026-05-25
 
 ## Purpose
 
@@ -20,7 +20,7 @@ SPA Brain converts raw work memory into useful structure. Its prompts define pro
 
 ## Provider Requirements
 
-SPA must support OpenAI-compatible chat completion providers:
+SPA must support OpenAI-compatible chat completion providers. As of 2026-05-25, these provider settings become one runtime source inside the broader Brain Runtime Registry rather than the whole Brain configuration model.
 
 - OpenAI
 - DeepSeek
@@ -48,11 +48,56 @@ The UI and API must allow editing and testing provider settings. API keys must b
 - The Brain page defaults to the saved active provider on reload, with a fallback to any configured legacy provider.
 - A configured API key is displayed as a masked field value, not as placeholder text.
 
+2026-05-25 runtime registry update:
+
+- Brain provider configuration should be represented as a runtime with model options, capability metadata, health/test state, and auth state.
+- Runtime selection should happen at agent configuration time, not as one hidden global choice that silently controls every Brain behavior.
+- Existing single active provider behavior may remain as a compatibility fallback until Agent Builder V0 is complete.
+
 2026-05-13 layout behavior:
 
 - Model/provider configuration is a standalone section, not mixed with prompt editing.
 - Prompt functions are presented as skill-like rows.
 - Each prompt skill row shows the function summary on the left and the editable prompt on the right.
+
+## Agent Assembly Prompt Requirements
+
+2026-05-25 Brain AI update:
+
+- Brain prompts should be assembled from visible parts: product guardrails, Agent Soul, user instruction, selected skill instructions, runtime capability constraints, current task/source context, and output contract.
+- The Prompt Compiler must preserve source truth and provenance across all layers. A Soul or Skill may influence working style and output shape, but it must not authorize fabrication or unsupported claims.
+- The assembled prompt should be previewable in a readable form for advanced users and stored with a fingerprint/version bundle for agent-run auditability.
+- Runtime constraints must be explicit in the prompt plan. If the selected runtime lacks vision, browser, filesystem, code execution, MCP, structured output, or long-context capability, incompatible skill instructions must be disabled or clearly warned rather than silently included.
+- Soul prompts define durable agent identity: mission, working style, boundaries, decision principles, privacy posture, and tone. They must not contain provider secrets, local personal content, or one-off task data.
+- Skill prompts define capability-specific behavior: what the skill does, what inputs it expects, what tools/connectors it may use, required approvals, output schema, failure behavior, and examples.
+- Skills must separate evidence, inference, confidence, and recommended action when they make judgments. This applies especially to AI Compile, capture, Topic preparation, Metrics, and report drafting skills.
+- SPA's built-in agent should have a default Soul that says it is a local-first personal work-intelligence assistant grounded in user-owned knowledge and configured connectors.
+- Capture-style agents or capture-triggered skills must preserve raw input and provenance before transformation. They should not collapse source evidence into a polished summary without retaining source refs.
+- Prompt pack pulls from Admin defaults may update factory Soul/Skill templates only through explicit user action and must preserve local custom overrides unless the user chooses to reset them.
+
+## Skill Manifest Requirements
+
+Each Brain Skill should expose enough metadata for Agent Builder and Runtime Registry to validate compatibility:
+
+- `id`, `name`, `description`, `version`, `owner`, and built-in/custom/workspace source.
+- Required runtime capabilities such as chat, vision, tool calling, MCP, filesystem, browser, coding, structured output, streaming, long-context, or local-only operation.
+- Prompt fragments and output contract.
+- Tool, connector, metric, topic, or file permissions requested by the skill.
+- Input schema, output schema, examples, and failure modes.
+- Approval requirements and privacy notes.
+- Compatible trigger types such as manual, capture event, schedule, connector event, API/MCP call, or chat command.
+
+## Cloud Default Prompt Requirements
+
+2026-05-23 Admin Portal update:
+
+- Admin Portal becomes the source of versioned factory-default prompt packs for SPA.
+- Local SPA remains the source of user-customized prompt overrides.
+- Pulling Admin defaults must be explicit. It should support "restore factory defaults" or "pull latest defaults" without silently deleting local edits.
+- Every default prompt pack should have `id`, `version`, `status`, `channel`, timestamps, and prompt keys.
+- Prompt packs should be targetable by software id, build channel, app version, and optionally device ids for controlled rollout.
+- SPA should record which default prompt pack version was last pulled/applied so AI Compile behavior is debuggable.
+- Admin prompt storage must not include API keys, provider secrets, user content, or local personal knowledge.
 
 ## Prompt Functions
 
@@ -92,6 +137,7 @@ Behavior requirements:
 - Recommend external/cloud tools or coworker/group follow-up only with explicit permission and clear rationale.
 - Never present proactive advice as an accomplished action. It is a reviewable suggestion until the user accepts it or a rule explicitly authorizes the action.
 - 2026-05-16 update: classify each proactive suggestion into one of the user-facing types `follow_up`, `knowledge_gap`, `report_review`, `tool`, `knowledge_map`, or `merge_candidate`. The type determines the suggested prompt style, primary action, target link, and approval requirement.
+- 2026-05-23 superseding update: do not surface `knowledge_gap` as a current user-facing suggestion category. Missing context or unresolved questions should become `follow_up`, `report_review`, `tool`, or `knowledge_map` suggestions only when there is a concrete next action.
 - 2026-05-16 update: suggestions should be returned as a small review set, not a category report. Each accepted suggestion should include the compact UI payload: title, type, reason, 1 to 3 evidence snippets, confidence, approval requirement, target, and a suggested prompt/action packet.
 - 2026-05-16 implementation update: add a dedicated `suggestion_scan` Brain prompt that receives strict local candidates and returns JSON with selected candidate IDs, optional rewritten title/summary, and confidence. It must be allowed to return an empty set.
 - For tool suggestions, write the prompt as a handoff packet for the target tool, not as a generic assistant message. Include source context, expected output, allowed actions, and verification expectation.
@@ -105,7 +151,7 @@ Goal:
 
 Behavior requirements:
 
-- Classify whether input should remain a Lead or become a follow-up, badcase, goodcase, idea, or verification test.
+- Classify whether input should remain a Lead or become a follow-up, badcase, goodcase, idea, or insight/key finding.
 - Treat classification as only the first step. When a target artifact type is selected, transform the source into that type's required structure.
 - Extract 1 to 5 knowledge tags.
 - Extract project/topic classification tags.
@@ -114,9 +160,10 @@ Behavior requirements:
 - Avoid exaggeration and fabrication.
 - Respect configured Project/Topic routing keys as classification context when they are provided by the local system. Treat key matches as evidence-backed hints, not model guesses.
 - If a matched key carries a merge-trigger flag, mark the lead or derived artifact as a local merge-candidate seed only. Do not imply that SPA has uploaded, shared, or merged it into a group.
-- 2026-05-16 update: if a lead is a captured webpage, image, selected text, bookmark, document reference, or clipboard fragment and there is no clear idea/gap/risk/decision signal, classify it as a neutral Note instead of leaving it as an untyped fragment. Internal type values may still use `evidence`, but Brain-facing wording should describe these as Notes: saved webpages, screenshots, selected text, document references, observations, proof points, positive cases, or negative cases.
+- 2026-05-16 update: if a lead is a captured webpage, image, selected text, bookmark, document reference, or clipboard fragment and there is no clear idea/follow-up/risk/decision signal, classify it as a neutral Note instead of leaving it as an untyped fragment. Internal type values may still use `evidence`, but Brain-facing wording should describe these as Notes: saved webpages, screenshots, selected text, document references, observations, proof points, positive cases, or negative cases.
 - 2026-05-22 superseding update: if a lead has no confident specific target, prefer `follow_up` instead of generic Note. Follow-up can represent fallback notes, ordinary knowledge points, lightweight todo-like messages, or items that may later receive due dates/reminders.
 - 2026-05-15 image lead update: when the Lead modality is `image`, use only provided caption, source URL/filename, OCR, or explicit extracted visual description as evidence. If no visual extraction exists yet, do not infer image contents from the filename alone; tag it as an image/visual signal and ask for context or queue future vision/OCR processing.
+- 2026-05-23 superseding image compile update: when a local image asset is available and the active Brain provider receives vision input, Lead triage/distribution must treat the image as primary evidence. The model should first produce a visual description/OCR-style reading, then classify and transform the Lead into follow-up, badcase, goodcase, idea, or verification. Placeholder text such as `Captured photo from telegram`, `Captured image`, `Clipboard screenshot`, or `Image lead` is provenance only and must not become the artifact description.
 
 ### Lead Distribution Compile
 
@@ -127,11 +174,13 @@ Goal:
 Behavior requirements:
 
 - Input must include raw Lead content, source metadata, attachments or image understanding when available, existing configured Topics, optional user requested target type, target schemas, and active prompt/rule/persona context.
+- Input should include capture input mode when available, such as push API/local tool delivery, pull/scan source, digest item, or attach-back fallback. The model should respect that provenance and avoid treating group digest context, pulled feedback, or connector metadata as if it were direct user-authored content.
 - Output strict JSON with `target_type`, `confidence`, `rationale`, `topic_match`, `warnings`, `open_questions`, `structured_payload`, and `source_refs`.
 - Current V0 implementation may use a flat Thread-compatible JSON shape (`target_type`, `title`, `description`, `problem`, `question`, `answer`, `knowledge_tags`, `classification_tags`, `reason`) as the wire format. The prompt still must think in target schemas and fill those fields with schema-aware content.
-- Supported `target_type` values are `lead`, `follow_up`, `badcase`, `goodcase`, `idea`, and `verification`.
+- 2026-05-23 image wire-format update: the V0 flat JSON may additionally include `visual_description` and `business_meaning`. For image Leads, `description` should be derived from those fields when the raw content is only a capture placeholder.
+- Supported `target_type` values are `lead`, `follow_up`, `badcase`, `goodcase`, `idea`, and `verification`. `verification` is a compatibility type name for product-facing Insight / Key finding.
 - If `requested_target_type` is present, treat it as a human instruction. Respect it when the content can reasonably fit the requested structure; otherwise return a warning and either produce the closest possible draft or keep the Lead for review.
-- Do not create or invent Topics. `topic_match` may only reference existing Topics supplied by SPA. If verification is requested and no Topic is selected or confidently matched, ask for human Topic selection.
+- Do not create or invent Topics. `topic_match` may only reference existing Topics supplied by SPA. Insight can be saved without a Topic, but if no Topic is selected or confidently matched, preserve the source and leave `topic_match` empty rather than inventing one.
 - A lead should normally produce one primary artifact draft. Optional secondary suggestions may be returned, but they must not be auto-created.
 - If the source is too weak, ambiguous, or mostly operational, return `follow_up` or keep as `lead` with a concise question.
 
@@ -141,7 +190,7 @@ Target structure requirements:
 - `badcase`: title, situation/context, observed problem, impact, analysis, root cause or hypothesis, attempted/possible solution, lesson, evidence/source.
 - `goodcase`: title, situation/context, what worked, why it worked, impact, reusable practice, constraints, evidence/source.
 - `idea`: title, problem/opportunity, idea/proposal, rationale, Topic relationship, critique, suggestions, affirmations, next action.
-- `verification`: title, Topic, idea, hypothesis, validation method, validation conditions, success criteria, failure criteria, evidence/metric, risk/bias.
+- `verification` / Insight: title, source/context, key finding, evidence basis, implication, report angle, confidence/open questions, optional Topic.
 
 ### Clipboard Judge
 
@@ -177,6 +226,20 @@ Behavior requirements:
 - For terse mobile messages, prefer a concise summary plus one clarification question over over-classification.
 - Keep privacy-sensitive identifiers in metadata rather than assistant-facing summaries unless needed for traceability.
 - For Telegram command messages such as `/lead <text>`, classify only the user's content after the command wrapper while preserving the command in metadata.
+
+### Obsidian Lead Normalization
+
+Goal:
+
+- Turn an imported Obsidian markdown note into a clean Lead without pretending Obsidian tags or folders are SPA Topics.
+
+Behavior requirements:
+
+- Treat the markdown body as source content and preserve Vault name, relative path, absolute local path, modified time, content hash, and connector version as provenance.
+- Do not create new Topics from Obsidian folders, filenames, links, or tags. Topic matching may only use existing SPA Topics supplied as context.
+- If the note is a durable edited knowledge article, classify it conservatively as a follow-up/knowledge Lead unless it clearly contains an idea, badcase, goodcase, follow-up, or verification structure.
+- Preserve the original markdown meaning. Do not rewrite user-authored prose into a final artifact until the Lead Distribution Compile step or explicit human action.
+- If the note is too long or was truncated by import, surface a warning and base the compile only on visible imported content plus metadata.
 
 ### SeaTalk Explorer Answering
 
@@ -264,19 +327,20 @@ Behavior requirements:
 
 Goal:
 
-- Decide whether a lead should become an idea thread or gap thread.
+- Decide whether a lead should become a Follow-up, Badcase, Goodcase, Idea, or Insight artifact.
 
 Behavior requirements:
 
 - If a thread is useful, provide title, problem definition, value, and next action.
 - Prefer thinking/execution scaffolding over generic restatement.
 - Preserve lead provenance through tags and metadata.
+- Missing context, unresolved questions, and uncertainty should become Follow-up or Insight only when there is a concrete next action; do not create new standalone Gap threads.
 
 ### Gap Question
 
 Goal:
 
-- Convert incomplete information into high-value human questions.
+- Legacy/internal only: convert incomplete information into high-value human questions when older flows still call this prompt.
 
 Behavior requirements:
 
@@ -315,7 +379,7 @@ Behavior requirements:
 - Preserve the original case facts and separate them from interpretation.
 - Extract situation/context, observed problem, impact, analysis, root cause or hypothesis, attempted/possible solution, lesson, and evidence/source.
 - If the source lacks root cause, solution, or impact, leave those as explicit gaps or questions rather than inventing.
-- Suggest whether the badcase could lead to a verification test, but do not create one without user action.
+- Suggest whether the badcase could lead to an insight/key finding, but do not create one without user action.
 - Output JSON for direct rendering and editing.
 
 ### Goodcase Compile
@@ -329,22 +393,22 @@ Behavior requirements:
 - Preserve the original success facts and separate them from interpretation.
 - Extract situation/context, what worked, why it worked, impact, reusable practice, constraints, and evidence/source.
 - Identify what is reusable and what may not generalize.
-- Suggest whether the goodcase could lead to a verification test for repeatability, but do not create one without user action.
+- Suggest whether the goodcase could lead to an Insight/key finding for repeatability, but do not create one without user action.
 - Output JSON for direct rendering and editing.
 
-### Verification Compile
+### Insight Compile
 
 Goal:
 
-- Help the user design a validation test from an idea, badcase, or goodcase.
+- Help the user extract a report-ready key finding from an idea, badcase, goodcase, or raw Lead.
 
 Behavior requirements:
 
-- Verification must be attached to an existing Topic. If no Topic is present, ask the user to select one.
+- Insight may be attached to an existing Topic, but Topic is not required.
 - Input may include a source idea, badcase, goodcase, or raw Lead plus user instruction.
-- Produce idea/assumption, hypothesis, validation method, validation conditions, success criteria, failure criteria, evidence/metric, risk/bias, and next action.
-- Keep the design practical and small enough for a user to review and modify.
-- Do not present a hypothesis as proven.
+- Produce key finding, evidence basis, implication, report angle, confidence, open questions, critique, suggestions, and affirmations.
+- Keep the output concise enough for weekly/report compilation.
+- Do not turn the artifact into an experiment plan unless the user explicitly asks.
 - Output JSON for direct rendering and editing.
 
 ### Follow-up Compile
@@ -357,7 +421,7 @@ Behavior requirements:
 
 - Use when the source is a general note, knowledge point, ordinary todo-like message, reminder candidate, or does not fit a more specific artifact type.
 - Extract title, summary/body, suggested next action, optional owner, optional due date placeholder, and source refs.
-- Preserve uncertainty and do not force case/idea/verification structure when the source is too weak.
+- Preserve uncertainty and do not force case/idea/insight structure when the source is too weak.
 - Output JSON for direct rendering and editing.
 
 ### Report Draft
@@ -382,11 +446,11 @@ Behavior requirements:
 
 Goal:
 
-- Turn a PIC-uploaded report template document into a Topic-scoped Markdown template and editable report-generation prompt/skill instruction.
+- Turn a PIC-imported report template file into a Topic-scoped Markdown template and editable report-generation prompt/skill instruction.
 
 Behavior requirements:
 
-- Input should include the uploaded template document text, file metadata, extracted images/tables when available, Topic name/theme, optional metrics, report cadence, and existing Topic contributor roles when available.
+- Input should include the imported template document text, file metadata, extracted images/tables when available, Topic name/theme, optional metrics, report cadence, and existing Topic contributor roles when available.
 - Output two reviewable artifacts: normalized Markdown that preserves the report template's visible structure, and a generated prompt/skill instruction that tells SPA or Merge Portal how to produce future report drafts from pushed source material.
 - Identify sections, expected fields, recurring metrics, placeholders, examples, source-evidence expectations, and missing-data prompts.
 - Preserve template intent rather than over-generalizing it. Do not invent metrics, sections, business facts, or reporting obligations that are not present in the uploaded document or Topic settings.
@@ -423,6 +487,43 @@ Behavior requirements:
 - Do not create an infinite response loop. If the feedback is mostly conversational or already handled, prefer close/archive or a small local follow-up over generating another portal push.
 - Preserve privacy boundaries: do not add raw private local Leads, notes, chat transcripts, or unrelated Project context into the compiled output unless the user explicitly approves sharing it.
 - Treat merge-up events as valid feedback context even when no free-form comment exists. If a signal was merged upward by a named user or topic route, preserve that provenance so the human understands that the signal gained attention and moved scope.
+
+### Metric Read And Update Assistant
+
+Goal:
+
+- Help authorized users, Codex skills, Merge Portal, and future agents read or update Metrics through the Metrics Management API while preserving metric口径, permissions, and auditability.
+
+Behavior requirements:
+
+- Treat Metrics as a standalone product module, not as Topic-owned metadata.
+- Use Metric API responses as source of truth for metric name, natural-language口径, SQL口径, value type, current value, Domain relationship, Metric Set hierarchy, and permissions.
+- Do not invent metric definitions, SQL, values, Domain links, or hierarchy relationships.
+- When explaining a metric, distinguish natural-language口径, SQL口径, current value, value type, as-of time, related Domains, and open uncertainty.
+- When asked to update a metric, require an authenticated principal and respect both key scope and Metric write permission. If permission evidence is missing, produce a blocked response rather than a draft that implies the update succeeded.
+- Follow `prd/metrics-permission-rules.md` as the canonical policy for read-only ACL, read/write ACL, public-readable metrics, access-key scope, Domain validation, and Audit Log expectations. Do not create a parallel permission interpretation in skill prompts.
+- Metric value updates should preserve both display value and raw comparable value when available. Do not coerce strings such as `120K`, `3.5 million`, or currency descriptions into plain numbers unless the API explicitly provides a raw numeric field.
+- Any suggested update should include reason/source context and should map to a MetricUpdate record with actor email, timestamp, before/after, and source.
+- For SQL口径 edits, preserve the user's intended query text and separate query definition from executed/current value. Do not claim SQL has been executed unless an authorized data connector actually ran it.
+- When reading Metric Sets, keep L1/L2/L3 hierarchy intact and call out missing parent, cycle, permission, or stale-value problems as review questions.
+- When preparing handoff prompts for Codex, Merge Portal, or future skills, include required authentication scope, target Metric ids/keys, expected read/write action, validation expectation, and audit/update requirements.
+
+### External Agent Skill Prompt Catalog
+
+Goal:
+
+- Provide canonical recommended skill creation blueprints in Merge Portal Docs so Codex, Claude Code, and other agent builders can create reusable skills against SPA, Merge Portal, and Metrics Management.
+
+Behavior requirements:
+
+- Treat published skill blueprints as product-facing agent contracts, not casual prompt examples. Each blueprint should state recommended user-facing skill name, package/folder id guidance, scenarios, required MCP/Open API capabilities, authentication scope, allowed actions, approval gates, output format, provenance, and audit expectations.
+- Merge Portal Docs should expose the available integration surfaces for skill authors, including SPA MCP capture/query/report tools, SPA HTTP lead/thread/report/metrics/access-key APIs, and Merge Portal pair/merge/feedback APIs. API catalog content should live in its own integration doc instead of being mixed into module explanations or skill blueprints.
+- `/topicswork` should help an agent work with Merge Portal Topic workflows: read configured Topics, route keys, contributors, report templates, signals, reports, and merge candidates; prepare drafts or previews; and require explicit human approval before pushing, merging upward, changing Topic setup, or sharing private SPA context.
+- `/metricsync` should help an agent read or update Metrics through Metrics Management APIs: preserve natural-language口径, SQL口径, value type, current value, Domain links, Metric Set L1/L2/L3 hierarchy, ACLs, email principal, SSH-key-like access-key scope, and MetricUpdate audit records; block or ask when permission evidence is missing.
+- `/spa-capture` supersedes the earlier `/spacapture` spelling and should help an agent intentionally capture current session context into SPA through MCP capture tools or lead APIs: create Inbox Leads, durable memory, or thread references only from explicit user intent; preserve source/provenance; redact private or ambiguous content unless the user approves; and avoid broad background collection.
+- Skill blueprints should be maintained as separate docs, not as one combined catalog blob. Each skill blueprint should be self-contained enough to guide creation of a `SKILL.md`, while still pointing to the canonical Docs directory as the source of current API and permission details. For readability, each skill blueprint should have both a Markdown content/generation brief and localized visual HTML pages with cards, flow steps, API chips, and approval gates. Markdown should include the content requirements, locale requirements, and HTML-generation rules so an AI can continuously improve the user-facing Chinese, English, and Bahasa Indonesia HTML variants without changing the product meaning.
+- Documentation-generation prompts should produce normal product documentation, not product-pitch pages or internal planning notes. The output should prioritize the reader's job, object model, boundaries, concrete operations, validation rules, permission behavior, API/MCP surfaces, examples, and fail-closed cases; it should avoid duplicated page summaries, decorative global bars, maintenance metadata, and generic slogan copy.
+- When Merge Portal Docs changes the recommended skill catalog or supported API list, this Brain prompt PRD must be updated in the same product change.
 
 ## Prompt Editing Requirements
 

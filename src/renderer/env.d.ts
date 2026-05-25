@@ -21,7 +21,12 @@ interface Window {
   poa?: {
     apiBase?: string;
     getApiBase?: () => Promise<string>;
+    ensureCoreReady?: () => Promise<string>;
     readClipboardCandidate?: () => Promise<ClipboardCaptureCandidate | undefined>;
+    chooseDirectory?: () => Promise<string | undefined>;
+    showPet?: () => Promise<void>;
+    hidePet?: () => Promise<void>;
+    getShellSurface?: () => Promise<"main" | "pet-companion">;
     onFocusCapture?: (callback: () => void) => () => void;
   };
 }

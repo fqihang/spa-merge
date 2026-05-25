@@ -22,7 +22,6 @@ body {
   padding: 28px;
 }
 
-.hero,
 .panel,
 .card,
 .flow-step,
@@ -36,31 +35,16 @@ body {
 }
 
 .hero {
-  background:
-    linear-gradient(135deg, rgba(37, 99, 235, 0.10), rgba(20, 184, 166, 0.08) 48%, rgba(245, 158, 11, 0.10)),
-    #ffffff;
+  background: #ffffff;
+  border-bottom: 1px solid #e4e9f2;
   display: grid;
-  gap: 14px;
-  overflow: hidden;
-  padding: 30px;
+  gap: 12px;
+  padding: 6px 0 24px;
   position: relative;
 }
 
 .hero::after {
-  background: linear-gradient(180deg, rgba(255,255,255,0.68), rgba(255,255,255,0));
-  border: 1px solid rgba(255,255,255,0.7);
-  border-radius: 999px;
-  content: "";
-  height: 180px;
-  position: absolute;
-  right: -64px;
-  top: -80px;
-  width: 180px;
-}
-
-.hero > * {
-  position: relative;
-  z-index: 1;
+  display: none;
 }
 
 .eyebrow {
@@ -80,9 +64,9 @@ p {
 }
 
 h1 {
-  font-size: clamp(30px, 4vw, 46px);
+  font-size: clamp(28px, 3vw, 40px);
   letter-spacing: 0;
-  line-height: 1.08;
+  line-height: 1.14;
 }
 
 h2 {

@@ -60,7 +60,7 @@ Validate whether a PIC can produce a weekly Topic Group synthesis and send struc
 
 Employees use Topic Group keys to find the correct group before pushing weekly reports, badcases, or ideas.
 
-Each configured member also has a stable member key. A push route such as `growth.checkout/mina` lets the portal resolve both the Topic Group and the contributor without showing live operational stats in settings.
+Each configured member also has a stable member key. A push route such as `merge-t-growth-checkout-mina` lets the portal resolve both the Topic Group and the contributor without showing live operational stats in settings.
 
 In V0, the push route is passed through people, not through an invite system. A PIC or admin copies the route from Topic Group settings, gives it to the member offline or through an existing IM, and the member saves it in their local SPA Project/Topic settings. The route is a routing identifier, not an auth token; push still depends on the member's local approval and any configured connector/auth boundary.
 

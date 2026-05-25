@@ -1,10 +1,13 @@
 import type { Lead } from "../../types";
 import { formatBytes } from "../../utils/display";
-import { buildLeadImageUrl, getLeadImageAsset } from "../../utils/lead-utils";
+import { buildLeadImageUrl, getLeadImageAsset, getLeadImagePlaceholder } from "../../utils/lead-utils";
 
 export function LeadImagePreview({ lead, apiBase, mode }: { lead: Lead; apiBase: string; mode: "thumbnail" | "detail" }) {
   const asset = getLeadImageAsset(lead);
-  if (!asset || !apiBase) return null;
+  if (!asset || !apiBase) {
+    const placeholder = mode === "detail" ? getLeadImagePlaceholder(lead) : undefined;
+    return placeholder ? <div className="lead-image-placeholder">{placeholder}</div> : null;
+  }
 
   const src = buildLeadImageUrl(apiBase, asset.relativePath);
   if (mode === "thumbnail") {

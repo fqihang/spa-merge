@@ -1,4 +1,4 @@
-import { Archive, BrainCircuit, Lightbulb, Loader2, Save, Tags } from "lucide-react";
+import { Archive, BrainCircuit, Loader2, Save, Tags } from "lucide-react";
 import { useEffect, useState } from "react";
 import { leadStatuses } from "../../../shared/types";
 import { ArtifactTracePanel, LeadImagePreview, SystemDetails } from "../artifacts";
@@ -13,6 +13,7 @@ export function LeadPanel({
   entries,
   disabled,
   onSave,
+  onArchive,
   onProcess,
   apiBase,
   t
@@ -22,6 +23,7 @@ export function LeadPanel({
   entries: MemoryEntry[];
   disabled: boolean;
   onSave: (lead: Lead) => Promise<void>;
+  onArchive: (lead: Lead) => Promise<void>;
   onProcess: (lead: Lead) => Promise<void>;
   apiBase: string;
   t: Translator;
@@ -83,11 +85,7 @@ export function LeadPanel({
           <Tags size={16} />
           <span>{t("common.runTriage")}</span>
         </button>
-        <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
-          <Lightbulb size={16} />
-          <span>{t("suggestion.knowledgeGap.action")}</span>
-        </button>
-        <button className="mini-button" disabled={disabled} type="button" onClick={() => void onSave({ ...draft, status: "archived" })}>
+        <button className="mini-button" disabled={disabled} type="button" onClick={() => void onArchive(draft)}>
           <Archive size={16} />
           <span>{t("common.archiveLead")}</span>
         </button>

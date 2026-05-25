@@ -49,7 +49,7 @@ describe("weekly draft reports", () => {
     expect(draft.draft_markdown).toContain("补充本周可对外表达的进展或结果。");
     expect(draft.draft_markdown).toContain("确认是否存在风险、阻塞或需要协同的事项。");
     expect(draft.draft_markdown).toContain("补充下周计划或明确的 follow-up。");
-    expect(draft.draft_markdown).toContain("暂无明确证据或知识缺口素材。");
+    expect(draft.draft_markdown).toContain("暂无明确证据或待补充素材。");
     expect(draft.draft_markdown).toContain("暂无明确需要协同或决策的事项。");
   });
 
