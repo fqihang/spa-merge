@@ -157,6 +157,7 @@ export const agentMainTabs: Array<{ key: AgentWorkspaceTab; labelKey: Translatio
 export const agentSettingsTabs: Array<{ key: AgentWorkspaceTab; labelKey: TranslationKey; icon: typeof MessageSquare }> = [
   { key: "brain", labelKey: "nav.brain", icon: BrainCircuit },
   { key: "rules", labelKey: "nav.rules", icon: ClipboardList },
+  { key: "capture", labelKey: "nav.capture", icon: Inbox },
   { key: "integrations", labelKey: "nav.integrations", icon: Plug },
   { key: "agent-api", labelKey: "nav.agentApi", icon: KeyRound }
 ];
@@ -165,6 +166,7 @@ export const agentSurfaceCopy: Record<AgentWorkspaceTab, { titleKey: Translation
   chat: { titleKey: "agent.chat.title", subtitleKey: "agent.chat.subtitle" },
   brain: { titleKey: "agent.brain.title", subtitleKey: "agent.brain.subtitle" },
   rules: { titleKey: "agent.rules.title", subtitleKey: "agent.rules.subtitle" },
+  capture: { titleKey: "agent.capture.title", subtitleKey: "agent.capture.subtitle" },
   integrations: { titleKey: "agent.integrations.title", subtitleKey: "agent.integrations.subtitle" },
   "agent-api": { titleKey: "agent.agentApi.title", subtitleKey: "agent.agentApi.subtitle" },
   suggestions: { titleKey: "agent.suggestions.title", subtitleKey: "agent.suggestions.subtitle" },

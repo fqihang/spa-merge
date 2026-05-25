@@ -20,6 +20,7 @@ export type AgentWorkspaceTab =
   | "chat"
   | "brain"
   | "rules"
+  | "capture"
   | "integrations"
   | "agent-api"
   | "suggestions"

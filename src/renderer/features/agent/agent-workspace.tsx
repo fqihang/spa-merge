@@ -59,6 +59,7 @@ import type { AgentWorkspaceTab, SuggestionTarget } from "../../app-types";
 import { brainFunctions, brainProviderLabels, chatModeLabelKeys, chatSuggestions, suggestionKindCopy } from "../../app-constants";
 import type { Translator } from "../../i18n";
 import { PetSettingsPanel } from "../pet/pet-settings";
+import { CaptureCenter } from "./capture-center";
 import { brainProviderTypes, chatModes } from "../../../shared/types";
 import type {
   BrainConfigResponse,
@@ -233,6 +234,8 @@ export function AgentWorkspace({
           />
         ) : activeTab === "integrations" ? (
           <IntegrationsPanel mergePortalRouteHandoff={mergePortalRouteHandoff} projects={projects} onRefresh={onRefresh} />
+        ) : activeTab === "capture" ? (
+          <CaptureCenter />
         ) : activeTab === "agent-api" ? (
           <AgentPlaceholderPanel
             icon={KeyRound}
