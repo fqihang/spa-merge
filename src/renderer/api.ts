@@ -67,6 +67,7 @@ import type {
   QQBotPairingCode,
   QQBotRelaySyncResult,
   SuggestionScanResponse,
+  SeaTalkGroupSyncResult,
   SeaTalkLaterIntegrationPatch,
   SeaTalkLaterIntegrationPublicConfig,
   SeaTalkLaterIntegrationStatus,
@@ -412,6 +413,10 @@ export async function deleteSeaTalkSubscription(id: string): Promise<void> {
   if (!response.ok) {
     await readResponse(response);
   }
+}
+
+export async function syncSeaTalkGroupNow(subscriptionId: string): Promise<SeaTalkGroupSyncResult> {
+  return apiSend(`/integrations/seatalk/subscriptions/${subscriptionId}/sync`, "POST", {});
 }
 
 export async function previewMergePortalPair(routeKey: string): Promise<MergePortalPairPreviewResult> {

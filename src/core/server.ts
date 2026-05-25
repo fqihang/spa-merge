@@ -41,6 +41,7 @@ import type {
   QQBotEventIntakeResult,
   QQBotIntegrationPatch,
   QQBotRelaySyncResult,
+  SeaTalkGroupSyncResult,
   SeaTalkLaterIntegrationPatch,
   SeaTalkLaterSyncResult,
   SeaTalkMessageIntakeResult,
@@ -76,6 +77,7 @@ import { ArtifactService } from "./services/artifact-service";
 import { buildCaptureCenterSummary } from "./services/capture-center-service";
 import { CaptureIngestionService } from "./services/capture-ingestion-service";
 import { PetNotificationService } from "./services/pet-notification-service";
+import { runSeaTalkGroupSyncScaffold } from "./services/seatalk-group-tracking";
 import { TaskManager } from "./services/task-manager";
 import { TelegramIntegrationWorker } from "./telegram";
 import {
@@ -120,6 +122,7 @@ const SEATALK_LATER_SYNC_TASK_TYPE = "seatalk.later.sync";
 const OBSIDIAN_SYNC_TASK_TYPE = "obsidian.sync";
 const TELEGRAM_SYNC_TASK_TYPE = "telegram.sync";
 const QQ_BOT_RELAY_SYNC_TASK_TYPE = "qq-bot.relay.sync";
+const SEATALK_GROUP_SYNC_TASK_TYPE = "seatalk.group.sync";
 
 class HttpError extends Error {
   constructor(
@@ -1038,6 +1041,10 @@ export function createServer(store = new MemoryStore()) {
   tasks.register(TELEGRAM_SYNC_TASK_TYPE, async (job) => telegram.syncOnce(readTelegramSyncTaskPayload(job.payload)));
   tasks.register(QQ_BOT_RELAY_SYNC_TASK_TYPE, async () => qqBot.syncRelayOnce());
   tasks.register(SEATALK_LATER_SYNC_TASK_TYPE, async (job) => seatalkLater.syncOnce(readSeaTalkSyncTaskPayload(job.payload)));
+  tasks.register(SEATALK_GROUP_SYNC_TASK_TYPE, async (job) => {
+    const subscriptionId = typeof job.payload.subscription_id === "string" ? job.payload.subscription_id : "";
+    return runSeaTalkGroupSyncScaffold(store, subscriptionId, job.trigger_source);
+  });
   tasks.register(OBSIDIAN_SYNC_TASK_TYPE, async (job) => obsidian.syncOnce(readObsidianSyncTaskPayload(job.payload)));
 
   app.use((request, response, next) => {
@@ -1379,6 +1386,26 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input: SeaTalkSubscriptionPatch = seatalkSubscriptionPatchSchema.parse(request.body);
       response.json(redactSeaTalkSubscription(store.updateSeaTalkSubscription(request.params.id, input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/seatalk/subscriptions/:id/sync", async (request, response, next) => {
+    try {
+      const run = await tasks.runSingleFlight<SeaTalkGroupSyncResult>(
+        {
+          type: SEATALK_GROUP_SYNC_TASK_TYPE,
+          trigger_source: "manual",
+          payload: {
+            subscription_id: request.params.id,
+            lock_key: "seatalk:reader"
+          },
+          max_attempts: 1
+        },
+        "seatalk:reader"
+      );
+      response.json(run.result ?? run.job.result ?? { ok: false, error: run.job.error ?? "seatalk_group_sync_failed" });
     } catch (error) {
       next(error);
     }

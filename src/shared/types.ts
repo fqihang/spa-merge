@@ -1383,6 +1383,30 @@ export interface SeaTalkLaterSyncResult {
   error?: string;
 }
 
+export interface SeaTalkGroupReadPlan {
+  kind: "group_delta";
+  subscription_id: string;
+  group_id: string;
+  group_name?: string;
+  workspace_id?: string;
+  since?: string;
+  limit: number;
+  columns: string[];
+  trigger_source: TaskTriggerSource;
+}
+
+export interface SeaTalkGroupSyncResult {
+  ok: boolean;
+  read_plan: SeaTalkGroupReadPlan;
+  digest_run_id?: string;
+  messages_seen: number;
+  digest_items_created: number;
+  leads_created: number;
+  skipped?: boolean;
+  warning?: string;
+  error?: string;
+}
+
 export interface SeaTalkSubscription {
   id: string;
   created_at: string;
