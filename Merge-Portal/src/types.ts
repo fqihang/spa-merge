@@ -58,13 +58,56 @@ export type TopicGroup = {
   };
 };
 
-export type PushSourceKind = "member" | "subtopic";
+export type ContributionArtifact = {
+  html?: string;
+  markdown?: string;
+  structuredSource?: Record<string, unknown>;
+};
+
+export type ContributionSourceSystem = "spa" | "merge_portal" | "codex" | "claude" | "api";
+
+export type ContributionChangeMode = "direct_edit" | "agent_rewrite" | "repush";
+
+export type ContributionRevision = {
+  id: string;
+  contributionId: string;
+  sourceSystem: ContributionSourceSystem;
+  editorContributorKey: string;
+  changeMode: ContributionChangeMode;
+  artifact: ContributionArtifact;
+  createdAt: string;
+  summary: string;
+};
+
+export type UsageLink = {
+  id: string;
+  sourceContributionId: string;
+  sourceRevisionId: string;
+  targetArtifactId: string;
+  usageType: "topic_report_draft" | "published_report" | "parent_topic_push";
+  createdByContributorKey: string;
+  createdAt: string;
+};
+
+export type SignalKindDefinition = {
+  key: string;
+  label: string;
+  description?: string;
+  schemaVersion?: string;
+  active: boolean;
+};
+
+export type PushSourceKind = "member" | "pic" | "subtopic";
 
 export type Lane = "report" | "signal";
 
 export type SignalKind = "idea" | "badcase" | "solution" | "note" | "gap";
 
-export type PushStatus = "open" | "merged_up" | "archived";
+export type TopicContributionStatus = "proposal";
+
+export type LegacyPushStatus = "open" | "merged_up" | "archived";
+
+export type PushStatus = TopicContributionStatus | LegacyPushStatus;
 
 export type ProvenanceLink = {
   upstreamPushId: string;
@@ -76,26 +119,43 @@ export type ProvenanceLink = {
   mergedByName: string;
 };
 
-export type Push = {
+export type TopicContribution = {
   id: string;
   topicKey: string;
   sourceKind: PushSourceKind;
+  sourceContributorKey: string;
   sourceMemberKey: string;
   sourceDisplayName: string;
   routeKey: string;
   lane: Lane;
+  signalKindKey?: string;
   signalKind?: SignalKind;
   title: string;
   body: string;
+  currentArtifact: ContributionArtifact;
+  revisions: ContributionRevision[];
+  usageLinks: UsageLink[];
   cadenceWindow?: string;
   provenanceChain: ProvenanceLink[];
   createdAt: string;
+  updatedAt: string;
   status: PushStatus;
   detailHtml?: string;
   detailMarkdown?: string;
 };
 
-export type FeedbackKind = "comment" | "merged_up_notice";
+export type Push = TopicContribution;
+
+export type TopicFeedbackKind =
+  | "comment"
+  | "ack"
+  | "interesting"
+  | "need_more_offline_discussion"
+  | "request_change"
+  | "merged_into_draft"
+  | "merged_up_notice";
+
+export type FeedbackKind = TopicFeedbackKind;
 
 export type FeedbackPullStatus = "pending" | "pulled";
 
@@ -103,6 +163,7 @@ export type Feedback = {
   id: string;
   targetPushId: string;
   targetTopicKey: string;
+  targetRevisionId?: string;
   authorMemberKey: string;
   authorDisplayName: string;
   body: string;
@@ -111,6 +172,7 @@ export type Feedback = {
   propagatesToUpstream: boolean;
   createdAt: string;
   pullStatus: FeedbackPullStatus;
+  resolvedStatus?: "open" | "resolved";
 };
 
 export type CompiledReport = {
