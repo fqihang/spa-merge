@@ -75,6 +75,21 @@ The UI and API must allow editing and testing provider settings. API keys must b
 - Capture-style agents or capture-triggered skills must preserve raw input and provenance before transformation. They should not collapse source evidence into a polished summary without retaining source refs.
 - Prompt pack pulls from Admin defaults may update factory Soul/Skill templates only through explicit user action and must preserve local custom overrides unless the user chooses to reset them.
 
+2026-05-25 compile workflow accuracy update:
+
+- AI Compile should be implemented as an inspectable workflow, not one opaque classification prompt. Each run should assemble the appropriate Agent Soul, source-specific normalization skill, modality-specific understanding skill, target-schema routing skill, and output contract.
+- The workflow should record stage outputs and prompt versions so classification mistakes can be traced to source normalization, image understanding, topic matching, target-schema transformation, or final materialization.
+- Different capture channels may provide different source shapes. The prompt compiler must normalize channel semantics before routing: Agent/Codex captures preserve selected conversation intent, SeaTalk Later preserves user-curated office-message context, SeaTalk group tracking preserves digest/window context, Telegram preserves mobile/dropbox metadata and attachments, Clipboard preserves user-confirmed target hints, and Merge Portal preserves attach-back feedback context.
+- Modality steps must precede routing. Text can route directly after source normalization; image/screenshot leads need vision/OCR-style understanding first when the runtime supports vision; mixed media should combine caption/text, visual description, source metadata, and user target hints.
+- The configured SPA Soul should improve judgment style, escalation posture, and conservative handling of uncertainty, but it must not override source truth, target schemas, configured Topics, or privacy boundaries.
+- Skills should be individually versioned and testable with golden examples per source/channel and artifact target. User corrections such as `Convert to...`, `Recompile as...`, edited artifact fields, and dismissed warnings should become evaluation signals for future prompt tuning.
+- Compile runs should expose a compact trace: source normalization, modality understanding, target decision, schema transform, warnings/questions, materialization decision, and created artifact id.
+- V0 should implement the workflow as four observable stages: `Normalize`, `Understand`, `Route+Transform`, and `Materialize`. Later iterations may split routing and target-schema transformation into separate skill stages once there is enough correction/evaluation data.
+- Compile Trace should be progressively disclosed: default UI copy should summarize source, understanding, target decision, and created object in human language; expanded diagnostics should include stage JSON, prompt or skill versions, warnings, missing capabilities, and materialization ids.
+- Correction events should be first-class prompt-quality records. `Convert to...`, `Recompile as...`, direct field edits, `Mark wrong`, warning dismissals, and user notes should create local `CompileFeedbackEvent` records linked to lead id, artifact id, compile run id, stage, prompt/skill version, from/to target type, changed fields, reason, and optional user instruction.
+- Correction entry points should be placed where the user notices the issue: `Convert to...` and `Recompile as...` on artifact detail, `Mark wrong` inside expanded Compile Trace, and implicit `Edit fields` events when the user changes generated artifact fields.
+- Compile feedback can later feed the Admin Prompt/Skill operations module as sanitized evaluation samples for default prompt packs, skill capability tuning, regression tests, and experience-quality analysis. Raw personal content, screenshots, IM bodies, and private source text must not be uploaded by default; sharing with Admin requires explicit opt-in, redaction, and source-boundary metadata.
+
 ## Skill Manifest Requirements
 
 Each Brain Skill should expose enough metadata for Agent Builder and Runtime Registry to validate compatibility:
@@ -98,6 +113,7 @@ Each Brain Skill should expose enough metadata for Agent Builder and Runtime Reg
 - Prompt packs should be targetable by software id, build channel, app version, and optionally device ids for controlled rollout.
 - SPA should record which default prompt pack version was last pulled/applied so AI Compile behavior is debuggable.
 - Admin prompt storage must not include API keys, provider secrets, user content, or local personal knowledge.
+- Admin Prompt/Skill operations should accept sanitized compile feedback packages when the user/admin explicitly opts in. These packages may include source category, modality, prompt/skill ids, prompt version, expected vs actual target type, schema field deltas, warning category, correction reason, and redacted snippets or synthetic examples. They should be used to improve factory defaults and regression suites, not to create a cloud mirror of personal Leads.
 
 ## Prompt Functions
 
@@ -169,28 +185,32 @@ Behavior requirements:
 
 Goal:
 
-- Route a Lead into the best reviewable artifact draft while preserving source truth and user intent.
+- Route a Lead into the best target artifact and materialize the primary result by default while preserving source truth and user intent.
 
 Behavior requirements:
 
 - Input must include raw Lead content, source metadata, attachments or image understanding when available, existing configured Topics, optional user requested target type, target schemas, and active prompt/rule/persona context.
 - Input should include capture input mode when available, such as push API/local tool delivery, pull/scan source, digest item, or attach-back fallback. The model should respect that provenance and avoid treating group digest context, pulled feedback, or connector metadata as if it were direct user-authored content.
-- Output strict JSON with `target_type`, `confidence`, `rationale`, `topic_match`, `warnings`, `open_questions`, `structured_payload`, and `source_refs`.
+- Output strict JSON with `target_type`, `confidence`, `rationale`, `topic_match`, `warnings`, `open_questions`, `structured_payload`, `source_refs`, and `materialization_decision`.
 - Current V0 implementation may use a flat Thread-compatible JSON shape (`target_type`, `title`, `description`, `problem`, `question`, `answer`, `knowledge_tags`, `classification_tags`, `reason`) as the wire format. The prompt still must think in target schemas and fill those fields with schema-aware content.
 - 2026-05-23 image wire-format update: the V0 flat JSON may additionally include `visual_description` and `business_meaning`. For image Leads, `description` should be derived from those fields when the raw content is only a capture placeholder.
 - Supported `target_type` values are `lead`, `follow_up`, `badcase`, `goodcase`, `idea`, and `verification`. `verification` is a compatibility type name for product-facing Insight / Key finding.
 - If `requested_target_type` is present, treat it as a human instruction. Respect it when the content can reasonably fit the requested structure; otherwise return a warning and either produce the closest possible draft or keep the Lead for review.
 - Do not create or invent Topics. `topic_match` may only reference existing Topics supplied by SPA. Insight can be saved without a Topic, but if no Topic is selected or confidently matched, preserve the source and leave `topic_match` empty rather than inventing one.
-- A lead should normally produce one primary artifact draft. Optional secondary suggestions may be returned, but they must not be auto-created.
-- If the source is too weak, ambiguous, or mostly operational, return `follow_up` or keep as `lead` with a concise question.
+- 2026-05-25 direct materialization decision: V0 Lead Distribution Compile should normally create one primary artifact directly after the user runs compile, rather than stopping at a proposal-first review step. The created artifact remains editable and traceable from the source Lead.
+- After successful materialization, the source Lead should be marked `materialized` and removed from the active Inbox queue while remaining available through the artifact's Trace/source panel.
+- Optional secondary suggestions may be returned, but they must not be auto-created.
+- 2026-05-25 uncertainty fallback decision: business/content uncertainty should materialize as `follow_up` with a concise question, warning, and suggested next action. Technical failures such as model unavailable, invalid JSON, missing local asset, image download failure, unsupported vision, or compile runtime errors should keep the item as `lead` with `compile_failed` diagnostics so the user can retry after the system issue is fixed.
 
 Target structure requirements:
 
-- `follow_up`: title, summary/body, suggested next action, optional owner, optional due date placeholder, source refs.
-- `badcase`: title, situation/context, observed problem, impact, analysis, root cause or hypothesis, attempted/possible solution, lesson, evidence/source.
-- `goodcase`: title, situation/context, what worked, why it worked, impact, reusable practice, constraints, evidence/source.
-- `idea`: title, problem/opportunity, idea/proposal, rationale, Topic relationship, critique, suggestions, affirmations, next action.
-- `verification` / Insight: title, source/context, key finding, evidence basis, implication, report angle, confidence/open questions, optional Topic.
+- 2026-05-25 lean artifact update: AI Compile should use natural-language cards rather than over-structured questionnaire-like objects. Target artifacts should expose only a few user-decision fields, while provenance, stage outputs, evidence detail, and diagnostics stay in Trace/source metadata.
+- `follow_up`: title, note, optional next action, optional due date placeholder, source refs, status (`open`, `done`, or `snoozed`). Follow-up is the fallback artifact for ordinary knowledge points, lightweight todos, uncertain captures, and items needing later processing.
+- `badcase`: title, what happened, why it matters, optional lesson or next action, evidence/source refs, status (`open`, `resolved`, `monitoring`). Compress situation, problem, impact, analysis, root-cause hypothesis, and attempted solution into readable natural language rather than separate default fields.
+- `goodcase`: title, what worked, why it matters, optional reusable hint, evidence/source refs, status (`active`, `validated`, `archived`). Do not overstate one-off success as a general rule without evidence.
+- `idea`: title, idea, why it matters, optional next action, optional topic id, source refs, status (`seed`, `exploring`, `accepted`, `archived`). Keep ordinary todos in Follow-up; do not create Topics automatically.
+- `verification` / Insight: title, finding, concise reason, optional topic id, source refs, status (`draft`, `confirmed`, `archived`). Insight should be a lightweight conclusion card. Do not split evidence basis, implication, confidence, open questions, or report angle into separate default fields; compress the useful rationale into `reason` and preserve supporting detail in Trace/source when needed.
+- Artifact output should be optimized for an `Assistant Note Layout`: a short title, a few readable natural-language sections, one optional next action, and source trace. Avoid producing many separate fields that would force the UI into a large form.
 
 ### Clipboard Judge
 
@@ -372,13 +392,14 @@ Behavior requirements:
 
 Goal:
 
-- Turn a raw negative case or problem signal into a structured case study for Topic learning and report material.
+- Turn a raw negative case or problem signal into a compact badcase card for Topic learning and report material.
 
 Behavior requirements:
 
 - Preserve the original case facts and separate them from interpretation.
-- Extract situation/context, observed problem, impact, analysis, root cause or hypothesis, attempted/possible solution, lesson, and evidence/source.
-- If the source lacks root cause, solution, or impact, leave those as explicit gaps or questions rather than inventing.
+- Produce `title`, `what_happened`, `why_it_matters`, optional `lesson_or_next_action`, status, and source refs.
+- Compress situation, problem, impact, analysis, cause hypothesis, and solution attempt into readable natural language instead of exposing many fields.
+- If the source lacks cause, solution, or impact, avoid inventing them; keep the card factual and put uncertainty in Trace or a concise note.
 - Suggest whether the badcase could lead to an insight/key finding, but do not create one without user action.
 - Output JSON for direct rendering and editing.
 
@@ -386,12 +407,12 @@ Behavior requirements:
 
 Goal:
 
-- Turn a raw positive case or successful pattern into a structured case study for reuse, reporting, and Topic learning.
+- Turn a raw positive case or successful pattern into a compact goodcase card for reuse, reporting, and Topic learning.
 
 Behavior requirements:
 
 - Preserve the original success facts and separate them from interpretation.
-- Extract situation/context, what worked, why it worked, impact, reusable practice, constraints, and evidence/source.
+- Produce `title`, `what_worked`, `why_it_matters`, optional `reusable_hint`, status, and source refs.
 - Identify what is reusable and what may not generalize.
 - Suggest whether the goodcase could lead to an Insight/key finding for repeatability, but do not create one without user action.
 - Output JSON for direct rendering and editing.
@@ -406,8 +427,8 @@ Behavior requirements:
 
 - Insight may be attached to an existing Topic, but Topic is not required.
 - Input may include a source idea, badcase, goodcase, or raw Lead plus user instruction.
-- Produce key finding, evidence basis, implication, report angle, confidence, open questions, critique, suggestions, and affirmations.
-- Keep the output concise enough for weekly/report compilation.
+- Produce a lightweight conclusion card with `title`, `finding`, and concise `reason`; supporting evidence, caveats, and source detail should remain in Trace/source metadata unless the user asks to expand.
+- Keep the output concise enough to read as an assistant-created note, not a research worksheet.
 - Do not turn the artifact into an experiment plan unless the user explicitly asks.
 - Output JSON for direct rendering and editing.
 
@@ -420,7 +441,7 @@ Goal:
 Behavior requirements:
 
 - Use when the source is a general note, knowledge point, ordinary todo-like message, reminder candidate, or does not fit a more specific artifact type.
-- Extract title, summary/body, suggested next action, optional owner, optional due date placeholder, and source refs.
+- Produce title, note, optional next action, optional due date placeholder, status, and source refs.
 - Preserve uncertainty and do not force case/idea/insight structure when the source is too weak.
 - Output JSON for direct rendering and editing.
 
