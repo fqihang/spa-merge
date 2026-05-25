@@ -99,6 +99,7 @@ import {
   type Translator,
   usePreferredLanguage
 } from "./i18n";
+import { shouldShowLeadInActiveInbox } from "./inbox-filters";
 
 import type {
   ViewKey,
@@ -461,7 +462,7 @@ function MainApp() {
   const filteredLeads = useMemo(() => {
     const queryText = activeView === "inbox" ? query.trim().toLocaleLowerCase() : "";
     return leads.filter((lead) => {
-      if (activeView === "inbox" && lead.status === "archived") return false;
+      if (activeView === "inbox" && !shouldShowLeadInActiveInbox(lead)) return false;
       if (!queryText) return true;
       return [lead.raw_content, lead.summary, lead.source, lead.status, ...lead.knowledge_tags, ...lead.classification_tags]
         .join(" ")

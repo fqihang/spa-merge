@@ -108,6 +108,10 @@ export function LeadPanel({
         </label>
       </div>
 
+      {draft.meta?.compile_failed && typeof draft.meta.compile_failed === "object" ? (
+        <div className="info-banner warning">Compile did not complete. This Lead stays in Inbox and can be retried.</div>
+      ) : null}
+
       <label className="full-field">
         <span>{t("common.summary")}</span>
         <input value={draft.summary} onChange={(event) => setDraft({ ...draft, summary: event.target.value })} />
