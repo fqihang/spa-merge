@@ -802,7 +802,9 @@ export class MemoryStore {
         classification_tags: lead.classification_tags,
         meta: {
           generated_from: "lead_process",
-          proposal_reason: proposal.reason
+          proposal_reason: proposal.reason,
+          lean_artifact: proposal.lean_artifact,
+          compile_trace: proposal.compile_trace
         }
       })
     );
@@ -4904,6 +4906,8 @@ interface ThreadProposal {
   question: string;
   answer?: string;
   reason: string;
+  lean_artifact?: unknown;
+  compile_trace?: unknown;
 }
 
 function inferThreadProposals(lead: Lead): ThreadProposal[] {
@@ -4927,7 +4931,9 @@ function inferThreadProposals(lead: Lead): ThreadProposal[] {
           distributionCompile?.question ??
           (targetType === "verification" ? inferInsightBasisQuestionText(content) : targetType === "follow_up" ? inferQuestionText(content) : ""),
         answer: distributionCompile?.answer,
-        reason: "lead_requested_target_type"
+        reason: "lead_requested_target_type",
+        lean_artifact: distributionCompile?.lean_artifact,
+        compile_trace: distributionCompile?.compile_trace
       }
     ];
   }
@@ -5037,6 +5043,8 @@ function readLeadDistributionCompile(meta: Record<string, unknown>):
       problem?: string;
       question?: string;
       answer?: string;
+      lean_artifact?: unknown;
+      compile_trace?: unknown;
     }
   | undefined {
   const value = meta.lead_distribution_compile;
@@ -5051,7 +5059,9 @@ function readLeadDistributionCompile(meta: Record<string, unknown>):
     business_meaning: businessMeaning,
     problem: readCompileString(record.problem),
     question: readCompileString(record.question),
-    answer: readCompileString(record.answer)
+    answer: readCompileString(record.answer),
+    lean_artifact: record.lean_artifact,
+    compile_trace: record.compile_trace
   };
 }
 
