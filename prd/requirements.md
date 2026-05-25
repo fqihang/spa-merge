@@ -1494,6 +1494,15 @@ Acceptance criteria:
 - `prd/change-log.md` records dated requirement changes.
 - `AGENTS.md` instructs future coding-agent sessions to update PRD files when user requirements change.
 
+## 2026-05-25 - Inbox Compile V0 Behavior
+
+- Inbox Compile V0 directly materializes one primary artifact from a Lead when AI compile succeeds.
+- Successful compiled Leads move to `materialized` and leave the active Inbox. The source remains available through artifact trace.
+- Business ambiguity, ordinary knowledge points, ordinary todos, or unclear target intent should become `follow_up`.
+- Technical/model/asset/vision/JSON failures keep the Lead retryable in Inbox with compact failure diagnostics.
+- User-facing artifacts use lean natural-language cards. Hidden provenance, stage trace, prompt/model metadata, and correction feedback live in metadata/Trace.
+- User corrections are recorded locally as compile feedback events and may inform future Admin prompt-quality workflows only after explicit opt-in and redaction.
+
 ## Open Questions
 
 - Should SPA treat `Capture` as always creating both a memory entry and a lead, or should the user choose the destination?

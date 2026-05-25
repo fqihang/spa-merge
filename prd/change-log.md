@@ -297,6 +297,10 @@
 - Updated the dedicated Weekly Reports PRD to describe Project-scoped report generation instead of opening a standalone Weekly workspace.
 - Implemented the renderer cleanup for this IA: removed Today/Weekly view keys, navigation items, page branches, obsolete Today/Global Weekly components, and unused page styles while keeping Project Reports intact.
 - Added Agent Chat transcript continuity: the desktop Chat UI now stores and restores the most recent 200 messages locally while still sending only the recent API-supported context window to Brain.
+- Added lean Inbox Compile implementation: one successful Lead now materializes into one primary artifact, moves to `materialized`, and exits active Inbox while retaining source trace.
+- Added retryable technical compile failures for model/provider/asset/vision/JSON issues so failed Leads remain actionable in Inbox instead of becoming incorrect artifacts.
+- Simplified artifact cards and Brain prompt contract around natural-language sections plus a compact reason, avoiding heavy fields such as evidence basis, implication, confidence, open questions, and report angle.
+- Added local compile correction feedback events for Mark wrong and Recompile as flows, and updated Topic artifact viewing toward a newest-first Focus Feed.
 - Added default Evidence materialization for processed Leads: when pipeline triage finds no idea/gap proposal, captured webpages/images/text references become visible neutral Evidence artifacts instead of disappearing behind a `triaged` status.
 - Added `prd/whiteboard.md` as the dedicated PRD for a standalone Obsidian-like Whiteboard page: a visual knowledge canvas for SPA cards, groups, relationships, and Brain-assisted thinking.
 - Implemented the Whiteboard MVP as a first-level page with SQLite-backed boards, canvas JSON persistence, source cards from local knowledge, text/question cards, groups, manual card connections, pan/zoom, inspector editing, save/delete, and `.canvas` export.
