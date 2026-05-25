@@ -732,6 +732,28 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.post("/brain/runtimes/scan", async (_request, response, next) => {
+    try {
+      response.json(await brainRuntimeRegistry.scan());
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/brain/runtimes/:id/test", async (request, response, next) => {
+    try {
+      const runtimes = await brainRuntimeRegistry.scan();
+      const runtime = runtimes.find((item) => item.id === request.params.id);
+      if (!runtime) {
+        response.status(404).json({ error: "runtime_not_found" });
+        return;
+      }
+      response.json(runtime);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/brain/agents", (_request, response) => {
     response.json(store.listBrainAgents());
   });
@@ -740,6 +762,15 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = brainAgentCreateSchema.parse(request.body);
       response.status(201).json(store.saveBrainAgent(input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/brain/agents/:id", (request, response, next) => {
+    try {
+      const input = brainAgentCreateSchema.parse(request.body);
+      response.json(store.saveBrainAgent({ ...input, id: request.params.id }));
     } catch (error) {
       next(error);
     }

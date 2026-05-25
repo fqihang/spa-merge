@@ -1,8 +1,13 @@
 import type {
   BrainConfigResponse,
+  BrainAgentRecord,
+  BrainAgentRunRecord,
+  BrainPromptCompilePlan,
   BrainPromptConfig,
   BrainPromptKey,
   BrainProvider,
+  BrainRuntimeRecord,
+  BrainSkillManifest,
   BrainTestResult,
   ClipboardJudgeInput,
   ClipboardJudgeResponse,
@@ -195,6 +200,59 @@ export async function loadBrainPrompts(): Promise<Record<BrainPromptKey, BrainPr
 export async function updateBrainPrompt(key: BrainPromptKey, prompt: string): Promise<Record<BrainPromptKey, BrainPromptConfig>> {
   const response = await apiSend<{ prompts: Record<BrainPromptKey, BrainPromptConfig> }>("/brain/prompts", "PATCH", { [key]: prompt });
   return response.prompts;
+}
+
+export async function loadBrainRuntimes(): Promise<BrainRuntimeRecord[]> {
+  return apiGet("/brain/runtimes");
+}
+
+export async function scanBrainRuntimes(): Promise<BrainRuntimeRecord[]> {
+  return apiSend("/brain/runtimes/scan", "POST", {});
+}
+
+export async function testBrainRuntime(id: string): Promise<BrainRuntimeRecord> {
+  return apiSend(`/brain/runtimes/${encodeURIComponent(id)}/test`, "POST", {});
+}
+
+export async function loadBrainAgents(): Promise<BrainAgentRecord[]> {
+  return apiGet("/brain/agents");
+}
+
+export type BrainAgentInput = {
+  name: string;
+  description?: string;
+  icon?: string;
+  runtime_id: string;
+  model_id?: string;
+  soul_id: string;
+  instructions: string;
+  skill_ids: string[];
+  context_scope: BrainAgentRecord["contextScope"];
+  run_policy: BrainAgentRecord["runPolicy"];
+  enabled: boolean;
+};
+
+export async function createBrainAgent(input: BrainAgentInput): Promise<BrainAgentRecord> {
+  return apiSend("/brain/agents", "POST", input);
+}
+
+export async function updateBrainAgent(id: string, input: BrainAgentInput): Promise<BrainAgentRecord> {
+  return apiSend(`/brain/agents/${encodeURIComponent(id)}`, "PATCH", input);
+}
+
+export async function compileBrainAgentPreview(
+  id: string,
+  input: { runtime_id?: string; model_id?: string; skill_ids?: string[]; instructions?: string } = {}
+): Promise<BrainPromptCompilePlan> {
+  return apiSend(`/brain/agents/${encodeURIComponent(id)}/compile-preview`, "POST", input);
+}
+
+export async function loadBrainSkills(): Promise<BrainSkillManifest[]> {
+  return apiGet("/brain/skills");
+}
+
+export async function loadBrainAgentRuns(input: { agent_id?: string; runtime_id?: string } = {}): Promise<BrainAgentRunRecord[]> {
+  return apiGet(`/brain/agent-runs${buildQuery(input)}`);
 }
 
 export async function testBrain(provider: BrainProvider): Promise<BrainTestResult> {
