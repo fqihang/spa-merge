@@ -82,6 +82,7 @@ import {
   brainProviderTypes,
   archiveObjectTypes,
   chatModes,
+  captureInputModes,
   entryStatuses,
   entryTypes,
   inboundMessageStatuses,
@@ -464,6 +465,49 @@ const createInboundMessageSchema = z
     raw_payload: z.record(z.string(), z.unknown()).optional(),
     dedupe_key: z.string().optional(),
     status: z.enum(inboundMessageStatuses).optional()
+  })
+  .strict();
+
+const captureSourceRefSchema = z
+  .object({
+    provider: z.string().min(1),
+    workspace_id: z.string().optional(),
+    conversation_id: z.string().optional(),
+    conversation_name: z.string().optional(),
+    sender_id: z.string().optional(),
+    sender_name: z.string().optional(),
+    message_id: z.string().optional(),
+    timestamp: z.string().optional(),
+    url: z.string().optional(),
+    local_path: z.string().optional(),
+    raw_ids: z.record(z.string(), z.string()).optional()
+  })
+  .strict();
+
+const captureRouteSchema = z
+  .object({
+    route_mode: z.enum(inboundRouteModes).optional(),
+    project: z.string().nullable().optional(),
+    topics: z.array(z.string()).optional(),
+    requested_target_type: z.enum(leadCompileTargetTypes).optional(),
+    auto_compile: z.boolean().optional(),
+    review_policy: z.enum(["inbox_first", "auto_route", "digest_review"]).optional()
+  })
+  .strict();
+
+const captureEventSchema = z
+  .object({
+    source_type: z.string().min(1),
+    source_id: z.string().optional(),
+    input_mode: z.enum(captureInputModes).optional(),
+    source_ref: captureSourceRefSchema.optional(),
+    received_at: z.string().optional(),
+    sender: z.string().optional(),
+    body: z.string().optional(),
+    attachments: z.array(inboundAttachmentSchema).optional(),
+    raw_payload: z.record(z.string(), z.unknown()).optional(),
+    dedupe_key: z.string().optional(),
+    route: captureRouteSchema.optional()
   })
   .strict();
 
@@ -1963,6 +2007,16 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = createInboundMessageSchema.parse(request.body);
       response.status(201).json(store.createInboundMessage(input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/capture/events", async (request, response, next) => {
+    try {
+      const input = captureEventSchema.parse(request.body) as CaptureEventInput;
+      const result = await capture.ingestEvent(input);
+      response.status(result.created ? 201 : 200).json(result);
     } catch (error) {
       next(error);
     }
