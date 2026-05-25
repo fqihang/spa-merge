@@ -730,6 +730,32 @@ export interface CaptureEventResult {
   routed: boolean;
 }
 
+export type CaptureSourceId = "agent" | "seatalk" | "clipboard" | "merge_portal" | "telegram";
+export type CaptureSourceInputMode = "push_first" | "pull_scan" | "mixed";
+export type CaptureSourceStatus = "ready" | "setup" | "disabled" | "warning" | "error";
+
+export interface CaptureSourceSummary {
+  id: CaptureSourceId;
+  name: string;
+  roadmap_order: number;
+  input_mode: CaptureSourceInputMode;
+  default_route: "inbox_first" | "digest_first" | "attach_back";
+  auto_compile: boolean;
+  status: CaptureSourceStatus;
+  enabled: boolean;
+  configured: boolean;
+  last_run_at?: string;
+  last_success_at?: string;
+  last_error?: string;
+  last_warning?: string;
+  recent_created_count?: number;
+}
+
+export interface CaptureCenterSummary {
+  sources: CaptureSourceSummary[];
+  recent_runs: TaskJob[];
+}
+
 export interface TaskJob {
   id: string;
   created_at: string;
