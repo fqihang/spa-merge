@@ -1,5 +1,6 @@
 import { Archive, Loader2, Save, Sparkles, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { buildLeanArtifactFromThread, buildThreadInputFromLeanArtifact } from "../../../shared/lean-artifacts";
 import { threadStatuses } from "../../../shared/types";
 import type { Lead, Project, Thread, ThreadType } from "../../types";
 import { threadTypeLabel } from "../../utils/display";
@@ -40,6 +41,7 @@ export function ThreadPanel({
   }, [thread]);
 
   const module = getArtifactModuleByType(draft.type);
+  const leanCard = buildLeanArtifactFromThread(draft);
   const displayType = draft.type === "gap" ? "follow_up" : draft.type;
   const currentTopic = draft.classification_tags.find((tag) => projects.some((project) => project.name === tag)) ?? "";
   const sourceIsImage = Boolean(sourceLead && getLeadImageAsset(sourceLead));
@@ -134,14 +136,44 @@ export function ThreadPanel({
         )}
       </section>
 
-      {module.detailFields.map((field) => (
-        <ArtifactField
-          field={field}
-          draft={draft}
-          onChange={(value) => setDraft({ ...draft, [field.key]: value })}
-          key={field.key}
-        />
-      ))}
+      <section className="assistant-note-card">
+        <div className="section-head-row">
+          <div>
+            <span className={`type-pill type-${displayType}`}>Assistant note</span>
+            <h3>{leanCard.title}</h3>
+          </div>
+        </div>
+        <div className="assistant-note-sections">
+          {leanCard.sections.map((section) => (
+            <label className="assistant-note-section" key={section.key}>
+              <span>{section.label}</span>
+              <textarea
+                value={section.value}
+                onChange={(event) => {
+                  const nextCard = {
+                    ...leanCard,
+                    sections: leanCard.sections.map((candidate) =>
+                      candidate.key === section.key ? { ...candidate, value: event.target.value } : candidate
+                    )
+                  };
+                  const nextInput = buildThreadInputFromLeanArtifact(nextCard, draft.lead_id);
+                  setDraft({
+                    ...draft,
+                    description: nextInput.description ?? draft.description,
+                    problem: nextInput.problem ?? draft.problem,
+                    question: nextInput.question ?? draft.question,
+                    answer: nextInput.answer ?? draft.answer,
+                    meta: {
+                      ...draft.meta,
+                      lean_artifact: nextCard
+                    }
+                  });
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      </section>
 
       {module.supportsCompile ? (
         <section className="idea-compile-card">
@@ -214,7 +246,7 @@ export function ThreadPanel({
                 void onOpenCorrectionCreate(
                   draft,
                   "verification",
-                  `Please turn this ${draft.type} into an Insight for Topic "${currentTopic}". Extract the key finding, evidence basis, implication, report angle, and open questions.`
+                  `Please turn this ${draft.type} into an Insight for Topic "${currentTopic}". Extract the compact finding and reason.`
                 )
               }
             >

@@ -1019,6 +1019,38 @@ h3 {
   align-items: center;
 }
 
+.assistant-note-card {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+  background: rgba(255, 255, 255, 0.74);
+  border: 1px solid #e2e7dc;
+  border-radius: 18px;
+}
+
+.assistant-note-sections {
+  display: grid;
+  gap: 14px;
+}
+
+.assistant-note-section {
+  display: grid;
+  gap: 7px;
+}
+
+.assistant-note-section span {
+  color: #64736c;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.assistant-note-section textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+
 input,
 select {
   min-width: 0;

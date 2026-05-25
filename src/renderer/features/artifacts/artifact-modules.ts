@@ -1,3 +1,4 @@
+import { buildLeanArtifactFromThread } from "../../../shared/lean-artifacts";
 import type { BrainPromptKey, Thread, ThreadInput, ThreadType } from "../../types";
 import type { ViewKey } from "../../app-types";
 
@@ -93,7 +94,7 @@ export const artifactModules: ArtifactModule[] = [
       { key: "question", label: "Question", control: "input" },
       { key: "answer", label: "Next step", control: "input" }
     ],
-    preview: (thread) => thread.answer || thread.question || thread.description,
+    preview: (thread) => buildLeanArtifactFromThread(thread).sections[0]?.value || thread.answer || thread.question || thread.description,
     compileSections: (meta) => readGenericCompileSections(meta, "follow_up_compile"),
     validate: noValidation
   },
@@ -112,7 +113,7 @@ export const artifactModules: ArtifactModule[] = [
     defaultDraft: () => buildDefaultDraft("badcase"),
     createFields: standardCreateFields,
     detailFields: standardDetailFields,
-    preview: (thread) => thread.problem || thread.description,
+    preview: (thread) => buildLeanArtifactFromThread(thread).sections[0]?.value || thread.problem || thread.description,
     compileSections: (meta) => readGenericCompileSections(meta, "badcase_compile"),
     validate: noValidation
   },
@@ -131,7 +132,7 @@ export const artifactModules: ArtifactModule[] = [
     defaultDraft: () => buildDefaultDraft("goodcase"),
     createFields: standardCreateFields,
     detailFields: standardDetailFields,
-    preview: (thread) => thread.problem || thread.description,
+    preview: (thread) => buildLeanArtifactFromThread(thread).sections[0]?.value || thread.problem || thread.description,
     compileSections: (meta) => readGenericCompileSections(meta, "goodcase_compile"),
     validate: noValidation
   },
@@ -150,7 +151,7 @@ export const artifactModules: ArtifactModule[] = [
     defaultDraft: () => buildDefaultDraft("idea"),
     createFields: standardCreateFields,
     detailFields: [],
-    preview: (thread) => thread.problem || thread.description,
+    preview: (thread) => buildLeanArtifactFromThread(thread).sections[0]?.value || thread.problem || thread.description,
     compileSections: readIdeaCompileSections,
     validate: noValidation
   },
@@ -165,21 +166,17 @@ export const artifactModules: ArtifactModule[] = [
     defaultCorrectionTarget: "idea",
     correctionTargets: artifactCorrectionTargets,
     canSuggestInsight: false,
-    emptyCompileMessage: "Run AI Compile to extract the key finding, evidence basis, and report angle.",
+    emptyCompileMessage: "Run AI Compile to extract a compact finding and reason.",
     defaultDraft: () => ({ ...buildDefaultDraft("verification"), knowledge_tags: ["insight"] }),
     createFields: [
-      { key: "description", label: "Context / source", control: "textarea", grow: true },
-      { key: "problem", label: "Key finding", control: "textarea", grow: true },
-      { key: "question", label: "Evidence / basis", control: "input" },
-      { key: "answer", label: "Report angle / next use", control: "input" }
+      { key: "description", label: "Finding", control: "textarea", grow: true },
+      { key: "problem", label: "Reason", control: "textarea", grow: true }
     ],
     detailFields: [
-      { key: "description", label: "Context / source", control: "textarea", grow: true },
-      { key: "problem", label: "Key finding", control: "textarea", grow: true },
-      { key: "question", label: "Evidence / basis", control: "input" },
-      { key: "answer", label: "Report angle / next use", control: "input" }
+      { key: "description", label: "Finding", control: "textarea", grow: true },
+      { key: "problem", label: "Reason", control: "textarea", grow: true }
     ],
-    preview: (thread) => thread.problem || thread.question || thread.description,
+    preview: (thread) => buildLeanArtifactFromThread(thread).sections[0]?.value || thread.problem || thread.question || thread.description,
     compileSections: (meta) => readGenericCompileSections(meta, "verification_compile"),
     validate: noValidation
   },
@@ -215,7 +212,8 @@ export function threadTypeToArtifactView(type: ThreadType): ArtifactViewKey {
 }
 
 export function threadPreviewText(thread: Thread): string {
-  return getArtifactModuleByType(thread.type).preview(thread);
+  const card = buildLeanArtifactFromThread(thread);
+  return card.sections[0]?.value || getArtifactModuleByType(thread.type).preview(thread);
 }
 
 export function validateArtifactInput(input: Pick<ThreadInput, "type" | "classification_tags">, context: ArtifactValidationContext): string | undefined {
