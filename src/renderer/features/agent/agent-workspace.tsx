@@ -41,6 +41,7 @@ import {
   sendChatMessage,
   syncObsidianNow,
   syncQQBotRelayNow,
+  syncSeaTalkGroupNow,
   syncSeaTalkLaterNow,
   syncTelegramNow,
   testBrain,
@@ -891,6 +892,7 @@ function IntegrationsPanel({
     | "qq-pair"
     | "qq-relay-sync"
     | "seatalk-save"
+    | "seatalk-group-sync"
     | "seatalk-sync"
     | "seatalk-subscription-save"
     | "seatalk-subscription-update"
@@ -1403,6 +1405,24 @@ function IntegrationsPanel({
       setMessage(error instanceof Error ? error.message : "SeaTalk subscription delete failed.");
     } finally {
       endAction("seatalk-subscription-delete");
+    }
+  }
+
+  async function syncSeaTalkGroup(subscriptionId: string) {
+    beginAction("seatalk-group-sync");
+    setMessage(undefined);
+    try {
+      const result = await syncSeaTalkGroupNow(subscriptionId);
+      setMessage(
+        result.ok
+          ? `SeaTalk group sync complete: ${result.digest_items_created} digest items`
+          : `SeaTalk group sync skipped: ${result.warning ?? result.error ?? "not configured"}`
+      );
+      await refreshSeaTalkSubscriptions();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "SeaTalk group sync failed.");
+    } finally {
+      endAction("seatalk-group-sync");
     }
   }
 
@@ -2263,8 +2283,13 @@ function IntegrationsPanel({
                   <SeaTalkSubscriptionList
                     subscriptions={seatalkGroupSubscriptions}
                     onDelete={removeSeaTalkSubscription}
+                    onSync={syncSeaTalkGroup}
                     onToggle={toggleSeaTalkSubscription}
-                    pending={isPending("seatalk-subscription-update") || isPending("seatalk-subscription-delete")}
+                    pending={
+                      isPending("seatalk-subscription-update") ||
+                      isPending("seatalk-subscription-delete") ||
+                      isPending("seatalk-group-sync")
+                    }
                   />
                 </>
               ) : null}
@@ -2536,11 +2561,13 @@ function SeaTalkSubscriptionList({
   subscriptions,
   pending,
   onToggle,
+  onSync,
   onDelete
 }: {
   subscriptions: SeaTalkSubscription[];
   pending: boolean;
   onToggle: (subscription: SeaTalkSubscription) => void | Promise<void>;
+  onSync?: (id: string) => void | Promise<void>;
   onDelete: (id: string) => void | Promise<void>;
 }) {
   if (subscriptions.length === 0) {
@@ -2555,6 +2582,12 @@ function SeaTalkSubscriptionList({
           <strong>{subscription.name || subscription.conversation_name || subscription.bot_name || subscription.id}</strong>
           <span>{subscription.capture_mode.replace("_", " ")}</span>
           <span>{subscription.last_event_at ? formatShortDate(subscription.last_event_at) : "No events"}</span>
+          {subscription.kind === "group" && onSync ? (
+            <button className="mini-button" disabled={pending} type="button" onClick={() => void onSync(subscription.id)}>
+              <RefreshCw size={16} />
+              <span>Sync now</span>
+            </button>
+          ) : null}
           <button className="mini-button" disabled={pending} type="button" onClick={() => void onToggle(subscription)}>
             <span>{subscription.enabled ? "Disable" : "Enable"}</span>
           </button>
