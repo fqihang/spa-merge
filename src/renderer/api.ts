@@ -7,6 +7,7 @@ import type {
   BrainPromptKey,
   BrainProvider,
   BrainRuntimeRecord,
+  BrainSoulRecord,
   BrainSkillManifest,
   BrainTestResult,
   ClipboardJudgeInput,
@@ -200,6 +201,13 @@ export async function loadBrainPrompts(): Promise<Record<BrainPromptKey, BrainPr
 export async function updateBrainPrompt(key: BrainPromptKey, prompt: string): Promise<Record<BrainPromptKey, BrainPromptConfig>> {
   const response = await apiSend<{ prompts: Record<BrainPromptKey, BrainPromptConfig> }>("/brain/prompts", "PATCH", { [key]: prompt });
   return response.prompts;
+}
+
+export async function loadBrainPromptPacks(): Promise<{
+  souls: BrainSoulRecord[];
+  prompts: Record<BrainPromptKey, BrainPromptConfig>;
+}> {
+  return apiGet("/brain/prompt-packs");
 }
 
 export async function loadBrainRuntimes(): Promise<BrainRuntimeRecord[]> {
