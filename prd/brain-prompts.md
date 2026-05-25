@@ -558,3 +558,11 @@ Behavior requirements:
 - Should prompts produce strict JSON schemas, markdown, or natural-language drafts per function?
 - Should Brain output be automatically applied, or presented as suggestions for user confirmation?
 - Should prompt versions be stored with generated leads, threads, and reports for auditability?
+
+## 2026-05-25 - Lean Inbox Compile Prompt Contract
+
+Inbox Compile prompts must produce one primary artifact with a compact `lean_artifact` object and a compact `compile_trace`.
+
+User-facing artifact content should stay lightweight and natural-language first. Do not expose separate `evidence_basis`, `implication`, `confidence`, `open_questions`, or `report_angle` fields in V0; compress the rationale into one short `reason`.
+
+Technical/model/asset/vision/JSON failures must be represented as retryable compile failures on the Lead. Business ambiguity should become `follow_up`.
