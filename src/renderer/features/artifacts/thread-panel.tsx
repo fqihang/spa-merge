@@ -18,6 +18,7 @@ export function ThreadPanel({
   onSave,
   onArchive,
   onCompile,
+  onRecordCompileFeedback,
   onOpenCorrectionCreate
 }: {
   thread: Thread;
@@ -28,6 +29,14 @@ export function ThreadPanel({
   onSave: (thread: Thread) => Promise<void>;
   onArchive: (thread: Thread) => Promise<void>;
   onCompile: (thread: Thread) => Promise<Thread>;
+  onRecordCompileFeedback: (input: {
+    object_type: "thread";
+    object_id: string;
+    event_type: "mark_wrong" | "recompile_as";
+    from_type?: ThreadType;
+    to_type?: ThreadType;
+    instruction?: string;
+  }) => Promise<void>;
   onOpenCorrectionCreate: (thread: Thread, targetType: ThreadType, instruction: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(thread);
@@ -61,6 +70,14 @@ export function ThreadPanel({
 
   async function openCorrectionCreate() {
     const instruction = correctionInstruction.trim() || `Please correct this ${draft.type} into ${correctionTargetType}.`;
+    await onRecordCompileFeedback({
+      object_type: "thread",
+      object_id: draft.id,
+      event_type: "recompile_as",
+      from_type: draft.type,
+      to_type: correctionTargetType,
+      instruction
+    });
     await onOpenCorrectionCreate(draft, correctionTargetType, instruction);
   }
 
@@ -236,6 +253,22 @@ export function ThreadPanel({
           <button className="mini-button" disabled={disabled || correctionTargetType === draft.type} type="button" onClick={() => void openCorrectionCreate()}>
             <Wand2 size={15} />
             <span>Create draft</span>
+          </button>
+          <button
+            className="mini-button"
+            disabled={disabled}
+            type="button"
+            onClick={() =>
+              void onRecordCompileFeedback({
+                object_type: "thread",
+                object_id: draft.id,
+                event_type: "mark_wrong",
+                from_type: draft.type,
+                instruction: correctionInstruction.trim() || "User marked the compile result as wrong."
+              })
+            }
+          >
+            <span>Mark wrong</span>
           </button>
           {module.canSuggestInsight ? (
             <button

@@ -40,12 +40,14 @@ export class ArtifactService {
     try {
       const preparedLead = await this.aiCompile.prepareLeadDistributionCompile(leadId);
       if (hasRetryableCompileFailure(preparedLead)) {
+        const failedLead = preparedLead ?? this.store.getLead(leadId);
+        if (!failedLead) throw new Error(`lead not found: ${leadId}`);
         coreLogger.warn(
           "artifact",
           "lead.process.skipped_retryable_compile_failure",
           timedFields(startedAt, { lead_id: leadId })
         );
-        return { lead: preparedLead, threads: [], entries: [] };
+        return { lead: failedLead, threads: [], entries: [] };
       }
 
       const leanArtifact = readPreparedLeanArtifact(preparedLead);
@@ -121,7 +123,7 @@ export class ArtifactService {
   }
 }
 
-function hasRetryableCompileFailure(lead: Lead | undefined): lead is Lead {
+function hasRetryableCompileFailure(lead: Lead | undefined): boolean {
   const failure = lead?.meta?.compile_failed;
   return Boolean(failure && typeof failure === "object" && (failure as Record<string, unknown>).retryable === true);
 }

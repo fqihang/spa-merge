@@ -44,6 +44,7 @@ import {
   loadThreads,
   loadWhiteboards,
   processLead,
+  recordCompileFeedback,
   scanSuggestions,
   updateEntry,
   updateLead,
@@ -746,6 +747,25 @@ function MainApp() {
     }
   }
 
+  async function handleRecordCompileFeedback(input: Parameters<typeof recordCompileFeedback>[0]): Promise<void> {
+    setSaving(true);
+    setError(undefined);
+    try {
+      const updated = await recordCompileFeedback(input);
+      if (input.object_type === "thread") {
+        setThreads((current) => current.map((item) => (item.id === updated.id ? (updated as Thread) : item)));
+      } else {
+        setLeads((current) => current.map((item) => (item.id === updated.id ? (updated as Lead) : item)));
+      }
+      await refresh();
+    } catch (feedbackError) {
+      setError(feedbackError instanceof Error ? feedbackError.message : "Compile feedback failed.");
+      throw feedbackError;
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function handleCreateProject(input: ProjectInput) {
     setSaving(true);
     setError(undefined);
@@ -1269,6 +1289,7 @@ function MainApp() {
                 onSave={handleSaveThread}
                 onArchive={(thread) => handleArchiveObject("thread", thread.id)}
                 onCompile={handleCompileThread}
+                onRecordCompileFeedback={handleRecordCompileFeedback}
                 onOpenCorrectionCreate={handleOpenCorrectionCreate}
               />
             ) : (

@@ -526,6 +526,20 @@ export async function compileThread(id: string): Promise<Thread> {
   return apiSend(`/threads/${id}/compile`, "POST", {});
 }
 
+export async function recordCompileFeedback(input: {
+  object_type: "lead" | "thread";
+  object_id: string;
+  event_type: "mark_wrong" | "recompile_as" | "field_edit" | "warning_dismissed";
+  from_type?: Thread["type"];
+  to_type?: Thread["type"];
+  instruction?: string;
+  field_key?: string;
+  before?: string;
+  after?: string;
+}): Promise<Lead | Thread> {
+  return apiSend("/compile-feedback", "POST", input);
+}
+
 export async function createThreadConversionDraft(
   id: string,
   input: { target_type: Thread["type"]; instruction?: string }

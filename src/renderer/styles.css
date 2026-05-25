@@ -1585,6 +1585,7 @@ select:focus {
 
 .status-threaded::before,
 .status-merged::before,
+.status-materialized::before,
 .status-open::before,
 .status-in_review::before {
   background: #2c7a63;

@@ -41,6 +41,8 @@ export const leadCompileTargetTypes = ["lead", "follow_up", "badcase", "goodcase
 
 export const threadStatuses = ["open", "in_review", "merged", "archived"] as const;
 
+export const compileFeedbackEventTypes = ["mark_wrong", "recompile_as", "field_edit", "warning_dismissed"] as const;
+
 export const weeklyReportStatuses = ["draft", "ready"] as const;
 
 export const weeklyTemplateStatuses = ["active", "archived"] as const;
@@ -111,6 +113,7 @@ export type LeadStatus = (typeof leadStatuses)[number];
 export type ThreadType = (typeof threadTypes)[number];
 export type LeadCompileTargetType = (typeof leadCompileTargetTypes)[number];
 export type ThreadStatus = (typeof threadStatuses)[number];
+export type CompileFeedbackEventType = (typeof compileFeedbackEventTypes)[number];
 export type WeeklyReportStatus = (typeof weeklyReportStatuses)[number];
 export type WeeklyTemplateStatus = (typeof weeklyTemplateStatuses)[number];
 export type WeeklyTemplateSourceType = (typeof weeklyTemplateSourceTypes)[number];
@@ -830,6 +833,21 @@ export interface Thread {
   meta: Record<string, unknown>;
   knowledge_tags: string[];
   classification_tags: string[];
+}
+
+export interface CompileFeedbackEvent {
+  id: string;
+  created_at: string;
+  object_type: "lead" | "thread";
+  object_id: string;
+  event_type: CompileFeedbackEventType;
+  from_type?: ThreadType;
+  to_type?: ThreadType;
+  instruction?: string;
+  field_key?: string;
+  before?: string;
+  after?: string;
+  source: "user";
 }
 
 export interface ThreadFilters {

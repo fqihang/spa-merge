@@ -64,6 +64,7 @@ export const leadStatusLabelKeys: Record<Lead["status"], TranslationKey> = {
   triaged: "status.triaged",
   threaded: "status.threaded",
   merged: "status.merged",
+  materialized: "status.materialized",
   archived: "status.archived"
 };
 

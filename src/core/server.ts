@@ -85,6 +85,7 @@ import {
   brainProviderTypes,
   archiveObjectTypes,
   chatModes,
+  compileFeedbackEventTypes,
   captureInputModes,
   entryStatuses,
   entryTypes,
@@ -635,6 +636,20 @@ const threadConversionDraftSchema = z
   .object({
     target_type: z.enum(threadTypes),
     instruction: z.string().optional()
+  })
+  .strict();
+
+const compileFeedbackEventSchema = z
+  .object({
+    object_type: z.enum(["lead", "thread"]),
+    object_id: z.string().min(1),
+    event_type: z.enum(compileFeedbackEventTypes),
+    from_type: z.enum(threadTypes).optional(),
+    to_type: z.enum(threadTypes).optional(),
+    instruction: z.string().optional(),
+    field_key: z.string().optional(),
+    before: z.string().optional(),
+    after: z.string().optional()
   })
   .strict();
 
@@ -2182,6 +2197,51 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = threadConversionDraftSchema.parse(request.body);
       response.json(await artifacts.buildConversionDraft(request.params.id, input.target_type, input.instruction ?? ""));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/compile-feedback", async (request, response, next) => {
+    try {
+      const input = compileFeedbackEventSchema.parse(request.body);
+      const event = {
+        id: randomUUID(),
+        created_at: new Date().toISOString(),
+        ...input,
+        source: "user" as const
+      };
+      if (input.object_type === "thread") {
+        const thread = store.getThread(input.object_id);
+        if (!thread) {
+          response.status(404).json({ error: "thread_not_found" });
+          return;
+        }
+        const existing = Array.isArray(thread.meta.compile_feedback_events) ? thread.meta.compile_feedback_events : [];
+        response.json(
+          store.updateThread(thread.id, {
+            meta: {
+              ...thread.meta,
+              compile_feedback_events: [...existing, event]
+            }
+          })
+        );
+        return;
+      }
+      const lead = store.getLead(input.object_id);
+      if (!lead) {
+        response.status(404).json({ error: "lead_not_found" });
+        return;
+      }
+      const existing = Array.isArray(lead.meta.compile_feedback_events) ? lead.meta.compile_feedback_events : [];
+      response.json(
+        store.updateLead(lead.id, {
+          meta: {
+            ...lead.meta,
+            compile_feedback_events: [...existing, event]
+          }
+        })
+      );
     } catch (error) {
       next(error);
     }
