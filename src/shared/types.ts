@@ -51,6 +51,8 @@ export const whiteboardCardTypes = ["text", "source_ref", "knowledge_ref", "lead
 
 export const inboundRouteModes = ["chat", "capture", "command_only", "agent_action"] as const;
 
+export const captureInputModes = ["push_api", "pull_scan", "digest_item", "attach_back"] as const;
+
 export const inboundMessageStatuses = ["received", "routed", "ignored", "failed"] as const;
 
 export const inboundRouteOutcomes = [
@@ -90,6 +92,7 @@ export type ProjectAccessTokenScope = (typeof projectAccessTokenScopes)[number];
 export type WhiteboardStatus = (typeof whiteboardStatuses)[number];
 export type WhiteboardCardType = (typeof whiteboardCardTypes)[number];
 export type InboundRouteMode = (typeof inboundRouteModes)[number];
+export type CaptureInputMode = (typeof captureInputModes)[number];
 export type InboundMessageStatus = (typeof inboundMessageStatuses)[number];
 export type InboundRouteOutcome = (typeof inboundRouteOutcomes)[number];
 export type TaskJobStatus = (typeof taskJobStatuses)[number];
@@ -356,6 +359,7 @@ export interface CaptureRouteRequest extends InboundRouteInput {
 export interface CaptureEventInput {
   source_type: string;
   source_id?: string;
+  input_mode?: CaptureInputMode;
   source_ref?: CaptureSourceRef;
   received_at?: string;
   sender?: string;

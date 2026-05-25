@@ -66,6 +66,7 @@ function buildCaptureRawPayload(input: CaptureEventInput, route: CaptureRouteReq
     ...(input.raw_payload ?? {}),
     capture_protocol_version: CAPTURE_PROTOCOL_VERSION,
     capture_ingested_at: new Date().toISOString(),
+    capture_input_mode: input.input_mode ?? "push_api",
     capture_source_ref: input.source_ref,
     capture_route_request: route
   };
