@@ -9,6 +9,9 @@ import type {
   ArchiveRecordFilters,
   ArchiveRequest,
   ArchiveResult,
+  CaptureCenterSummary,
+  CaptureEventInput,
+  CaptureEventResult,
   ClipboardJudgeInput,
   ClipboardJudgeResponse,
   ChatRequest,
@@ -449,6 +452,14 @@ export async function runTaskJob(id: string): Promise<TaskJob> {
 
 export async function cancelTaskJob(id: string): Promise<TaskJob> {
   return apiSend(`/tasks/${id}/cancel`, "POST", {});
+}
+
+export async function loadCaptureCenterSummary(): Promise<CaptureCenterSummary> {
+  return apiGet("/capture/sources");
+}
+
+export async function createCaptureEvent(input: CaptureEventInput): Promise<CaptureEventResult> {
+  return apiSend("/capture/events", "POST", input);
 }
 
 export async function captureEntry(input: {

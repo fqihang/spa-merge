@@ -73,6 +73,7 @@ import { SeaTalkConnector } from "./seatalk";
 import { SeaTalkLaterIntegrationWorker } from "./seatalk-later";
 import { ArchiveService } from "./services/archive-service";
 import { ArtifactService } from "./services/artifact-service";
+import { buildCaptureCenterSummary } from "./services/capture-center-service";
 import { CaptureIngestionService } from "./services/capture-ingestion-service";
 import { PetNotificationService } from "./services/pet-notification-service";
 import { TaskManager } from "./services/task-manager";
@@ -1525,6 +1526,14 @@ export function createServer(store = new MemoryStore()) {
   app.post("/tasks/:id/cancel", (request, response, next) => {
     try {
       response.json(tasks.cancel(request.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/capture/sources", (_request, response, next) => {
+    try {
+      response.json(buildCaptureCenterSummary(store));
     } catch (error) {
       next(error);
     }
