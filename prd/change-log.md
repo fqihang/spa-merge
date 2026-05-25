@@ -1,5 +1,9 @@
 # PRD Change Log
 
+## 2026-05-25
+
+- Implemented Brain AI Runtime Registry and Agent Builder V0 foundations: shared Runtime/Agent/Soul/Skill/PromptCompilePlan contracts, built-in product skill manifests, default SPA Agent materialization, safe local runtime detection for configured Brain provider plus SPA/Claude/Codex/Cursor, compile preview warnings/fingerprints, new Brain APIs, and the first Runtimes/Agents/Skills/Prompt Packs workbench UI.
+
 ## 2026-05-24
 
 - Reworked Merge Portal Docs after review: the in-product reader now embeds the actual localized visual HTML pages instead of shallow React summary cards, and the docs generator now produces fuller beginner-oriented pages for Product Manifesto, SPA, Merge Portal, Metrics, permissions, API catalog, and the `/topicswork`, `/metricsync`, `/spa-capture` skill blueprints with prompt skeletons, approval gates, output contracts, and fail-closed conditions.
