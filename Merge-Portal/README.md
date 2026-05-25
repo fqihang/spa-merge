@@ -48,6 +48,7 @@ Merge-Portal/
 
 See `docs/ralph-loop.md` for the active goal-driven development loop.
 See `docs/diagnostic-harness.md` for the logging and audit harness rules.
+See `docs/topic-desk-implementation-notes.md` for the current Topic Desk implementation map and regression checklist.
 See `docs/topic-groups.md` for Topic Group key and layered merge rules.
 See `docs/weekly-template-merge-research.md` for the weekly template research that shapes Topic Group merge.
 

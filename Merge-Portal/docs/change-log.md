@@ -1,5 +1,10 @@
 # Merge Portal Change Log
 
+## 2026-05-25 — Topic Desk Workflow Implementation Notes
+
+- Added `docs/topic-desk-implementation-notes.md` as the handoff map for Topic Desk implementation, covering `My Work` / `Topic Review`, proposal-state semantics, source-owner revision rules, feedback types, route-key/contributor model, Domain -> Topic hierarchy, regression checks, and common product pitfalls.
+- Linked the implementation notes from `README.md` so future agents can find the code map before editing Topic collaboration or merge behavior.
+
 ## 2026-05-24 — Product Docs Directory And Agent Skill Catalog
 
 - Added a Product line-level `Docs` surface in the Merge Portal header beside Desk and Reports.
