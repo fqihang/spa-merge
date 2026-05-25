@@ -2105,30 +2105,38 @@ label span {
   gap: 8px;
 }
 
-.topic-artifact-groups {
+.topic-feed-list {
   display: grid;
-  gap: 10px;
-}
-
-.topic-artifact-group {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  background: #fffef9;
-  border: 1px solid #ebe6da;
-  border-radius: 8px;
-}
-
-.topic-artifact-group-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
   gap: 12px;
 }
 
-.topic-artifact-group-head strong {
-  color: #69746e;
-  font-size: 13px;
+.lens-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mini-button.active {
+  color: #fffef9;
+  background: #1f5147;
+}
+
+.topic-feed-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 12px;
+  text-align: left;
+  background: rgba(255, 255, 255, 0.68);
+  border: 1px solid #ebe6da;
+  border-radius: 14px;
+}
+
+.topic-feed-item > span:last-child {
+  grid-column: 2 / 4;
+  color: #64736c;
+  line-height: 1.45;
 }
 
 .workspace-card {

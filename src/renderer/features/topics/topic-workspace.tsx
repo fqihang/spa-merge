@@ -32,7 +32,6 @@ import type {
   ProjectTopicKey,
   ProjectTopicKeyInput,
   Thread,
-  ThreadType,
   WeeklyReport,
   WeeklyReportStatus,
   WeeklyTemplate
@@ -52,6 +51,16 @@ import {
 } from "../../utils/display";
 import { leadMatchesProject, metaMatchesProject, tagsMatchProject } from "../../utils/lead-utils";
 import { buildMemberPushReadiness, isEntryInsideDateWindow, parsePushRouteKey, upsertWeeklyReport } from "../../utils/suggestions";
+
+type TopicLens = "all" | "follow_up" | "cases" | "ideas" | "insights";
+
+function threadMatchesTopicLens(thread: Thread, lens: TopicLens): boolean {
+  if (lens === "all") return true;
+  if (lens === "cases") return thread.type === "badcase" || thread.type === "goodcase";
+  if (lens === "ideas") return thread.type === "idea";
+  if (lens === "insights") return thread.type === "verification";
+  return thread.type === "follow_up" || thread.type === "gap";
+}
 
 export function ProjectWorkspace({
   project,
@@ -75,6 +84,7 @@ export function ProjectWorkspace({
   t: Translator;
 }) {
   const [activeTab, setActiveTab] = useState<ProjectWorkspaceTab>("overview");
+  const [topicLens, setTopicLens] = useState<TopicLens>("all");
   const [reports, setReports] = useState<WeeklyReport[]>([]);
   const [reportsLoading, setReportsLoading] = useState(false);
 
@@ -94,14 +104,12 @@ export function ProjectWorkspace({
       ),
     [project.name, projectLeadIds, threads]
   );
-  const topicArtifactTypes: ThreadType[] = ["badcase", "goodcase", "idea", "verification", "follow_up"];
-  const projectArtifactsByType = useMemo(
+  const focusFeedThreads = useMemo(
     () =>
-      topicArtifactTypes.map((type) => ({
-        type,
-        items: projectThreads.filter((thread) => thread.type === type).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-      })),
-    [projectThreads]
+      projectThreads
+        .filter((thread) => threadMatchesTopicLens(thread, topicLens))
+        .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
+    [projectThreads, topicLens]
   );
   const latestKnowledge = projectKnowledge.slice(0, 4);
   const latestReports = reports.slice(0, 4);
@@ -265,31 +273,27 @@ export function ProjectWorkspace({
           <section className="workspace-section">
             <div className="section-head-row">
               <div>
-                <span className="type-pill type-idea">Artifacts</span>
+                <span className="type-pill type-note">Focus Feed</span>
                 <h3>{projectThreads.length} topic artifacts</h3>
               </div>
+              <div className="lens-row">
+                {(["all", "follow_up", "cases", "ideas", "insights"] as TopicLens[]).map((lens) => (
+                  <button className={topicLens === lens ? "mini-button active" : "mini-button"} type="button" onClick={() => setTopicLens(lens)} key={lens}>
+                    {lens}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="topic-artifact-groups">
-              {projectArtifactsByType.map((group) => (
-                <section className="topic-artifact-group" key={group.type}>
-                  <div className="topic-artifact-group-head">
-                    <span className={`type-pill type-${group.type}`}>{threadTypeLabel(group.type)}</span>
-                    <strong>{group.items.length}</strong>
-                  </div>
-                  <div className="workspace-card-list">
-                    {group.items.map((thread) => (
-                      <div className="workspace-card" key={thread.id}>
-                        <div className="entry-row-top">
-                          <time>{formatShortDate(thread.updated_at)}</time>
-                        </div>
-                        <strong>{thread.title}</strong>
-                        <span>{threadPreviewText(thread)}</span>
-                      </div>
-                    ))}
-                    {group.items.length === 0 ? <div className="compact-empty">No {threadTypeLabel(group.type)} yet</div> : null}
-                  </div>
-                </section>
+            <div className="topic-feed-list">
+              {focusFeedThreads.map((thread) => (
+                <div className="topic-feed-item" key={thread.id}>
+                  <span className={`type-pill type-${thread.type === "gap" ? "follow_up" : thread.type}`}>{threadTypeLabel(thread.type)}</span>
+                  <strong>{thread.title}</strong>
+                  <time>{formatShortDate(thread.updated_at)}</time>
+                  <span>{threadPreviewText(thread)}</span>
+                </div>
               ))}
+              {focusFeedThreads.length === 0 ? <div className="compact-empty">No artifacts in this lens.</div> : null}
             </div>
           </section>
         ) : null}
