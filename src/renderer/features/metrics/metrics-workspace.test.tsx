@@ -209,13 +209,13 @@ describe("MetricsWorkspace admin workbench", () => {
     render(<MetricsWorkspace t={createTranslator("en")} />);
 
     const structure = await screen.findByLabelText("Metric Set Structure");
-    expect(within(structure).getByText("Hierarchy")).toBeTruthy();
+    expect(await within(structure).findByText("Hierarchy")).toBeTruthy();
     expect(within(structure).getByText("Domains")).toBeTruthy();
     expect(within(structure).getByText("Permissions")).toBeTruthy();
     expect(within(structure).getByText("Status")).toBeTruthy();
     expect(within(structure).getByText("Payment Processing, Acquire Services")).toBeTruthy();
     expect(within(structure).getByText("1 read / 1 write")).toBeTruthy();
-    expect(within(structure).getByText("Ready")).toBeTruthy();
+    expect(within(structure).getAllByText("Ready").length).toBeGreaterThan(0);
   });
 
   it("keeps save validation inside the Metric Meta Drawer", async () => {
@@ -225,7 +225,7 @@ describe("MetricsWorkspace admin workbench", () => {
     expect(within(drawer).getByText("Save readiness")).toBeTruthy();
     expect(within(drawer).getByText("Metric name")).toBeTruthy();
     expect(within(drawer).getByText("Associated Domain")).toBeTruthy();
-    expect(within(drawer).getByText("Read-write people")).toBeTruthy();
+    expect(within(drawer).getAllByText("Read-write people").length).toBeGreaterThan(0);
     expect(within(drawer).queryByText("Current value")).toBeNull();
     expect(within(drawer).queryByText("Access Keys")).toBeNull();
   });
@@ -267,10 +267,10 @@ describe("MetricsWorkspace admin workbench", () => {
   it("edits Metric Meta without current value or Access Key controls", async () => {
     render(<MetricsWorkspace t={createTranslator("en")} />);
 
-    const meta = await screen.findByLabelText("Metric Meta");
+    const meta = await screen.findByLabelText("Metric Meta Drawer");
     expect(within(meta).getByText("Associated Domains")).toBeTruthy();
     expect(within(meta).getByText("Read-only people")).toBeTruthy();
-    expect(within(meta).getByText("Read-write people")).toBeTruthy();
+    expect(within(meta).getAllByText("Read-write people").length).toBeGreaterThan(0);
     expect(within(meta).queryByText("Current value")).toBeNull();
     expect(within(meta).queryByText("Access Keys")).toBeNull();
   });
@@ -279,12 +279,57 @@ describe("MetricsWorkspace admin workbench", () => {
     const user = userEvent.setup();
     render(<MetricsWorkspace t={createTranslator("en")} />);
 
-    await screen.findByText("Metric Set Admin Workbench");
+    await screen.findByLabelText("Metric Set Structure");
     await user.click(screen.getByRole("button", { name: /Metric View/i }));
     expect(await screen.findByText("Update current value")).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: /Access Keys/i }));
     expect(await screen.findByText("Authentication keys")).toBeTruthy();
     expect(screen.getByText("Codex Metrics Key")).toBeTruthy();
+  });
+
+  it("disables Metric View value updates when the actor lacks write ACL", async () => {
+    const user = userEvent.setup();
+    render(<MetricsWorkspace t={createTranslator("en")} />);
+
+    await screen.findByText("Metric Sets");
+    await user.clear(screen.getByLabelText("Actor email"));
+    await user.type(screen.getByLabelText("Actor email"), "reader@shopee.com");
+    await user.click(screen.getByRole("button", { name: /Metric View/i }));
+
+    await screen.findByText("Update current value");
+    expect(screen.getByText("Read only")).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Save value update/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("shows Audit Log metadata without before or after values", async () => {
+    const user = userEvent.setup();
+    render(<MetricsWorkspace t={createTranslator("en")} />);
+
+    await screen.findByText("Metric Sets");
+    await user.click(screen.getByRole("button", { name: /Audit Log/i }));
+
+    expect(await screen.findByText("Recent metric actions")).toBeTruthy();
+    expect(screen.getByText("Monee MP Buyer Adoption")).toBeTruthy();
+    expect(screen.getByText("qihang.feng@shopee.com")).toBeTruthy();
+    expect(screen.getByText("ui")).toBeTruthy();
+    expect(screen.getByText("value")).toBeTruthy();
+    expect(screen.queryByText("40%")).toBeNull();
+    expect(screen.queryByText("42%")).toBeNull();
+  });
+
+  it("keeps Access Keys as an independent SSH-style key page", async () => {
+    const user = userEvent.setup();
+    render(<MetricsWorkspace t={createTranslator("en")} />);
+
+    await screen.findByText("Metric Sets");
+    await user.click(screen.getByRole("button", { name: /Access Keys/i }));
+
+    expect(await screen.findByRole("heading", { name: "Access Keys" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /New Access Key/i })).toBeTruthy();
+    expect(screen.getByText("Authentication keys")).toBeTruthy();
+    expect(screen.getByText("Codex Metrics Key")).toBeTruthy();
+    expect(screen.getByText("SHA256:test")).toBeTruthy();
+    expect(screen.getByText(/Keys prove identity and scope/)).toBeTruthy();
   });
 });
