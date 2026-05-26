@@ -238,6 +238,30 @@ for (const term of prohibitedI18nTerms) {
 }
 
 check(
+  "report publish shows queued async Git submit",
+  i18n.includes("Git sync queued") || i18n.includes("Git 提交已入队"),
+  "Report publish surface must show queued async Git submit state"
+);
+
+check(
+  "report publish exposes knowledge distillation",
+  i18n.includes("Start knowledge distillation") || i18n.includes("启动知识沉淀"),
+  "Report publish surface must expose manual knowledge distillation entry"
+);
+
+check(
+  "prototype excludes Memory Index API",
+  !app.includes("Memory Index API") && !api.includes("Memory Index API") && !i18n.includes("Memory Index API"),
+  "V0 must not expose a Memory Index API in the prototype"
+);
+
+check(
+  "prototype excludes raw signal Git export feature",
+  !app.includes("raw signals to Git") && !i18n.includes("raw signals to Git"),
+  "V0 must not present raw signal export to Git as a feature"
+);
+
+check(
   "docs state two primary input lanes",
   docs.includes("Member weekly report pushes") &&
     docs.includes("Default-shared badcase and idea signals"),

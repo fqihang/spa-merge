@@ -3,6 +3,9 @@
 ## 2026-05-26
 
 - Designed the Topic Domain knowledge repo direction: Merge Portal DB remains the workflow state source while one Git repo per Domain stores only published weekly reports and reviewed Topic/Domain memory. Weekly report publish enqueues asynchronous Git submit tasks, signals/drafts/proposals do not enter Git, Knowledge Distillation is manually triggered by Topic PICs after publish, Domain PIC gets a Knowledge Audit page with 30-day stale Topic warnings, and SPA syncs Domain repo files directly with simple directory filtering instead of a Memory Index API.
+- Implemented the V0 Domain Knowledge Repo path for Merge Portal: published reports enqueue asynchronous Git submit tasks, Knowledge Audit exposes queue state, Topic PICs manually start knowledge distillation, and Domain PICs can approve Domain memory candidates.
+- Preserved the product constraint that raw signals, drafts, proposals, and local SPA private material do not enter Git.
+- Added SPA-side Domain Git repo filtering so local memory sync can include Domain memory, ongoing Topic current memory, and recent report history without a Memory Index API.
 
 ## 2026-05-25
 

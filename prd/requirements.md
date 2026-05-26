@@ -1409,6 +1409,7 @@ Acceptance criteria:
 - Domain PIC should have a Knowledge Audit page showing distillation history, Domain memory candidate review, related Git submit tasks, and a warning icon/tip for ongoing Topics that have no knowledge distillation in more than 30 days. The product should not automate the offline reminder workflow between Domain PIC and Topic PIC in V0.
 - SPA synchronization should be simple file sync from the Domain Git repo with directory filtering, not a Memory Index API. SPA should include `domain-memory/`, ongoing Topic `current/`, recent Topic history, and optionally recent `weekly-index/`, while excluding `archive/`, inactive/completed Topic directories, and older history outside the retention window. Synced local memory should preserve provenance such as repo URL, commit, file path, product line, Domain, Topic, and synced time.
 - V0 must preserve a clear privacy boundary: raw personal Leads, private notes, chat transcripts, and unapproved Project artifacts stay local by default.
+- Implementation note (2026-05-26): V0 uses a local prototype queue and fixture-backed Git submit tasks. Git commit execution remains asynchronous and auditable; foreground report publish success is Portal visibility plus queued task creation.
 
 Reference:
 
