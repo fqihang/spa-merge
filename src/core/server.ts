@@ -74,6 +74,7 @@ import { SeaTalkConnector } from "./seatalk";
 import { SeaTalkLaterIntegrationWorker } from "./seatalk-later";
 import { ArchiveService } from "./services/archive-service";
 import { ArtifactService } from "./services/artifact-service";
+import { ActionRunService } from "./services/action-run-service";
 import { buildCaptureCenterSummary } from "./services/capture-center-service";
 import { CaptureIngestionService } from "./services/capture-ingestion-service";
 import { PetNotificationService } from "./services/pet-notification-service";
@@ -2477,15 +2478,28 @@ export function createServer(store = new MemoryStore()) {
   });
 
   app.post("/topics/:name/report-highlight", async (request, response, next) => {
+    const actionRuns = new ActionRunService(store);
+    let actionRunId: string | undefined;
+    let selectedSignalCount = 0;
+    const topicName = request.params.name;
     try {
       const input = topicReportHighlightSchema.parse(request.body);
-      const topicName = request.params.name;
       const latestSignals = buildLatestTopicSignals(store.listThreads({ limit: 500 }), topicName);
       const selectedSignals = input.signal_ids.length
         ? latestSignals.filter((signal) => input.signal_ids.includes(signal.id))
         : latestSignals;
+      selectedSignalCount = selectedSignals.length;
       const previousReport = input.previous_report_id ? store.getWeeklyReport(input.previous_report_id) : undefined;
       const selected = selectChatProvider(store);
+      const actionRun = actionRuns.start({
+        action_key: "topic.ai_highlight",
+        target_ref: `topic:${topicName}`,
+        agent_id: "topic-report-editor-agent",
+        runtime_id: "model-api-provider",
+        skill_ids: ["topic-ai-highlight"],
+        input_summary: `Highlight ${selectedSignals.length} signal(s) for ${topicName}`
+      });
+      actionRunId = actionRun.id;
       let run = buildHighlightFallbackRun(selectedSignals, selected.reason ?? "provider_not_configured", { provider: selected.provider });
 
       if (selected.configured && selectedSignals.length > 0) {
@@ -2513,11 +2527,24 @@ export function createServer(store = new MemoryStore()) {
         }
       }
 
+      actionRuns.succeed(actionRun.id, {
+        result_ref: `topic:${topicName}`,
+        compact_trace: [
+          `Selected ${selectedSignals.length} signal(s)`,
+          run.source === "llm" ? "AI highlight completed" : `Fallback highlight: ${run.reason ?? "provider unavailable"}`
+        ],
+        advanced_diagnostics: { highlight_run_id: run.run_id, source: run.source, reason: run.reason }
+      });
       response.json({
         run,
         signals: applyTopicSignalHighlights(latestSignals, run)
       });
     } catch (error) {
+      if (actionRunId) {
+        actionRuns.fail(actionRunId, error instanceof Error ? error.message : "topic_ai_highlight_failed", {
+          compact_trace: [`Selected ${selectedSignalCount} signal(s)`, "AI highlight failed", "Fallback result returned when available"]
+        });
+      }
       next(error);
     }
   });

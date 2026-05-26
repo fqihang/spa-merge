@@ -76,4 +76,29 @@ describe("Brain agent API", () => {
       expect(body.runs[0]?.target_ref).toBe("lead:one");
     });
   });
+
+  it("records ActionRun for topic AI highlight", async () => {
+    await withBrainApi(async ({ baseUrl, store }) => {
+      store.createThread({
+        type: "idea",
+        title: "Metrics admin launch",
+        description: "Metrics admin workbench shipped.",
+        classification_tags: ["Metrics"],
+        knowledge_tags: []
+      });
+
+      const response = await fetch(`${baseUrl}/topics/${encodeURIComponent("Metrics")}/report-highlight`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ signal_ids: [] })
+      });
+      expect(response.ok).toBe(true);
+
+      const runs = store.listActionRuns({ action_key: "topic.ai_highlight", target_ref: "topic:Metrics" });
+      expect(runs[0]).toMatchObject({
+        agent_id: "topic-report-editor-agent",
+        status: "succeeded"
+      });
+    });
+  });
 });
