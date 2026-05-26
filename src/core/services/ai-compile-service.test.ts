@@ -212,4 +212,37 @@ describe("AiCompileService lean lead distribution", () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("records ActionRun state for lead distribution compile failures", async () => {
+    const { dir, store } = makeStore();
+    try {
+      store.updateBrainConfig({
+        openai: {
+          base_url: "https://brain.test/v1",
+          api_key: "",
+          model: "vision-test",
+          enabled: true
+        }
+      });
+      const lead = store.createLead({
+        source: "im:telegram",
+        content: "Captured photo from telegram",
+        summary: "Captured photo from telegram",
+        meta: { modality: "image" }
+      });
+      const service = new AiCompileService(store);
+
+      await service.prepareLeadDistributionCompile(lead.id);
+
+      const runs = store.listActionRuns({ action_key: "lead.compile", target_ref: `lead:${lead.id}` });
+      expect(runs[0]).toMatchObject({
+        agent_id: "inbox-compile-agent",
+        status: "failed"
+      });
+      expect(runs[0]?.compact_trace.join(" ")).toContain("technical failure");
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

@@ -6,6 +6,7 @@ import { runOpenAICompatibleChatCompletion } from "../brain";
 import type { OpenAICompatibleChatMessage } from "../brain";
 import type { MemoryStore } from "../db";
 import { coreLogger, timedFields } from "../diagnostics";
+import { ActionRunService } from "./action-run-service";
 
 interface SelectedBrainProvider {
   provider: BrainProvider;
@@ -79,6 +80,15 @@ export class AiCompileService {
       return lead;
     }
 
+    const actionRuns = new ActionRunService(this.store);
+    const actionRun = actionRuns.start({
+      action_key: "lead.compile",
+      target_ref: `lead:${leadId}`,
+      agent_id: "inbox-compile-agent",
+      runtime_id: "model-api-provider",
+      skill_ids: ["source-normalize", "modality-understand", "route-transform", "materialize-trace"],
+      input_summary: lead.summary || lead.content || "Lead compile"
+    });
     const selected = this.selectChatProvider();
     if (!selected.configured) {
       coreLogger.warn(
@@ -86,6 +96,13 @@ export class AiCompileService {
         "lead_distribution.skipped",
         timedFields(startedAt, { lead_id: leadId, provider: selected.provider, reason: selected.reason ?? "provider_not_configured" })
       );
+      actionRuns.fail(actionRun.id, selected.reason ?? "provider_not_configured", {
+        compact_trace: ["Normalize: lead source preserved", "Understand: technical failure", "Result: kept as retryable Lead"],
+        advanced_diagnostics: {
+          provider: selected.provider,
+          provider_reason: selected.reason ?? "provider_not_configured"
+        }
+      });
       return this.store.updateLead(lead.id, {
         meta: {
           ...lead.meta,
@@ -115,6 +132,13 @@ export class AiCompileService {
           "lead_distribution.invalid_json",
           timedFields(startedAt, { lead_id: leadId, provider: config.provider, model: result.model })
         );
+        actionRuns.fail(actionRun.id, "invalid_llm_json", {
+          compact_trace: ["Normalize: lead source preserved", "Understand: source content analyzed", "Route+Transform: invalid model JSON", "Result: kept as retryable Lead"],
+          advanced_diagnostics: {
+            provider: config.provider,
+            model: result.model
+          }
+        });
         return this.store.updateLead(lead.id, {
           meta: {
             ...lead.meta,
@@ -146,6 +170,20 @@ export class AiCompileService {
           target_type: normalizedCompile.target_type
         })
       );
+      actionRuns.succeed(actionRun.id, {
+        result_ref: `lead:${leadId}`,
+        compact_trace: [
+          "Normalize: lead source preserved",
+          "Understand: source content analyzed",
+          "Route+Transform: target decision stored",
+          "Materialize: artifact creation prepared"
+        ],
+        advanced_diagnostics: {
+          provider: config.provider,
+          model: result.model,
+          target_type: normalizedCompile.target_type
+        }
+      });
       return this.store.updateLead(lead.id, {
         summary: normalizedCompile.title || lead.summary,
         knowledge_tags: normalizeCompileTags([...lead.knowledge_tags, ...normalizedCompile.knowledge_tags, normalizedCompile.target_type]),
@@ -171,6 +209,12 @@ export class AiCompileService {
         timedFields(startedAt, { lead_id: leadId, provider: selected.provider }),
         error
       );
+      actionRuns.fail(actionRun.id, error instanceof Error ? error.message : "lead_distribution_compile_failed", {
+        compact_trace: ["Normalize: lead source preserved", "Understand: technical failure", "Result: kept as retryable Lead"],
+        advanced_diagnostics: {
+          provider: selected.provider
+        }
+      });
       return this.store.updateLead(lead.id, {
         meta: {
           ...lead.meta,
