@@ -102,6 +102,10 @@ import {
 } from "./metrics-api";
 import {
   contributorRouteKey,
+  createMemberRoleReportTemplate,
+  defaultPicMergePrompt,
+  getTopicReportTemplateFamily,
+  normalizeTemplateRoleKey,
   normalizeContributorKey,
   normalizeTopicGroupKey,
   parseTopicReportTemplate,
@@ -122,7 +126,8 @@ import type {
   TopicGroup,
   TopicLifecycleStatus,
   TopicLevel,
-  TopicContributor
+  TopicContributor,
+  TopicMemberRoleReportTemplate
 } from "./types";
 
 type Surface = "desk" | "reports" | "metrics" | "docs" | "topicSetup" | "superAdmin" | "knowledgeAudit" | "account";
@@ -4334,6 +4339,9 @@ type TopicGroupDraft = {
   templateRawText: string;
   templateMarkdown: string;
   templatePrompt: string;
+  picMergePrompt: string;
+  memberRoleTemplates: TopicMemberRoleReportTemplate[];
+  selectedRoleTemplateId: string;
 };
 
 const topicLevelOrder: TopicLevel[] = ["L1", "L2", "L3"];
@@ -4564,6 +4572,7 @@ function TopicGroupAdmin({
         name: m.name.trim() || m.key,
         email: m.email?.trim(),
         jobFunction: m.jobFunction?.trim(),
+        templateRoleKey: normalizeTemplateRoleKey(m.templateRoleKey ?? m.jobFunction ?? (m.role === "pic" ? "member" : m.role)),
         active: true
       }))
       .filter((m) => m.key || m.name || m.email || m.jobFunction || m.topicKey);
@@ -4577,6 +4586,28 @@ function TopicGroupAdmin({
       .map((item) => item.trim())
       .filter(Boolean);
     const oldKey = selectedGroup.key;
+    const templateUpdatedAt = new Date().toISOString();
+    const savedTemplateFamily = {
+      picOutput: {
+        sourceFileName: draft.templateSourceFileName || selectedGroup.reportTemplate?.sourceFileName,
+        rawText: draft.templateRawText,
+        markdown: draft.templateMarkdown,
+        prompt: draft.templatePrompt,
+        updatedAt: templateUpdatedAt
+      },
+      picMergePrompt: draft.picMergePrompt.trim() || defaultPicMergePrompt(draft.name.trim() || nextKey),
+      aiMergeSkillId: "skill.topic_report_merge" as const,
+      memberRoleTemplates: draft.memberRoleTemplates.map((template) => ({
+        ...template,
+        roleKey: normalizeTemplateRoleKey(template.roleKey),
+        label: template.label.trim() || template.roleKey,
+        markdown: template.markdown.trim(),
+        rawText: template.rawText,
+        prompt: template.prompt,
+        updatedAt: template.updatedAt || templateUpdatedAt
+      })),
+      updatedAt: templateUpdatedAt
+    };
     const nextGroup: TopicGroup = {
       ...selectedGroup,
       key: nextKey,
@@ -4591,16 +4622,8 @@ function TopicGroupAdmin({
       contributors: nextContributors,
       description: draft.description.trim(),
       mergeTargetKey: nextParentKey,
-      reportTemplate:
-        draft.templateMarkdown || draft.templatePrompt || draft.templateRawText
-          ? {
-              sourceFileName: draft.templateSourceFileName || selectedGroup.reportTemplate?.sourceFileName,
-              rawText: draft.templateRawText,
-              markdown: draft.templateMarkdown,
-              prompt: draft.templatePrompt,
-              updatedAt: selectedGroup.reportTemplate?.updatedAt ?? new Date().toISOString()
-            }
-          : undefined
+      reportTemplate: savedTemplateFamily.picOutput,
+      reportTemplateFamily: savedTemplateFamily
     };
     const persistenceResult = onGroupsChange((current) => {
       const renamed = isPendingCreatedGroup
@@ -4721,10 +4744,42 @@ function TopicGroupAdmin({
       ...current,
       contributors: [
         ...current.contributors,
-        { id: `mem-${Date.now()}`, key: "", name: "", role: "member", active: true }
+        { id: `mem-${Date.now()}`, key: "", name: "", role: "member", templateRoleKey: "member", active: true }
       ]
     }));
     setNotice({ key: "admin.notice.memberAdded" });
+  }
+
+  function addRoleTemplateDraft() {
+    const roleKey = nextRoleTemplateKey(draft.memberRoleTemplates);
+    setDraft((current) => ({
+      ...current,
+      selectedRoleTemplateId: `role-template-${roleKey}`,
+      memberRoleTemplates: [
+        ...current.memberRoleTemplates,
+        createMemberRoleReportTemplate({
+          roleKey,
+          label: `Role ${current.memberRoleTemplates.length + 1}`,
+          rawText: `${draft.name || "Topic"} Role Update\nProgress\nEvidence\nRisks`
+        })
+      ]
+    }));
+  }
+
+  function updateRoleTemplateDraft(id: string, patch: Partial<TopicMemberRoleReportTemplate>) {
+    setDraft((current) => ({
+      ...current,
+      memberRoleTemplates: current.memberRoleTemplates.map((template) =>
+        template.id === id
+          ? {
+              ...template,
+              ...patch,
+              roleKey: patch.roleKey === undefined ? template.roleKey : patch.roleKey,
+              updatedAt: new Date().toISOString()
+            }
+          : template
+      )
+    }));
   }
 
   function removeDraftMember(index: number) {
@@ -5098,6 +5153,7 @@ function TopicGroupAdmin({
                     <span>{t("admin.contributors.email")}</span>
                     <span>{t("admin.contributors.memberKey")}</span>
                     <span>{t("admin.contributors.role")}</span>
+                    <span>{t("admin.contributors.templateRole")}</span>
                     <span>{t("admin.contributors.jobFunction")}</span>
                     <span>{t("admin.contributors.pushRoute")}</span>
                     <span>{t("admin.contributors.action")}</span>
@@ -5130,6 +5186,17 @@ function TopicGroupAdmin({
                           <option value="pic">PIC</option>
                           <option value="member">{t("admin.contributors.member")}</option>
                           <option value="subtopic">{t("admin.contributors.subtopic")}</option>
+                        </select>
+                        <select
+                          aria-label={t("admin.memberTemplateRole.aria")}
+                          value={member.templateRoleKey ?? member.jobFunction ?? (member.role === "pic" ? "member" : member.role)}
+                          onChange={(e) => updateDraftMember(index, { templateRoleKey: e.target.value })}
+                        >
+                          {draft.memberRoleTemplates.map((template) => (
+                            <option key={template.id} value={template.roleKey}>
+                              {template.label}
+                            </option>
+                          ))}
                         </select>
                         <input
                           aria-label={t("admin.memberJobFunction.aria")}
@@ -5179,8 +5246,8 @@ function TopicGroupAdmin({
               <section className="topic-settings-card template-section">
                 <div className="member-key-head">
                   <div>
-                    <h3>{t("admin.template.title")}</h3>
-                    <p>{t("admin.template.description")}</p>
+                    <h3>{t("admin.template.family.title")}</h3>
+                    <p>{t("admin.template.family.description")}</p>
                   </div>
                   <div className="template-actions">
                     <label className="secondary-button template-upload-button">
@@ -5188,7 +5255,7 @@ function TopicGroupAdmin({
                       {t("admin.template.upload")}
                       <input
                         accept=".md,.markdown,.txt,.text"
-                        aria-label={t("admin.template.upload.aria")}
+                        aria-label={t("admin.template.picOutput.upload.aria")}
                         className="template-upload-input"
                         onChange={importTemplateFile}
                         type="file"
@@ -5202,34 +5269,75 @@ function TopicGroupAdmin({
                 </div>
                 {draft.templateSourceFileName && (
                   <div className="template-source-file">
-                    {t("admin.template.sourceFile", { name: draft.templateSourceFileName })}
+                    {t("admin.template.picOutput.sourceFile", { name: draft.templateSourceFileName })}
                   </div>
                 )}
                 <div className="template-grid">
                   <label>
-                    <span>{t("admin.template.raw")}</span>
+                    <span>{t("admin.template.picOutput.raw")}</span>
                     <textarea
-                      aria-label={t("admin.template.raw")}
+                      aria-label={t("admin.template.picOutput.raw")}
                       value={draft.templateRawText}
                       onChange={(e) => setDraft({ ...draft, templateRawText: e.target.value })}
                     />
                   </label>
                   <label>
-                    <span>{t("admin.template.markdown")}</span>
+                    <span>{t("admin.template.picOutput.markdown")}</span>
                     <textarea
-                      aria-label={t("admin.template.markdown")}
+                      aria-label={t("admin.template.picOutput.markdown")}
                       value={draft.templateMarkdown}
                       onChange={(e) => setDraft({ ...draft, templateMarkdown: e.target.value })}
                     />
                   </label>
                   <label className="template-prompt-field">
-                    <span>{t("admin.template.prompt")}</span>
+                    <span>{t("admin.template.picOutput.prompt")}</span>
                     <textarea
-                      aria-label={t("admin.template.prompt")}
+                      aria-label={t("admin.template.picOutput.prompt")}
                       value={draft.templatePrompt}
                       onChange={(e) => setDraft({ ...draft, templatePrompt: e.target.value })}
                     />
                   </label>
+                  <label className="template-prompt-field">
+                    <span>{t("admin.template.mergePrompt")}</span>
+                    <textarea
+                      aria-label={t("admin.template.mergePrompt")}
+                      value={draft.picMergePrompt}
+                      onChange={(e) => setDraft({ ...draft, picMergePrompt: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="member-role-template-editor">
+                  <div className="topic-settings-card-head">
+                    <div>
+                      <h4>{t("admin.template.roleTemplates.title")}</h4>
+                      <p>{t("admin.template.roleTemplates.description")}</p>
+                    </div>
+                    <button className="secondary-button" onClick={addRoleTemplateDraft} type="button">
+                      <Plus size={15} />
+                      {t("admin.template.roleTemplates.add")}
+                    </button>
+                  </div>
+                  <div className="role-template-list">
+                    {draft.memberRoleTemplates.map((template) => (
+                      <div className="role-template-row" key={template.id}>
+                        <input
+                          aria-label={t("admin.template.roleTemplates.key")}
+                          value={template.roleKey}
+                          onChange={(event) => updateRoleTemplateDraft(template.id, { roleKey: event.target.value })}
+                        />
+                        <input
+                          aria-label={t("admin.template.roleTemplates.label")}
+                          value={template.label}
+                          onChange={(event) => updateRoleTemplateDraft(template.id, { label: event.target.value })}
+                        />
+                        <textarea
+                          aria-label={t("admin.template.roleTemplates.markdown")}
+                          value={template.markdown}
+                          onChange={(event) => updateRoleTemplateDraft(template.id, { markdown: event.target.value })}
+                        />
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </section>
               {pendingRemoveMemberIndex !== null && draft.contributors[pendingRemoveMemberIndex] && (
@@ -5707,6 +5815,7 @@ function StatusPill({ label, value, tone }: { label: string; value: number; tone
 // ─── Pure helpers ─────────────────────────────────────────────────────────────
 
 function toTopicGroupDraft(group: TopicGroup, groups: TopicGroup[]): TopicGroupDraft {
+  const family = getTopicReportTemplateFamily(group);
   return {
     key: group.key,
     name: group.name,
@@ -5718,10 +5827,13 @@ function toTopicGroupDraft(group: TopicGroup, groups: TopicGroup[]): TopicGroupD
     description: group.description,
     mergeTargetKey: group.mergeTargetKey ?? "",
     cadence: group.cadence,
-    templateSourceFileName: group.reportTemplate?.sourceFileName ?? "",
-    templateRawText: group.reportTemplate?.rawText ?? "",
-    templateMarkdown: group.reportTemplate?.markdown ?? "",
-    templatePrompt: group.reportTemplate?.prompt ?? ""
+    templateSourceFileName: family.picOutput.sourceFileName ?? "",
+    templateRawText: family.picOutput.rawText,
+    templateMarkdown: family.picOutput.markdown,
+    templatePrompt: family.picOutput.prompt,
+    picMergePrompt: family.picMergePrompt,
+    memberRoleTemplates: family.memberRoleTemplates.map((template) => ({ ...template })),
+    selectedRoleTemplateId: family.memberRoleTemplates[0]?.id ?? ""
   };
 }
 
@@ -5741,8 +5853,18 @@ function emptyTopicGroupDraft(): TopicGroupDraft {
     templateSourceFileName: "",
     templateRawText: "",
     templateMarkdown: "",
-    templatePrompt: ""
+    templatePrompt: "",
+    picMergePrompt: "",
+    memberRoleTemplates: [],
+    selectedRoleTemplateId: ""
   };
+}
+
+function nextRoleTemplateKey(templates: TopicMemberRoleReportTemplate[]): string {
+  let index = templates.length + 1;
+  const existing = new Set(templates.map((template) => template.roleKey));
+  while (existing.has(`role-${index}`)) index += 1;
+  return `role-${index}`;
 }
 
 function createDomainGroup(groups: TopicGroup[], productLineKey: string): TopicGroup {

@@ -10,3 +10,6 @@ dist/
 *.sqlite-wal
 coverage/
 test-plans/runs/assets-*/
+test-plans/runs/*.json
+test-plans/runs/*.png
+test-plans/runs/

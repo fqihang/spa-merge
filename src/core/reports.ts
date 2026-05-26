@@ -1,6 +1,6 @@
 import type { EntryType, MemoryEntry, Thread, TopicReportComposerTrace, WeeklyDraft, WeeklyDraftInput, WeeklyTemplate } from "../shared/types";
 import { addDays, fromDateInputValue, toDateInputValue } from "./date";
-import { inferTemplateEntryTypes } from "./weekly";
+import { inferTemplateEntryTypes, normalizeWeeklyTemplateFormat, parseWeeklyTemplateImport } from "./weekly";
 
 const typeHeadings: Record<EntryType, string> = {
   progress: "本周进展",
@@ -29,6 +29,39 @@ export function buildWeeklyDraft(input: WeeklyDraftInput, entries: MemoryEntry[]
     selected_signal_ids: selectedThreadIds,
     focus_notes_push_signal: focusNotesPushSignal
   };
+
+  if (input.portalMemberTemplate?.markdown.trim()) {
+    const parsed = parseWeeklyTemplateImport({
+      source_type: "markdown",
+      name: input.portalMemberTemplate.label,
+      content: input.portalMemberTemplate.markdown
+    });
+    const spaFormat = normalizeWeeklyTemplateFormat(parsed.spa_format, input.portalMemberTemplate.label);
+    return buildTemplatedWeeklyDraft(
+      input,
+      entries,
+      {
+        id: `portal-${input.portalMemberTemplate.role_key}`,
+        created_at: new Date(0).toISOString(),
+        updated_at: new Date(0).toISOString(),
+        name: input.portalMemberTemplate.label,
+        description: `Portal canonical member role template: ${input.portalMemberTemplate.role_key}`,
+        source_type: "markdown",
+        raw_content: input.portalMemberTemplate.markdown,
+        spa_format: { ...spaFormat, title: input.portalMemberTemplate.label },
+        parse_status: "parsed",
+        parse_notes: "Resolved from Merge Portal route-key metadata.",
+        status: "active"
+      },
+      weekStart,
+      weekEnd,
+      sourceIds,
+      selectedThreads,
+      focusNotes,
+      focusNotesPushSignal,
+      composerTrace
+    );
+  }
 
   if (template) {
     return buildTemplatedWeeklyDraft(input, entries, template, weekStart, weekEnd, sourceIds, selectedThreads, focusNotes, focusNotesPushSignal, composerTrace);

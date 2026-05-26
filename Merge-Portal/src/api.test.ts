@@ -29,8 +29,15 @@ describe("Merge Portal API contract", () => {
       topic_name: "Payment Processing",
       member_key: "jenson",
       member_name: "Jenson",
+      report_template_binding: {
+        source: "topic_template_family",
+        ai_merge_skill_id: "skill.topic_report_merge",
+        member_role_template_key: "member",
+        warnings: []
+      },
       source: "portal_api"
     });
+    expect(preview.topic_meta.report_template_binding?.member_role_template_markdown).toContain("## Progress");
   });
 
   it("rejects unknown shortcut route keys instead of fabricating metadata", () => {

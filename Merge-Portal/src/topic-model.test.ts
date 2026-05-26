@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { TopicGroup } from "./types";
 import {
+  createDefaultTopicReportTemplateFamily,
+  createMemberRoleReportTemplate,
   contributorRouteKey,
+  getTopicReportTemplateFamily,
   parseTopicReportTemplate,
+  resolveContributorReportTemplateBinding,
   syncSubtopicContributors,
   validateParentChange
 } from "./topic-model";
@@ -115,5 +119,74 @@ describe("Topic model helpers", () => {
     expect(parsed.markdown).toContain("## Progress");
     expect(parsed.prompt).toContain("Payment Processing");
     expect(parsed.prompt).toContain("payment success rate");
+  });
+
+  it("creates a Topic template family with PIC output, merge prompt, and role templates", () => {
+    const family = createDefaultTopicReportTemplateFamily({
+      topicName: "Payment Processing",
+      metrics: ["payment success rate"]
+    });
+
+    expect(family.picOutput.markdown).toContain("# Payment Processing Report");
+    expect(family.picMergePrompt).toContain("merge member reports into the PIC output template");
+    expect(family.memberRoleTemplates.map((template) => template.roleKey)).toEqual(["member", "subtopic"]);
+    expect(family.aiMergeSkillId).toBe("skill.topic_report_merge");
+  });
+
+  it("resolves contributor template binding by explicit role key then contributor role", () => {
+    const family = createDefaultTopicReportTemplateFamily({ topicName: "Risk" });
+    const contributor = {
+      id: "mem-data",
+      key: "data-owner",
+      name: "Data Owner",
+      role: "member" as const,
+      templateRoleKey: "data",
+      active: true
+    };
+    const enrichedFamily = {
+      ...family,
+      memberRoleTemplates: [
+        ...family.memberRoleTemplates,
+        createMemberRoleReportTemplate({
+          roleKey: "data",
+          label: "Data",
+          rawText: "Data update\nMetric anomalies\nEvidence links"
+        })
+      ]
+    };
+
+    const binding = resolveContributorReportTemplateBinding(enrichedFamily, contributor);
+
+    expect(binding.source).toBe("topic_template_family");
+    expect(binding.member_role_template_key).toBe("data");
+    expect(binding.member_role_template_markdown).toContain("## Metric anomalies");
+    expect(binding.warnings).toEqual([]);
+  });
+
+  it("falls back to legacy reportTemplate as PIC output and warns on missing member role template", () => {
+    const group: TopicGroup = {
+      ...hierarchyFixture[1],
+      reportTemplate: parseTopicReportTemplate({
+        rawText: "Legacy Weekly\nProgress\nRisks",
+        topicName: "Risk"
+      }),
+      contributors: [
+        {
+          id: "mem-risk",
+          key: "risk-owner",
+          name: "Risk Owner",
+          role: "member",
+          templateRoleKey: "risk",
+          active: true
+        }
+      ]
+    };
+
+    const family = getTopicReportTemplateFamily(group);
+    const binding = resolveContributorReportTemplateBinding(family, group.contributors[0]);
+
+    expect(family.picOutput.markdown).toContain("# Legacy Weekly");
+    expect(binding.source).toBe("missing_role_template");
+    expect(binding.warnings).toContain("No member role template exists for risk.");
   });
 });

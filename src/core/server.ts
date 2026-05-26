@@ -204,6 +204,14 @@ const weeklyDraftSchema = z.object({
       ai_highlight_source: z.enum(["llm", "fallback"]).optional(),
       submit_checks: z.array(z.object({ code: z.string(), level: z.enum(["warning", "blocking"]), message: z.string() })).optional()
     })
+    .optional(),
+  portalMemberTemplate: z
+    .object({
+      role_key: z.string(),
+      label: z.string(),
+      markdown: z.string(),
+      source: z.enum(["topic_template_family", "legacy_pic_output_only"])
+    })
     .optional()
 });
 
@@ -306,7 +314,11 @@ const projectTopicKeySchema = z
     enabled: z.boolean().optional(),
     merge_trigger: z.boolean().optional(),
     merge_target_key: z.string().optional(),
-    push_route_key: z.string().optional()
+    push_route_key: z.string().optional(),
+    portal_topic_meta: z.custom<MergePortalTopicMeta>(
+      (value) => Boolean(value && typeof value === "object" && !Array.isArray(value)),
+      "Expected Merge Portal topic metadata object"
+    ).optional()
   })
   .strict();
 
@@ -3121,7 +3133,8 @@ async function acceptMergePortalPair(store: MemoryStore, routeKey: string): Prom
     enabled: true,
     merge_trigger: true,
     merge_target_key: topicMeta.merge_target_key ?? topicMeta.parent_key,
-    push_route_key: topicMeta.route_key
+    push_route_key: topicMeta.route_key,
+    portal_topic_meta: topicMeta
   };
 
   const topicKey = preview.existing_topic_key

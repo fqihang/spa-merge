@@ -1355,15 +1355,16 @@ export class MemoryStore {
       enabled: input.enabled ?? true,
       merge_trigger: input.merge_trigger ?? false,
       merge_target_key: input.merge_target_key?.trim() || undefined,
-      push_route_key: normalizePushRouteKey(input.push_route_key)
+      push_route_key: normalizePushRouteKey(input.push_route_key),
+      portal_topic_meta: input.portal_topic_meta
     };
 
     this.db
       .prepare(
         `INSERT INTO project_topic_keys (
-          id, project_id, created_at, updated_at, key, label, kind, match_type, enabled, merge_trigger, merge_target_key, push_route_key
+          id, project_id, created_at, updated_at, key, label, kind, match_type, enabled, merge_trigger, merge_target_key, push_route_key, portal_topic_meta_json
         ) VALUES (
-          @id, @project_id, @created_at, @updated_at, @key, @label, @kind, @match_type, @enabled, @merge_trigger, @merge_target_key, @push_route_key
+          @id, @project_id, @created_at, @updated_at, @key, @label, @kind, @match_type, @enabled, @merge_trigger, @merge_target_key, @push_route_key, @portal_topic_meta_json
         )`
       )
       .run({
@@ -1371,7 +1372,8 @@ export class MemoryStore {
         enabled: record.enabled ? 1 : 0,
         merge_trigger: record.merge_trigger ? 1 : 0,
         merge_target_key: record.merge_target_key ?? null,
-        push_route_key: record.push_route_key ?? null
+        push_route_key: record.push_route_key ?? null,
+        portal_topic_meta_json: record.portal_topic_meta ? JSON.stringify(record.portal_topic_meta) : null
       });
 
     return this.listProjectTopicKeys(project.id).find((item) => item.id === record.id) as ProjectTopicKey;
@@ -1393,7 +1395,8 @@ export class MemoryStore {
       enabled: patch.enabled ?? existing.enabled,
       merge_trigger: patch.merge_trigger ?? existing.merge_trigger,
       merge_target_key: patch.merge_target_key === undefined ? existing.merge_target_key : patch.merge_target_key.trim() || undefined,
-      push_route_key: patch.push_route_key === undefined ? existing.push_route_key : normalizePushRouteKey(patch.push_route_key)
+      push_route_key: patch.push_route_key === undefined ? existing.push_route_key : normalizePushRouteKey(patch.push_route_key),
+      portal_topic_meta: patch.portal_topic_meta === undefined ? existing.portal_topic_meta : patch.portal_topic_meta
     };
 
     this.db
@@ -1407,7 +1410,8 @@ export class MemoryStore {
               enabled = @enabled,
               merge_trigger = @merge_trigger,
               merge_target_key = @merge_target_key,
-              push_route_key = @push_route_key
+              push_route_key = @push_route_key,
+              portal_topic_meta_json = @portal_topic_meta_json
           WHERE id = @id AND project_id = @project_id`
       )
       .run({
@@ -1415,7 +1419,8 @@ export class MemoryStore {
         enabled: updated.enabled ? 1 : 0,
         merge_trigger: updated.merge_trigger ? 1 : 0,
         merge_target_key: updated.merge_target_key ?? null,
-        push_route_key: updated.push_route_key ?? null
+        push_route_key: updated.push_route_key ?? null,
+        portal_topic_meta_json: updated.portal_topic_meta ? JSON.stringify(updated.portal_topic_meta) : null
       });
 
     return this.listProjectTopicKeys(projectId).find((item) => item.id === keyId) as ProjectTopicKey;
@@ -3035,6 +3040,7 @@ export class MemoryStore {
         merge_trigger INTEGER NOT NULL DEFAULT 0,
         merge_target_key TEXT,
         push_route_key TEXT,
+        portal_topic_meta_json TEXT,
         UNIQUE(project_id, key)
       );
 
@@ -3708,6 +3714,7 @@ export class MemoryStore {
     this.ensureColumn("weekly_reports", "focus_notes_push_signal", "INTEGER NOT NULL DEFAULT 0");
     this.ensureColumn("weekly_reports", "composer_trace_json", "TEXT NOT NULL DEFAULT '{}'");
     this.ensureColumn("project_topic_keys", "push_route_key", "TEXT");
+    this.ensureColumn("project_topic_keys", "portal_topic_meta_json", "TEXT");
     this.ensureColumn("whiteboards", "folder_path", "TEXT NOT NULL DEFAULT 'Myworks'");
     this.ensureColumn("seatalk_later_config", "self_chat_enabled", "INTEGER NOT NULL DEFAULT 0");
     this.ensureColumn("seatalk_later_config", "self_chat_conversation_id", "TEXT");

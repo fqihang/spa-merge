@@ -1,6 +1,7 @@
 import { feedbacks, pushes, topicGroups } from "./data";
 import { createPortalRequestId, PortalApiError, recordPortalEvent, type PortalErrorCode } from "./portal-events";
 import { createMergePortalRouteKey, isMergePortalRouteKey } from "./route-key";
+import { resolveContributorReportTemplateBinding } from "./topic-model";
 import {
   createContributionRevision,
   createTopicFeedback,
@@ -416,6 +417,7 @@ function buildTopicMeta(binding: RouteBinding): MergePortalTopicMeta {
     contributor_count: binding.topic.memberCount,
     cadence: binding.topic.cadence,
     description: binding.topic.description,
+    report_template_binding: resolveContributorReportTemplateBinding(binding.topic, binding.contributor),
     source: "portal_api"
   };
 }

@@ -133,4 +133,30 @@ describe("weekly draft reports", () => {
     expect(draft.source_thread_ids).toEqual(["thread-1"]);
     expect(draft.focus_notes_push_signal).toBe(true);
   });
+
+  it("builds a member draft from a Portal canonical member role template", () => {
+    const draft = buildWeeklyDraft(
+      {
+        weekStart: "2026-05-11",
+        portalMemberTemplate: {
+          role_key: "data",
+          label: "Data",
+          markdown: "# Data Update\n## Metrics\n## Evidence\n## Risks",
+          source: "topic_template_family"
+        }
+      },
+      [
+        entry({ id: "1", type: "evidence", summary: "Payment success rate recovered", project: "Payment" }),
+        entry({ id: "2", type: "risk", summary: "Risk data missing for BR", project: "Payment" })
+      ]
+    );
+
+    expect(draft.title).toBe("Data 2026-05-11");
+    expect(draft.draft_markdown).toContain("# Data (2026-05-11 - 2026-05-17)");
+    expect(draft.draft_markdown).toContain("## Metrics");
+    expect(draft.draft_markdown).toContain("## Evidence");
+    expect(draft.draft_markdown).toContain("Payment success rate recovered");
+    expect(draft.draft_markdown).toContain("## Risks");
+    expect(draft.draft_markdown).toContain("Risk data missing for BR");
+  });
 });

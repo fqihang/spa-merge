@@ -30,6 +30,7 @@ import type {
   ProjectAccessToken,
   ProjectAccessTokenCreated,
   ProjectInput,
+  PortalMemberReportTemplateInput,
   ProjectTopicKey,
   ProjectTopicKeyInput,
   Thread,
@@ -384,6 +385,7 @@ function ProjectReportsPanel({
   const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
   const [knowledgeTo, setKnowledgeTo] = useState(addInputDays(currentWeekStart(), 6));
   const [templates, setTemplates] = useState<WeeklyTemplate[]>([]);
+  const [topicKeys, setTopicKeys] = useState<ProjectTopicKey[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [selectedReportId, setSelectedReportId] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
@@ -404,11 +406,32 @@ function ProjectReportsPanel({
 
   const weekReports = useMemo(() => reports.filter((report) => report.week_start === weekStart), [reports, weekStart]);
   const selectedReport = reports.find((report) => report.id === selectedReportId);
-  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const portalTemplateBinding = topicKeys
+    .map((key) => key.portal_topic_meta?.report_template_binding)
+    .find((binding) => Boolean(binding?.member_role_template_markdown));
+  const portalMemberTemplate = portalTemplateBinding?.member_role_template_markdown
+    ? {
+        role_key: portalTemplateBinding.member_role_template_key ?? "member",
+        label: portalTemplateBinding.member_role_template_label ?? "Portal Member",
+        markdown: portalTemplateBinding.member_role_template_markdown,
+        source:
+          portalTemplateBinding.source === "legacy_pic_output_only"
+            ? ("legacy_pic_output_only" as const)
+            : ("topic_template_family" as const)
+      }
+    : undefined;
+  const portalWeeklyTemplate = portalMemberTemplate ? portalMemberTemplateToWeeklyTemplate(portalMemberTemplate) : undefined;
+  const selectedTemplate =
+    portalWeeklyTemplate && selectedTemplateId === portalWeeklyTemplate.id
+      ? portalWeeklyTemplate
+      : templates.find((template) => template.id === selectedTemplateId);
   const selectedReportTemplate = templates.find((template) => template.id === selectedReport?.template_id);
   const orderedTemplates = useMemo(
-    () => (selectedTemplate ? [selectedTemplate, ...templates.filter((template) => template.id !== selectedTemplate.id)] : templates),
-    [selectedTemplate, templates]
+    () => {
+      const baseTemplates = portalWeeklyTemplate ? [portalWeeklyTemplate, ...templates] : templates;
+      return selectedTemplate ? [selectedTemplate, ...baseTemplates.filter((template) => template.id !== selectedTemplate.id)] : baseTemplates;
+    },
+    [portalWeeklyTemplate, selectedTemplate, templates]
   );
 
   useEffect(() => {
@@ -430,6 +453,23 @@ function ProjectReportsPanel({
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadProjectTopicKeys(project.id).then((items) => {
+      if (cancelled) return;
+      setTopicKeys(items);
+      const binding = items
+        .map((key) => key.portal_topic_meta?.report_template_binding)
+        .find((candidate) => Boolean(candidate?.member_role_template_markdown));
+      if (binding?.member_role_template_markdown) {
+        setSelectedTemplateId((current) => current || `portal-${binding.member_role_template_key ?? "member"}`);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [project.id]);
 
   useEffect(() => {
     setSelectedReportId((current) => {
@@ -468,7 +508,8 @@ function ProjectReportsPanel({
         knowledgeFrom,
         knowledgeTo,
         projects: input.projects?.length ? input.projects : [project.name],
-        template_id: input.template_id || selectedTemplateId || undefined
+        template_id: portalMemberTemplate ? undefined : input.template_id || selectedTemplateId || undefined,
+        portalMemberTemplate: input.portalMemberTemplate ?? portalMemberTemplate
       });
       onReportsChange((current) => upsertWeeklyReport(current, report));
       setSelectedReportId(report.id);
@@ -702,6 +743,11 @@ function ProjectReportsPanel({
               <strong>{selectedTemplate?.spa_format.sections.length ?? 0} sections</strong>
               <small>{selectedTemplate?.parse_status ?? "waiting"}</small>
             </div>
+            {portalMemberTemplate ? (
+              <div className="info-banner">
+                Portal canonical template: {portalMemberTemplate.label}. Ask the PIC to change this structure in Merge Portal.
+              </div>
+            ) : null}
           </section>
 
           <section className="weekly-report-list">
@@ -1126,6 +1172,43 @@ function RouteStatus({ route }: { route?: string }) {
       )}
     </div>
   );
+}
+
+function portalMemberTemplateToWeeklyTemplate(template: PortalMemberReportTemplateInput): WeeklyTemplate {
+  const now = new Date().toISOString();
+  const headings = template.markdown
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^#{1,6}\s+/.test(line))
+    .map((line) => line.replace(/^#{1,6}\s+/, "").trim())
+    .filter(Boolean);
+  const title = template.label || headings[0] || "Portal Member";
+  const sectionTitles = headings.slice(headings[0] === title ? 1 : 0);
+  const sections = (sectionTitles.length ? sectionTitles : ["Progress", "Evidence", "Risks"]).map((sectionTitle, index) => ({
+    id: `${template.role_key}-${index + 1}`,
+    title: sectionTitle,
+    kind: "custom",
+    prompt: "",
+    required: true
+  }));
+
+  return {
+    id: `portal-${template.role_key}`,
+    created_at: now,
+    updated_at: now,
+    name: template.label,
+    description: `Portal canonical member role template: ${template.role_key}`,
+    source_type: "markdown",
+    raw_content: template.markdown,
+    spa_format: {
+      format_version: 1,
+      title,
+      sections
+    },
+    parse_status: "parsed",
+    parse_notes: "",
+    status: "active"
+  };
 }
 
 function ProjectAccessPanel({ project }: { project: Project }) {

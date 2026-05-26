@@ -551,6 +551,7 @@ export interface ProjectTopicKey {
   merge_trigger: boolean;
   merge_target_key?: string;
   push_route_key?: string;
+  portal_topic_meta?: MergePortalTopicMeta;
 }
 
 export interface ProjectTopicKeyInput {
@@ -562,9 +563,22 @@ export interface ProjectTopicKeyInput {
   merge_trigger?: boolean;
   merge_target_key?: string;
   push_route_key?: string;
+  portal_topic_meta?: MergePortalTopicMeta;
 }
 
 export type ProjectTopicKeyPatch = Partial<ProjectTopicKeyInput>;
+
+export interface MergePortalReportTemplateBinding {
+  source: "topic_template_family" | "legacy_pic_output_only" | "missing_role_template" | "missing_pic_output";
+  family_updated_at?: string;
+  ai_merge_skill_id?: string;
+  pic_output_template_markdown?: string;
+  pic_merge_prompt?: string;
+  member_role_template_key?: string;
+  member_role_template_label?: string;
+  member_role_template_markdown?: string;
+  warnings: string[];
+}
 
 export interface MergePortalTopicMeta {
   route_key: string;
@@ -587,6 +601,7 @@ export interface MergePortalTopicMeta {
   contributor_count?: number;
   cadence?: string;
   description?: string;
+  report_template_binding?: MergePortalReportTemplateBinding;
   source: "portal_api";
 }
 
@@ -985,6 +1000,13 @@ export interface TopicReportComposerTrace {
   submit_checks?: Array<{ code: string; level: "warning" | "blocking"; message: string }>;
 }
 
+export interface PortalMemberReportTemplateInput {
+  role_key: string;
+  label: string;
+  markdown: string;
+  source: "topic_template_family" | "legacy_pic_output_only";
+}
+
 export interface WeeklyDraftInput {
   weekStart?: string;
   knowledgeFrom?: string;
@@ -996,6 +1018,7 @@ export interface WeeklyDraftInput {
   focus_notes?: string;
   focus_notes_push_signal?: boolean;
   composer_trace?: TopicReportComposerTrace;
+  portalMemberTemplate?: PortalMemberReportTemplateInput;
 }
 
 export interface WeeklyDraft {

@@ -4551,6 +4551,7 @@ textarea {
     minmax(120px, 0.8fr)
     110px
     minmax(130px, 0.8fr)
+    minmax(130px, 0.8fr)
     minmax(220px, 1.2fr)
     46px;
   min-height: 46px;
@@ -4726,6 +4727,46 @@ textarea {
   min-height: 120px;
 }
 
+.member-role-template-editor {
+  border-top: 1px solid #e2e7ef;
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+}
+
+.role-template-list {
+  display: grid;
+  gap: 10px;
+}
+
+.role-template-row {
+  background: #f8fafc;
+  border: 1px solid #e1e7f0;
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 140px minmax(160px, 0.6fr) minmax(260px, 1fr);
+  padding: 10px;
+}
+
+.role-template-row input,
+.role-template-row textarea {
+  background: #ffffff;
+  border: 1px solid #d8dee8;
+  border-radius: 8px;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  min-width: 0;
+  padding: 8px 10px;
+}
+
+.role-template-row textarea {
+  min-height: 92px;
+  resize: vertical;
+}
+
 .icon-danger-button {
   align-items: center;
   background: #fff4f3;
@@ -4828,6 +4869,7 @@ textarea {
   .skill-prompt-card,
   .topic-form-grid,
   .template-grid,
+  .role-template-row,
   .member-key-header {
     grid-template-columns: 1fr;
   }

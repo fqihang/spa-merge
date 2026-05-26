@@ -6,6 +6,15 @@ export type TopicContributorRole = "pic" | "member" | "subtopic";
 
 export type TopicLifecycleStatus = "ongoing" | "completed";
 
+export type TopicReportTemplateRoleKey =
+  | "member"
+  | "subtopic"
+  | "data"
+  | "backend"
+  | "ops"
+  | "risk"
+  | string;
+
 export type ProductLine = {
   key: string;
   name: string;
@@ -20,6 +29,7 @@ export type TopicContributor = {
   email?: string;
   role: TopicContributorRole;
   jobFunction?: string;
+  templateRoleKey?: TopicReportTemplateRoleKey;
   topicKey?: string;
   active: boolean;
 };
@@ -31,6 +41,21 @@ export type TopicReportTemplate = {
   rawText: string;
   markdown: string;
   prompt: string;
+  updatedAt: string;
+};
+
+export type TopicMemberRoleReportTemplate = TopicReportTemplate & {
+  id: string;
+  roleKey: TopicReportTemplateRoleKey;
+  label: string;
+  description?: string;
+};
+
+export type TopicReportTemplateFamily = {
+  picOutput: TopicReportTemplate;
+  picMergePrompt: string;
+  aiMergeSkillId: "skill.topic_report_merge";
+  memberRoleTemplates: TopicMemberRoleReportTemplate[];
   updatedAt: string;
 };
 
@@ -51,6 +76,7 @@ export type TopicGroup = {
   cadence: TopicCadence;
   lifecycleStatus?: TopicLifecycleStatus;
   reportTemplate?: TopicReportTemplate;
+  reportTemplateFamily?: TopicReportTemplateFamily;
   inboxStatus: {
     newReports: number;
     newSignals: number;

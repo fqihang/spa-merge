@@ -730,7 +730,6 @@ describe("Merge Portal App", () => {
     await waitFor(() => expect(screen.getByText("Metric value updated.")).toBeInTheDocument());
 
     await user.click(screen.getByRole("tab", { name: "Audit Log" }));
-
     expect(screen.getByRole("heading", { level: 3, name: "Audit Log" })).toBeInTheDocument();
     expect(screen.getAllByText("MAU").length).toBeGreaterThan(0);
     expect(screen.getByText("Metric value updated")).toBeInTheDocument();
@@ -780,7 +779,7 @@ describe("Merge Portal App", () => {
     expect(screen.getByText("At least one configured Domain is required.")).toBeInTheDocument();
   });
 
-  it("uploads and parses a weekly report template in Topic setup", async () => {
+  it("configures a Topic report template family in Topic setup", async () => {
     const { user } = renderPortal();
 
     await user.click(screen.getByRole("button", { name: "Configure Topic" }));
@@ -788,24 +787,40 @@ describe("Merge Portal App", () => {
     await user.clear(getAdminTextInput("Name"));
     await user.type(getAdminTextInput("Name"), "Payment Processing Weekly");
 
-    const uploadInput = screen.getByLabelText("Import report template file") as HTMLInputElement;
-    const templateFile = new File(["Payment Processing Weekly Update\nProgress:\nRisk evidence"], "weekly-template.md", {
+    const uploadInput = screen.getByLabelText("Import PIC output template file") as HTMLInputElement;
+    const templateFile = new File(["Payment Processing Report\nOverall judgement\nRisks"], "pic-output.md", {
       type: "text/markdown"
     });
     await user.upload(uploadInput, templateFile);
 
-    expect(screen.getAllByText("Imported file: weekly-template.md").length).toBeGreaterThan(0);
-    expect(screen.getByLabelText("Template document text")).toHaveValue(
-      "Payment Processing Weekly Update\nProgress:\nRisk evidence"
+    expect(screen.getByText("PIC output imported: pic-output.md")).toBeInTheDocument();
+    expect(screen.getByLabelText("PIC Output Template Markdown")).toHaveValue(
+      "# Payment Processing Report\n## Overall judgement\n## Risks"
     );
 
-    await user.click(screen.getByRole("button", { name: "Parse Template" }));
+    const mergePrompt = screen.getByLabelText("PIC Merge Prompt");
+    await user.clear(mergePrompt);
+    await user.type(mergePrompt, "Summarize risk evidence first and keep contributor provenance.");
 
-    expect(screen.getByText("Parsed report template prompt")).toBeInTheDocument();
-    expect(screen.getByLabelText("Parsed Markdown")).toHaveValue(
-      "# Payment Processing Weekly Update\n## Progress\n## Risk evidence"
-    );
-    expect((screen.getByLabelText("Report prompt") as HTMLTextAreaElement).value).toContain("Payment Processing");
+    await user.click(screen.getByRole("button", { name: "Add role template" }));
+    const roleKeyInputs = screen.getAllByLabelText("Role template key");
+    const roleLabelInputs = screen.getAllByLabelText("Role template label");
+    const roleMarkdownInputs = screen.getAllByLabelText("Role template Markdown");
+    await user.clear(roleKeyInputs[roleKeyInputs.length - 1]);
+    await user.type(roleKeyInputs[roleKeyInputs.length - 1], "data");
+    await user.clear(roleLabelInputs[roleLabelInputs.length - 1]);
+    await user.type(roleLabelInputs[roleLabelInputs.length - 1], "Data");
+    await user.clear(roleMarkdownInputs[roleMarkdownInputs.length - 1]);
+    await user.type(roleMarkdownInputs[roleMarkdownInputs.length - 1], "# Data Update\n## Metrics\n## Evidence");
+
+    await user.click(screen.getByRole("button", { name: "Add contributor" }));
+    const contributorTemplateRoles = screen.getAllByLabelText("Contributor template role");
+    await user.selectOptions(contributorTemplateRoles[contributorTemplateRoles.length - 1], "data");
+
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+
+    expect(screen.getByText("Saved Topic Group settings")).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue("Data").length).toBeGreaterThan(0);
   });
 
   it("persists saved Topic setup, contributor route key, and report template across a reload", async () => {
@@ -821,7 +836,7 @@ describe("Merge Portal App", () => {
     await user.type(screen.getByLabelText("Member name"), "Risk Ops PIC");
     await user.selectOptions(screen.getByLabelText("Member role"), "pic");
 
-    const uploadInput = screen.getByLabelText("Import report template file") as HTMLInputElement;
+    const uploadInput = screen.getByLabelText("Import PIC output template file") as HTMLInputElement;
     const templateFile = new File(["Risk Ops Weekly\nSignals:\nDecisions:"], "risk-ops-template.md", {
       type: "text/markdown"
     });
@@ -840,8 +855,8 @@ describe("Merge Portal App", () => {
     expect(getAdminTextInput("Name")).toHaveValue("Payment Processing Risk Ops");
     expect(screen.getByLabelText("Member name")).toHaveValue("Risk Ops PIC");
     expect(screen.getByText("merge-t-payment-processing-risk-ops-risk-ops-pic")).toBeInTheDocument();
-    expect(screen.getByLabelText("Template document text")).toHaveValue("Risk Ops Weekly\nSignals:\nDecisions:");
-    expect(screen.getByLabelText("Parsed Markdown")).toHaveValue("# Risk Ops Weekly\n## Signals\n## Decisions");
+    expect(screen.getByLabelText("PIC Output Template document text")).toHaveValue("Risk Ops Weekly\nSignals:\nDecisions:");
+    expect(screen.getByLabelText("PIC Output Template Markdown")).toHaveValue("# Risk Ops Weekly\n## Signals\n## Decisions");
   });
 
   it("keeps approved Topic memory Git task visible after returning to Knowledge Audit", async () => {
