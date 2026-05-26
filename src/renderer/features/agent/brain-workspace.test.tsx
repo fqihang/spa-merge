@@ -133,4 +133,40 @@ describe("BrainWorkspace", () => {
     expect(screen.getByText("Model API Provider")).toBeTruthy();
     expect(screen.getByRole("button", { name: /Save config/i })).toBeTruthy();
   });
+
+  it("shows failed Run recovery and collapsed advanced diagnostics", async () => {
+    api.loadBrainRuns.mockResolvedValueOnce({
+      runs: [
+        {
+          id: "run-failed",
+          created_at: "2026-05-26T00:00:00.000Z",
+          updated_at: "2026-05-26T00:00:01.000Z",
+          action_key: "lead.compile",
+          target_ref: "lead:tg_418",
+          agent_id: "inbox-compile-agent",
+          runtime_id: "codex-cli",
+          skill_ids: ["source-normalize", "modality-understand"],
+          status: "failed",
+          execution_mode: "inline",
+          trigger_source: "manual",
+          input_summary: "Telegram image lead",
+          compact_trace: ["Normalize: Telegram photo lead", "Understand: blocked by missing vision"],
+          advanced_diagnostics: { prompt_fingerprint: "abc123", stderr: "vision unavailable" },
+          error: "missing_vision_runtime"
+        }
+      ]
+    });
+    const user = userEvent.setup();
+    render(<BrainWorkspace t={createTranslator("en")} />);
+
+    await user.click(await screen.findByRole("button", { name: "Runs" }));
+
+    const runDetail = await screen.findByRole("region", { name: "Run detail" });
+    expect(within(runDetail).getByRole("heading", { name: "lead.compile" })).toBeTruthy();
+    expect(within(runDetail).getByText("missing_vision_runtime")).toBeTruthy();
+    expect(within(runDetail).getByRole("button", { name: "Retry with compatible runtime" })).toBeTruthy();
+    expect(screen.queryByText("abc123")).toBeNull();
+    await user.click(within(runDetail).getByRole("button", { name: "Advanced diagnostics" }));
+    expect(screen.getByText(/abc123/)).toBeTruthy();
+  });
 });

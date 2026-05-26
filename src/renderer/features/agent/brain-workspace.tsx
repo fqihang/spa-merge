@@ -530,18 +530,68 @@ function ModelProviderConfig({ t }: { t: Translator }) {
 }
 
 function RunsList({ runs }: { runs: ActionRun[] }) {
+  const [selectedRunId, setSelectedRunId] = useState<string | undefined>(runs[0]?.id);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs[0];
   return (
-    <div className="brain-v0-grid">
-      {runs.length === 0 ? <div className="empty-detail">No AI runs yet.</div> : null}
-      {runs.map((run) => (
-        <article className="brain-v0-card" key={run.id}>
-          <div className="brain-v0-card-head">
+    <div className="brain-v0-detail-layout">
+      <div className="brain-v0-list">
+        {runs.length === 0 ? <div className="empty-detail">No AI runs yet.</div> : null}
+        {runs.map((run) => (
+          <button
+            className={run.id === selectedRun?.id ? "brain-v0-list-item active" : "brain-v0-list-item"}
+            key={run.id}
+            type="button"
+            onClick={() => {
+              setSelectedRunId(run.id);
+              setDiagnosticsOpen(false);
+            }}
+          >
             <strong>{run.action_key}</strong>
+            <p>{run.input_summary || run.target_ref}</p>
             <span>{run.status}</span>
+          </button>
+        ))}
+      </div>
+      {selectedRun ? (
+        <section className="brain-v0-detail" aria-label="Run detail">
+          <h3>{selectedRun.action_key}</h3>
+          <p>{selectedRun.error ?? selectedRun.input_summary ?? selectedRun.target_ref}</p>
+          <div className="pipeline-strip">
+            <div>
+              <span>Target</span>
+              <strong>{selectedRun.target_ref}</strong>
+            </div>
+            <div>
+              <span>Agent</span>
+              <strong>{selectedRun.agent_id}</strong>
+            </div>
+            <div>
+              <span>Runtime</span>
+              <strong>{selectedRun.runtime_id}</strong>
+            </div>
           </div>
-          <p>{run.input_summary || run.target_ref}</p>
-        </article>
-      ))}
+          {selectedRun.status === "failed" ? (
+            <div className="info-banner warning">
+              <strong>Recovery</strong>
+              <p>This AI action failed and can be retried without overwriting the failed run.</p>
+              <button className="mini-button" type="button">
+                Retry with compatible runtime
+              </button>
+            </div>
+          ) : null}
+          <h4>User-facing trace</h4>
+          <ul className="brain-v0-trace">
+            {selectedRun.compact_trace.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <button className="mini-button" type="button" onClick={() => setDiagnosticsOpen((open) => !open)}>
+            Advanced diagnostics
+          </button>
+          {diagnosticsOpen ? <pre className="brain-v0-diagnostics">{JSON.stringify(selectedRun.advanced_diagnostics, null, 2)}</pre> : null}
+        </section>
+      ) : null}
     </div>
   );
 }
