@@ -13,6 +13,7 @@ import {
   renderPublishedReportManifest,
   renderPublishedReportMarkdown,
   renderWeeklyIndexMarkdown,
+  shouldWarnStaleDistillation,
   topicKnowledgeBasePath
 } from "./topic-knowledge";
 import type { PublishedReport, TopicGroup } from "./types";
@@ -261,5 +262,53 @@ describe("memory artifact paths", () => {
       reviewLogPath: "domain-memory/review-log.md",
       snapshotManifestPath: "domain-memory/snapshot-manifest.json"
     });
+  });
+});
+
+describe("stale knowledge distillation warning", () => {
+  it("warns when an ongoing Topic has no distillation for more than 30 days", () => {
+    expect(
+      shouldWarnStaleDistillation({
+        topic,
+        sessions: [],
+        now: "2026-05-26T00:00:00.000Z",
+        staleDays: 30
+      })
+    ).toBe(true);
+  });
+
+  it("does not warn for completed Topics or recently distilled Topics", () => {
+    expect(
+      shouldWarnStaleDistillation({
+        topic: { ...topic, lifecycleStatus: "completed" },
+        sessions: [],
+        now: "2026-05-26T00:00:00.000Z",
+        staleDays: 30
+      })
+    ).toBe(false);
+
+    expect(
+      shouldWarnStaleDistillation({
+        topic,
+        sessions: [
+          {
+            id: "session-recent",
+            productLineKey: "shopeepay",
+            domainKey: "payment-processing",
+            topicKey: topic.key,
+            startedBy: "mina@shopee.com",
+            startedAt: "2026-05-10T00:00:00.000Z",
+            sourceReportIds: [],
+            sourceSignalIds: [],
+            sourceFeedbackIds: [],
+            status: "completed",
+            cards: [],
+            promptConfigId: "topic-knowledge-distillation-v0"
+          }
+        ],
+        now: "2026-05-26T00:00:00.000Z",
+        staleDays: 30
+      })
+    ).toBe(false);
   });
 });

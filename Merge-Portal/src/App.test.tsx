@@ -501,6 +501,13 @@ describe("Merge Portal App", () => {
     expect(screen.getAllByText(/domain-memory\/current\.md/).length).toBeGreaterThan(0);
   });
 
+  it("shows Domain PIC a warning for ongoing Topics without distillation for more than 30 days", async () => {
+    renderPortal("/shopeepay/knowledge-audit?mock=Jenson@shopee.com&now=2026-06-30T00:00:00.000Z");
+
+    expect((await screen.findAllByText("No knowledge distillation in 30 days")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Payment Processing").length).toBeGreaterThan(0);
+  });
+
   it("opens Docs as a product-line documentation directory with skill creation blueprints", async () => {
     const { user } = renderPortal();
 

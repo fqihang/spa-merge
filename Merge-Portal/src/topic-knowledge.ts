@@ -360,6 +360,33 @@ export function nominateKnowledgeCardToDomain(
   };
 }
 
+type StaleDistillationInput = {
+  topic: Pick<TopicGroup, "key" | "lifecycleStatus">;
+  sessions: Pick<KnowledgeDistillationSession, "topicKey" | "startedAt">[];
+  now: string;
+  staleDays?: number;
+};
+
+export function shouldWarnStaleDistillation(input: StaleDistillationInput): boolean {
+  if (input.topic.lifecycleStatus === "completed") {
+    return false;
+  }
+
+  const thresholdMs = (input.staleDays ?? 30) * 24 * 60 * 60 * 1000;
+  const nowMs = Date.parse(input.now);
+  const latestSessionMs = input.sessions
+    .filter((session) => session.topicKey === input.topic.key)
+    .map((session) => Date.parse(session.startedAt))
+    .filter((timestamp) => Number.isFinite(timestamp))
+    .sort((a, b) => b - a)[0];
+
+  if (latestSessionMs == null) {
+    return true;
+  }
+
+  return nowMs - latestSessionMs > thresholdMs;
+}
+
 function slug(value: string): string {
   return value
     .trim()

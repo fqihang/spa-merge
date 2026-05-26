@@ -61,7 +61,8 @@ import {
   buildTopicCurrentMemoryPaths,
   createGitSubmitTask,
   createKnowledgeDistillationSession,
-  nominateKnowledgeCardToDomain
+  nominateKnowledgeCardToDomain,
+  shouldWarnStaleDistillation
 } from "./topic-knowledge";
 import {
   canReviseContribution,
@@ -222,6 +223,10 @@ export function App() {
   const [draftBody, setDraftBody] = useState<string>("");
   const [newComment, setNewComment] = useState("");
   const [commentVisibility, setCommentVisibility] = useState<"private" | "topic_visible">("private");
+  const currentNow = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("now") ?? new Date().toISOString();
+  }, []);
 
   useEffect(() => { persistLanguage(language); }, [language]);
 
@@ -238,6 +243,18 @@ export function App() {
         .sort((a, b) => b.outputAt.localeCompare(a.outputAt))
         .slice(0, 100),
     [currentProductLine.key, portalPublishedReports]
+  );
+  const staleKnowledgeTopics = useMemo(
+    () =>
+      productLineTopicGroups.filter((topic) =>
+        shouldWarnStaleDistillation({
+          topic,
+          sessions: portalDistillationSessions,
+          now: currentNow,
+          staleDays: 30
+        })
+      ),
+    [currentNow, portalDistillationSessions, productLineTopicGroups]
   );
   const selectedTopicGroup =
     productLineTopicGroups.find((g) => g.key === selectedTopicKey) ?? productLineTopicGroups[0];
@@ -457,7 +474,7 @@ export function App() {
         sourceSignals: portalPushes.filter((push) => push.topicKey === topicKey),
         sourceFeedback: portalFeedbacks.filter((feedback) => feedback.targetTopicKey === topicKey),
         currentMemoryMarkdown: "",
-        now: new Date().toISOString()
+        now: currentNow
       });
       setPortalDistillationSessions((sessions) => [session, ...sessions]);
     }
@@ -492,7 +509,7 @@ export function App() {
       sessions.map((session) => ({
         ...session,
         cards: session.cards.map((card) =>
-          card.id === cardId ? approveKnowledgeCardAsTopicMemory(card, card.editedMarkdown, new Date().toISOString()) : card
+          card.id === cardId ? approveKnowledgeCardAsTopicMemory(card, card.editedMarkdown, currentNow) : card
         )
       }))
     );
@@ -512,7 +529,7 @@ export function App() {
       sourceObjectId: cardId,
       sourceRevisionId: sourceSession.id,
       requestedBy: authUser?.email ?? sourceSession.startedBy,
-      now: new Date().toISOString()
+      now: currentNow
     });
     setPortalGitSubmitTasks((tasks) => [task, ...tasks]);
   }
@@ -522,7 +539,7 @@ export function App() {
       sessions.map((session) => ({
         ...session,
         cards: session.cards.flatMap((card) =>
-          card.id === cardId ? [card, nominateKnowledgeCardToDomain(card, new Date().toISOString())] : [card]
+          card.id === cardId ? [card, nominateKnowledgeCardToDomain(card, currentNow)] : [card]
         )
       }))
     );
@@ -543,7 +560,7 @@ export function App() {
       sessions.map((session) => ({
         ...session,
         cards: session.cards.map((card) =>
-          card.id === cardId ? { ...card, status: "approved_domain_memory", updatedAt: new Date().toISOString() } : card
+          card.id === cardId ? { ...card, status: "approved_domain_memory", updatedAt: currentNow } : card
         )
       }))
     );
@@ -562,7 +579,7 @@ export function App() {
       sourceObjectId: cardId,
       sourceRevisionId: sourceSession.id,
       requestedBy: authUser?.email ?? sourceSession.startedBy,
-      now: new Date().toISOString()
+      now: currentNow
     });
     setPortalGitSubmitTasks((tasks) => [task, ...tasks]);
   }
@@ -578,7 +595,7 @@ export function App() {
               errorMessage: undefined,
               startedAt: undefined,
               finishedAt: undefined,
-              requestedAt: new Date().toISOString()
+              requestedAt: currentNow
             }
           : task
       )
@@ -891,6 +908,7 @@ export function App() {
           onKnowledgeCardMarkdownChange={updateKnowledgeCardMarkdown}
           onNominateDomainMemoryCard={nominateDomainMemoryCard}
           onRetryGitSubmitTask={retryGitSubmitTask}
+          staleTopics={staleKnowledgeTopics}
           tasks={portalGitSubmitTasks}
           t={t}
         />
@@ -3564,6 +3582,7 @@ function KnowledgeAuditSurface({
   onKnowledgeCardMarkdownChange,
   onNominateDomainMemoryCard,
   onRetryGitSubmitTask,
+  staleTopics,
   tasks,
   t
 }: {
@@ -3574,6 +3593,7 @@ function KnowledgeAuditSurface({
   onKnowledgeCardMarkdownChange: (cardId: string, markdown: string) => void;
   onNominateDomainMemoryCard: (cardId: string) => void;
   onRetryGitSubmitTask: (taskId: string) => void;
+  staleTopics: TopicGroup[];
   tasks: GitSubmitTask[];
   t: TFunction;
 }) {
@@ -3588,6 +3608,20 @@ function KnowledgeAuditSurface({
         <p>{t("knowledge.audit.subtitle")}</p>
       </div>
       {notice ? <div className="status-banner success">{notice}</div> : null}
+      <div className="stale-topic-list">
+        <h3>{t("knowledge.stale.title")}</h3>
+        {staleTopics.length === 0 ? (
+          <div className="empty-state compact">{t("knowledge.stale.empty")}</div>
+        ) : (
+          staleTopics.map((topic) => (
+            <div className="stale-topic-row" key={topic.key}>
+              <span aria-hidden="true">!</span>
+              <strong>{topic.name}</strong>
+              <span>{t("knowledge.stale.tip")}</span>
+            </div>
+          ))
+        )}
+      </div>
       <div className="audit-task-table" role="table" aria-label={t("knowledge.audit.gitTasks")}>
         <div className="audit-task-row header" role="row">
           <span>{t("knowledge.audit.taskType")}</span>

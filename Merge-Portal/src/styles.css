@@ -1553,6 +1553,39 @@ select.metric-cell-input[multiple] {
   color: #166534;
 }
 
+.stale-topic-list {
+  display: grid;
+  gap: 8px;
+}
+
+.stale-topic-list h3 {
+  margin: 0;
+}
+
+.stale-topic-row {
+  align-items: center;
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  color: #9a3412;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: 24px 180px minmax(220px, 1fr);
+  padding: 10px 12px;
+}
+
+.stale-topic-row span:first-child {
+  align-items: center;
+  background: #fed7aa;
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 12px;
+  font-weight: 900;
+  height: 20px;
+  justify-content: center;
+  width: 20px;
+}
+
 .audit-task-table {
   background: #ffffff;
   border: 1px solid #d7e0ee;

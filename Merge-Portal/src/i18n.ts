@@ -345,6 +345,9 @@ const en = {
   "knowledge.domainCandidates.empty": "No pending Domain memory candidates.",
   "knowledge.domainCandidates.pending": "Pending Domain memory candidate",
   "knowledge.domainCandidates.approve": "Approve Domain memory",
+  "knowledge.stale.title": "Topic knowledge freshness",
+  "knowledge.stale.empty": "All ongoing Topics have recent knowledge distillation.",
+  "knowledge.stale.tip": "No knowledge distillation in 30 days",
 
   "empty.noTopicGroupSelected": "No Topic Group selected",
   "empty.noSelection": "No selection",
@@ -795,6 +798,9 @@ const zh = {
   "knowledge.domainCandidates.empty": "暂无待审批 Domain memory 候选。",
   "knowledge.domainCandidates.pending": "待 Domain memory 审批",
   "knowledge.domainCandidates.approve": "批准 Domain memory",
+  "knowledge.stale.title": "Topic 知识新鲜度",
+  "knowledge.stale.empty": "所有 ongoing Topic 都有近期知识沉淀。",
+  "knowledge.stale.tip": "超过 30 天没有知识沉淀",
 
   "empty.noTopicGroupSelected": "未选择 Topic Group",
   "empty.noSelection": "未选择",
@@ -1242,6 +1248,9 @@ const id = {
   "knowledge.domainCandidates.empty": "No pending Domain memory candidates.",
   "knowledge.domainCandidates.pending": "Pending Domain memory candidate",
   "knowledge.domainCandidates.approve": "Approve Domain memory",
+  "knowledge.stale.title": "Topic knowledge freshness",
+  "knowledge.stale.empty": "All ongoing Topics have recent knowledge distillation.",
+  "knowledge.stale.tip": "No knowledge distillation in 30 days",
 
   "empty.noTopicGroupSelected": "Belum ada Topic Group yang dipilih",
   "empty.noSelection": "Belum ada pilihan",
