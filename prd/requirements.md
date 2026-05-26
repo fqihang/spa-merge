@@ -1634,6 +1634,16 @@ Acceptance criteria:
 - Doc import must not automatically create Topics, push to Merge Portal, upload source documents, or rewrite the user's original document.
 - See `docs/superpowers/specs/2026-05-26-doc-import-skill-design.md` for the approved design.
 
+## 2026-05-26 - SeaTalk V0 Usability Loop
+
+- The next SeaTalk priority is the V0 usability loop, not Group Tracking or command execution.
+- The target user experience is: configure intentional SeaTalk sources, run or observe a sync, understand connector health, and confirm resulting SeaTalk Leads in Inbox with preserved provenance.
+- The first implementation slice should be demo-first: use a mock configured self-chat source to validate the full settings -> sync -> Inbox Lead -> Lead detail -> AI Compile path without requiring real SeaTalk local data access.
+- The user-facing UI should continue to present `SeaTalk` as the source. Later, self-chat, and relay/bot paths remain internal provenance or diagnostics unless a future design promotes them.
+- The design should cover Integrations/Capture source status, manual sync actions, clear failure/warning copy, Lead list/source display, and Lead detail provenance.
+- The design should avoid broad SeaTalk monitoring, normal mentions/replies/unread capture, direct self-chat command execution, and raw group-message Inbox flooding.
+- See `docs/superpowers/specs/2026-05-26-seatalk-v0-usability-loop-design.md` for the approved design.
+
 ## 2026-05-26 - Artifact Detail Working Surface
 
 - Artifact detail pages for Follow-up, Badcase, Goodcase, Idea, and Verification/Insight should prioritize a rich AI-organized body over form-like fields.

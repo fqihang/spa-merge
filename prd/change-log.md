@@ -2,6 +2,8 @@
 
 ## 2026-05-26
 
+- Selected the next SeaTalk priority as the V0 usability loop: after hardening capture admission, the next design should make it easy to configure SeaTalk, manually sync intentional sources, see sync health, and verify resulting SeaTalk Inbox Leads without exposing Later/self-chat as top-level product concepts.
+- Approved the SeaTalk V0 usability-loop design direction as a demo-first vertical slice: use a mock configured self-chat source to validate settings -> sync -> Inbox Lead -> Lead detail -> AI Compile before investing in broader SeaTalk reader, relay, or Group Tracking work.
 - Implemented the Artifact Rich Review V0 foundation: rich artifact body contracts, safe renderer cards, proposal comment service/API, artifact detail action strip, Ask Again steering, and Topic composer reuse markers.
 - Decided artifact details should become lightweight working surfaces with rich AI-organized bodies, proposal comments, and report/signal reuse markers rather than heavy form pages.
 - Decided V0 storage for artifact rich body, proposals, and reuse intent can live in `threads.meta_json` behind typed adapters.
