@@ -81,6 +81,10 @@ import { runSeaTalkGroupSyncScaffold } from "./services/seatalk-group-tracking";
 import { TaskManager } from "./services/task-manager";
 import { TelegramIntegrationWorker } from "./telegram";
 import {
+  applyTopicSignalHighlights,
+  buildLatestTopicSignals
+} from "../shared/topic-report-composer";
+import {
   brainPromptKeys,
   brainProviderTypes,
   archiveObjectTypes,
@@ -118,6 +122,7 @@ import {
   threadTypes
 } from "../shared/types";
 import { petPersonas } from "../shared/pet";
+import { applyHighlightResponseJson, buildHighlightFallbackRun, formatHighlightPromptInput } from "./topic-report-composer";
 
 const SEATALK_LATER_SYNC_TASK_TYPE = "seatalk.later.sync";
 const OBSIDIAN_SYNC_TASK_TYPE = "obsidian.sync";
@@ -173,7 +178,24 @@ const weeklyDraftSchema = z.object({
   knowledgeTo: z.string().optional(),
   projects: z.array(z.string()).optional(),
   topics: z.array(z.string()).optional(),
-  template_id: z.string().optional()
+  template_id: z.string().optional(),
+  source_thread_ids: z.array(z.string()).max(50).optional(),
+  focus_notes: z.string().optional(),
+  focus_notes_push_signal: z.boolean().optional(),
+  composer_trace: z
+    .object({
+      selected_signal_ids: z.array(z.string()).optional(),
+      focus_notes_push_signal: z.boolean().optional(),
+      ai_highlight_run_id: z.string().optional(),
+      ai_highlight_source: z.enum(["llm", "fallback"]).optional(),
+      submit_checks: z.array(z.object({ code: z.string(), level: z.enum(["warning", "blocking"]), message: z.string() })).optional()
+    })
+    .optional()
+});
+
+const topicReportHighlightSchema = z.object({
+  signal_ids: z.array(z.string()).max(50),
+  previous_report_id: z.string().optional()
 });
 
 const weeklyTemplateFormatSchema = z.custom<WeeklyTemplateSpaFormat>(
@@ -2411,6 +2433,52 @@ export function createServer(store = new MemoryStore()) {
 
   app.get("/topics", (_request, response) => {
     response.json(store.listTopics());
+  });
+
+  app.post("/topics/:name/report-highlight", async (request, response, next) => {
+    try {
+      const input = topicReportHighlightSchema.parse(request.body);
+      const topicName = request.params.name;
+      const latestSignals = buildLatestTopicSignals(store.listThreads({ limit: 500 }), topicName);
+      const selectedSignals = input.signal_ids.length
+        ? latestSignals.filter((signal) => input.signal_ids.includes(signal.id))
+        : latestSignals;
+      const previousReport = input.previous_report_id ? store.getWeeklyReport(input.previous_report_id) : undefined;
+      const selected = selectChatProvider(store);
+      let run = buildHighlightFallbackRun(selectedSignals, selected.reason ?? "provider_not_configured", { provider: selected.provider });
+
+      if (selected.configured && selectedSignals.length > 0) {
+        const config = store.getBrainProviderConfig(selected.provider);
+        const prompts = store.getBrainPrompts();
+        try {
+          const result = await runOpenAICompatibleChatCompletion(
+            config,
+            [
+              { role: "system", content: prompts.prompts.weekly_draft.prompt },
+              {
+                role: "user",
+                content: formatHighlightPromptInput({
+                  topic_name: topicName,
+                  signals: selectedSignals,
+                  previous_report_markdown: previousReport?.content_markdown || previousReport?.draft_markdown
+                })
+              }
+            ],
+            { timeoutMs: 25_000 }
+          );
+          run = applyHighlightResponseJson(selectedSignals, result.content, { provider: config.provider, model: result.model });
+        } catch (error) {
+          run = buildHighlightFallbackRun(selectedSignals, error instanceof Error ? error.message : "highlight_failed", { provider: selected.provider });
+        }
+      }
+
+      response.json({
+        run,
+        signals: applyTopicSignalHighlights(latestSignals, run)
+      });
+    } catch (error) {
+      next(error);
+    }
   });
 
   app.get("/entries", (request, response, next) => {

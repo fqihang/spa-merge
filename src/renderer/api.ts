@@ -98,10 +98,12 @@ import type {
   WeeklyReportExport,
   WeeklyReportFilters,
   WeeklyReportPatch,
+  WeeklyDraftInput,
   WeeklyTemplate,
   WeeklyTemplateImportInput,
   WeeklyTemplateInput
 } from "./types";
+import type { TopicReportHighlightInput, TopicReportHighlightResponse } from "../shared/topic-report-composer";
 
 type BrainProviderConfigPatchInput = {
   base_url?: string;
@@ -564,15 +566,12 @@ export async function deleteProject(id: string): Promise<void> {
   }
 }
 
-export async function createWeeklyDraft(input: {
-  weekStart?: string;
-  knowledgeFrom?: string;
-  knowledgeTo?: string;
-  projects?: string[];
-  topics?: string[];
-  template_id?: string;
-}): Promise<WeeklyReport> {
+export async function createWeeklyDraft(input: WeeklyDraftInput): Promise<WeeklyReport> {
   return apiSend("/reports/weekly", "POST", input);
+}
+
+export async function highlightTopicReportSignals(topicName: string, input: TopicReportHighlightInput): Promise<TopicReportHighlightResponse> {
+  return apiSend(`/topics/${encodeURIComponent(topicName)}/report-highlight`, "POST", input);
 }
 
 export async function loadWeeklyTemplates(status = "active"): Promise<WeeklyTemplate[]> {

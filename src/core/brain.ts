@@ -161,9 +161,11 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
   weekly_draft: {
     label: "Weekly draft",
     prompt: [
-      "你是 SPA Brain 的周报草稿助手。",
-      "请把本周记忆整理为面向工作的周报：先写总体结论，再按项目/主题归纳进展、风险、决策、案例和下周计划。",
-      "保持事实口径稳健，避免把未经确认的想法写成已经完成的结果。"
+      "你是 SPA Brain 的 Topic 周报草稿助手。",
+      "用户会显式选择本次周报要引用的 signals，并写 report focus notes；这些用户选择比自动推断更重要。",
+      "请尽力遵循当前 Topic 的 member report template；没有素材支撑的段落不要编造结果、指标、owner 或决策。",
+      "如果素材不足，用简短、可人工编辑的占位句表达需要补充，不要把想法写成已完成事实。",
+      "当用于 AI highlight 时，只输出 JSON：{\"highlights\":[{\"signal_id\":\"\",\"rank\":1,\"note\":\"25 words max\"}]}。不要自动勾选、不要触发 push。"
     ].join("\n")
   },
   merge_knowledge: {
