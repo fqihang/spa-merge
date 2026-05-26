@@ -1062,15 +1062,28 @@ export function isTrustedLocalSpaOrigin(origin: string): boolean {
   try {
     const parsed = new URL(origin);
     if (parsed.protocol === "wails:" && parsed.hostname === "wails.localhost") return true;
-    if ((parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname)) return true;
+    if (trustedMetricsSigningOrigins().has(parsed.origin)) return true;
   } catch {
     return false;
   }
   return false;
 }
 
-function isLoopbackHost(hostname: string): boolean {
-  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+function trustedMetricsSigningOrigins(): Set<string> {
+  return new Set([
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://127.0.0.1:5175",
+    "http://localhost:5175",
+    ...splitTrustedOrigins(process.env.SPA_TRUSTED_SIGNING_ORIGINS)
+  ]);
+}
+
+function splitTrustedOrigins(value: string | undefined): string[] {
+  return (value ?? "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
 }
 
 const obsidianConfigPatchSchema = z

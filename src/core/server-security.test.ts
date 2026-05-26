@@ -7,6 +7,7 @@ describe("SPA core trusted local origins", () => {
     expect(isTrustedLocalSpaOrigin("http://localhost:5173")).toBe(true);
     expect(isTrustedLocalSpaOrigin("wails://wails.localhost")).toBe(true);
 
+    expect(isTrustedLocalSpaOrigin("http://127.0.0.1:9999")).toBe(false);
     expect(isTrustedLocalSpaOrigin("https://example.com")).toBe(false);
     expect(isTrustedLocalSpaOrigin("null")).toBe(false);
   });
