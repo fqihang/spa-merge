@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AUTH_SESSION_STORAGE_KEY } from "./auth";
+import { feedbacks, pushes, topicGroups } from "./data";
 import { LANGUAGE_STORAGE_KEY } from "./i18n";
+import type { Push, TopicContributor } from "./types";
 
 const originalClipboard = navigator.clipboard;
 
@@ -56,14 +58,96 @@ function getDocsEntryButton() {
   return button as HTMLElement;
 }
 
+function getKnowledgeAuditEntryButton() {
+  const button = screen
+    .getAllByRole("button", { name: /Knowledge Audit/ })
+    .find((candidate: HTMLElement) => candidate.classList.contains("knowledge-audit-entry"));
+  expect(button).toBeDefined();
+  return button as HTMLElement;
+}
+
 function getDocsPreviewLink(expectedHref: string) {
   const link = screen.getAllByRole("link").find((candidate) => candidate.getAttribute("href") === expectedHref);
   expect(link).toBeDefined();
   return link as HTMLAnchorElement;
 }
 
+function makePortalPush(overrides: Partial<Push>): Push {
+  const sourceContributorKey = overrides.sourceContributorKey ?? "jenson";
+  const sourceDisplayName = overrides.sourceDisplayName ?? "Jenson";
+  const id = overrides.id ?? `push-${sourceContributorKey}`;
+  const now = "2026-05-25T10:00:00.000Z";
+  return {
+    id,
+    topicKey: "payment-processing",
+    sourceKind: "member",
+    sourceContributorKey,
+    sourceMemberKey: sourceContributorKey,
+    sourceDisplayName,
+    routeKey: `merge-t-payment-processing-${sourceContributorKey}`,
+    lane: "report",
+    title: `${sourceDisplayName} report`,
+    body: `${sourceDisplayName} report body`,
+    currentArtifact: {
+      markdown: `${sourceDisplayName} report body`,
+      html: `<section><h2>${sourceDisplayName} report</h2></section>`
+    },
+    revisions: [],
+    usageLinks: [],
+    provenanceChain: [],
+    createdAt: now,
+    updatedAt: now,
+    status: "proposal",
+    detailHtml: `<section><h2>${sourceDisplayName} report</h2></section>`,
+    ...overrides
+  };
+}
+
+function addPaymentProcessingContributor(contributor: TopicContributor) {
+  const paymentDomain = topicGroups.find((group) => group.key === "payment-processing");
+  expect(paymentDomain).toBeDefined();
+  paymentDomain?.contributors.push(contributor);
+}
+
+function addRefundsTopic() {
+  topicGroups.push({
+    id: "topic-payment-processing-refunds",
+    productLineKey: "shopeepay",
+    key: "payment-processing.refunds",
+    name: "Refunds",
+    level: "L2",
+    parentKey: "payment-processing",
+    theme: "Refund reliability",
+    metrics: [],
+    pic: "Jenson",
+    memberCount: 1,
+    contributors: [
+      {
+        id: "pic-payment-processing-refunds-jenson",
+        key: "jenson",
+        name: "Jenson",
+        email: "Jenson@shopee.com",
+        role: "pic",
+        active: true
+      }
+    ],
+    description: "Refund handling and customer recovery.",
+    cadence: "weekly",
+    lifecycleStatus: "ongoing",
+    inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
+  });
+}
+
 describe("Merge Portal App", () => {
   afterEach(() => {
+    pushes.splice(0, pushes.length);
+    feedbacks.splice(0, feedbacks.length);
+    const paymentDomain = topicGroups.find((group) => group.key === "payment-processing");
+    if (paymentDomain) {
+      paymentDomain.contributors = paymentDomain.contributors.filter((contributor) => contributor.id !== "member-payment-processing-tara");
+    }
+    const refundsIndex = topicGroups.findIndex((group) => group.id === "topic-payment-processing-refunds");
+    if (refundsIndex >= 0) topicGroups.splice(refundsIndex, 1);
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
     Object.defineProperty(navigator, "clipboard", {
@@ -116,6 +200,130 @@ describe("Merge Portal App", () => {
     expect(screen.getByLabelText("Compiled Report Draft")).toHaveValue("");
   });
 
+  it("defaults Product line super admin to Topic Review and can narrow to My Work", async () => {
+    pushes.push(
+      makePortalPush({ id: "push-jenson", sourceContributorKey: "jenson", sourceDisplayName: "Jenson" }),
+      makePortalPush({ id: "push-ivy", sourceContributorKey: "ivy", sourceDisplayName: "Ivy" })
+    );
+    const { user } = renderPortal();
+
+    expect(screen.getByRole("button", { name: "Topic Review" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Jenson report")).toBeInTheDocument();
+    expect(screen.getByText("Ivy report")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "My Work" }));
+
+    expect(screen.queryByText("Jenson report")).not.toBeInTheDocument();
+    expect(screen.queryByText("Ivy report")).not.toBeInTheDocument();
+    expect(screen.getByText("No reports in My Work yet")).toBeInTheDocument();
+  });
+
+  it("defaults a Topic member to My Work and lets them open Topic Review", async () => {
+    addPaymentProcessingContributor({
+      id: "member-payment-processing-tara",
+      key: "tara",
+      name: "Tara",
+      email: "tara@shopee.com",
+      role: "member",
+      active: true
+    });
+    pushes.push(
+      makePortalPush({ id: "push-tara", sourceContributorKey: "tara", sourceDisplayName: "Tara" }),
+      makePortalPush({ id: "push-jenson", sourceContributorKey: "jenson", sourceDisplayName: "Jenson" })
+    );
+    const { user } = renderPortal("/shopeepay?mock=tara@shopee.com");
+
+    expect(screen.getByRole("button", { name: "My Work" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("Tara report")).toBeInTheDocument();
+    expect(screen.queryByText("Jenson report")).not.toBeInTheDocument();
+    expect(screen.getByText("Tara")).toBeInTheDocument();
+    expect(screen.getByText("Member")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Topic Review" }));
+
+    expect(screen.getByText("Tara report")).toBeInTheDocument();
+    expect(screen.getByText("Jenson report")).toBeInTheDocument();
+  });
+
+  it("records Merge Up as usage feedback while keeping the contribution as proposal", async () => {
+    addRefundsTopic();
+    pushes.push(
+      makePortalPush({
+        id: "push-refunds-report",
+        topicKey: "payment-processing.refunds",
+        title: "Refunds weekly report",
+        sourceContributorKey: "jenson",
+        sourceDisplayName: "Jenson"
+      })
+    );
+    const { user } = renderPortal();
+
+    await user.selectOptions(getTopicScopeSelect(), "payment-processing.refunds");
+    await user.click(screen.getByRole("button", { name: /Refunds weekly report/ }));
+
+    expect(screen.getByText("Proposal")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Merge Up" }));
+
+    expect(screen.getByText("Proposal")).toBeInTheDocument();
+    expect(screen.getByText("Merged upward to parent Topic.")).toBeInTheDocument();
+  });
+
+  it("lets the source contributor directly revise their own signal text", async () => {
+    addPaymentProcessingContributor({
+      id: "member-payment-processing-tara",
+      key: "tara",
+      name: "Tara",
+      email: "tara@shopee.com",
+      role: "member",
+      active: true
+    });
+    pushes.push(
+      makePortalPush({
+        id: "push-tara-signal",
+        sourceContributorKey: "tara",
+        sourceDisplayName: "Tara",
+        lane: "signal",
+        signalKind: "idea",
+        title: "Tara signal",
+        body: "Original signal body",
+        currentArtifact: { markdown: "Original signal body", html: "<article>Original signal body</article>" },
+        detailHtml: "<article>Original signal body</article>"
+      })
+    );
+    const { user } = renderPortal("/shopeepay?mock=tara@shopee.com");
+
+    await user.click(screen.getByRole("tab", { name: /Signals/ }));
+    await user.click(screen.getByRole("button", { name: /Tara signal/ }));
+    const editor = screen.getByLabelText("Edit signal text");
+    await user.clear(editor);
+    await user.type(editor, "Updated signal body");
+    await user.click(screen.getByRole("button", { name: "Save revision" }));
+
+    expect(screen.getAllByText("Updated signal body").length).toBeGreaterThan(0);
+    expect(screen.getByText("1 revision")).toBeInTheDocument();
+  });
+
+  it("lets a member leave quick feedback on a peer contribution", async () => {
+    addPaymentProcessingContributor({
+      id: "member-payment-processing-tara",
+      key: "tara",
+      name: "Tara",
+      email: "tara@shopee.com",
+      role: "member",
+      active: true
+    });
+    pushes.push(makePortalPush({ id: "push-jenson-peer", sourceContributorKey: "jenson", sourceDisplayName: "Jenson" }));
+    const { user } = renderPortal("/shopeepay?mock=tara@shopee.com");
+
+    await user.click(screen.getByRole("button", { name: "Topic Review" }));
+    await user.click(screen.getByRole("button", { name: /Jenson report/ }));
+    await user.click(screen.getByRole("button", { name: "Interesting" }));
+
+    expect(screen.getAllByText("Interesting").length).toBeGreaterThan(1);
+    expect(screen.getByText("Marked as interesting.")).toBeInTheDocument();
+  });
+
   it("derives the DP product-line space from the URL path", async () => {
     renderPortal("/dp?mock=email");
 
@@ -144,12 +352,13 @@ describe("Merge Portal App", () => {
     await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
     await user.click(getTopicSelectButton(/Payment Processing/));
 
-    expect(getAdminTextInput("Topic ID key")).toHaveValue("payment-processing");
-    expect(getAdminTextInput("Name")).toHaveValue("Payment Processing");
-    expect(getAdminTextInput("Topic theme")).toHaveValue("Payment Processing");
-    expect((screen.getAllByLabelText("Member name")[0] as HTMLInputElement)).toHaveValue("Jenson");
-    expect((screen.getAllByLabelText("Member email")[0] as HTMLInputElement)).toHaveValue("Jenson@shopee.com");
-    expect((screen.getAllByLabelText("Member role")[0] as HTMLSelectElement)).toHaveValue("pic");
+    expect(screen.getByRole("heading", { level: 2, name: "Payment Processing" })).toBeInTheDocument();
+    expect(screen.getByText("Domain detail")).toBeInTheDocument();
+    expect(screen.getByText("Domain PIC")).toBeInTheDocument();
+    expect(screen.getByText("Jenson@shopee.com")).toBeInTheDocument();
+    expect(screen.getByText("Topics under this Domain")).toBeInTheDocument();
+    expect(screen.getByText("No Topic under this Domain yet.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Member name")).not.toBeInTheDocument();
   });
 
   it("lets Super Admin add a Topic under an existing Domain and generate contributor route keys", async () => {
@@ -157,10 +366,11 @@ describe("Merge Portal App", () => {
 
     await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
     await user.click(getTopicSelectButton(/Payment Processing/));
-    await user.click(screen.getByRole("button", { name: /Insert Child/ }));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
 
-    expect(screen.getByText("Inserted L2 under payment-processing")).toBeInTheDocument();
+    expect(screen.getByText("Draft L2 under payment-processing. Save Topic settings to add it to the tree.")).toBeInTheDocument();
     expect(getAdminTextInput("Topic ID key")).toHaveValue("payment-processing.new-topic");
+    expect(screen.getByLabelText("Domain")).toHaveValue("payment-processing");
 
     await user.click(screen.getByRole("button", { name: "Add contributor" }));
     const memberNames = screen.getAllByLabelText("Member name");
@@ -177,9 +387,28 @@ describe("Merge Portal App", () => {
     });
     await user.click(screen.getByRole("button", { name: "Copy route key for Tara" }));
     expect(writeText).toHaveBeenCalledWith("merge-t-payment-processing-new-topic-tara");
+
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+    expect(screen.getByText("Saved Topic Group settings")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+    expect(getTopicSelectButton(/New Topic/)).toBeInTheDocument();
   });
 
-  it("opens Reports as a top-level product-line reader surface with no published reports yet", async () => {
+  it("keeps a new Topic out of the Domain tree until settings are saved", async () => {
+    const { user } = renderPortal();
+
+    await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
+    await user.click(getTopicSelectButton(/Acquire Services/));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+
+    expect(screen.getByText("Draft L2 under acquire-services. Save Topic settings to add it to the tree.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+
+    expect(screen.getByText("Discarded unsaved Topic draft")).toBeInTheDocument();
+    expect(screen.queryByText("acquire-services.new-topic")).not.toBeInTheDocument();
+  });
+
+  it("opens Reports as a top-level product-line reader surface with published report knowledge status", async () => {
     const { user } = renderPortal();
 
     await user.click(getReportsEntryButton());
@@ -188,8 +417,117 @@ describe("Merge Portal App", () => {
     expect(window.location.pathname).toBe("/shopeepay/reports");
     expect(screen.getByRole("table", { name: "Recent 100 reports" })).toBeInTheDocument();
     expect(screen.getByText("Topic directory")).toBeInTheDocument();
-    expect(screen.getByText("No published reports yet")).toBeInTheDocument();
-    expect(screen.getByText("No published report for this Topic yet")).toBeInTheDocument();
+    expect(screen.getByText("Payment Processing Weekly Report")).toBeInTheDocument();
+    expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Start knowledge distillation" }).length).toBeGreaterThan(0);
+  });
+
+  it("lets a Topic PIC see a weekly report with async Git submit queued", async () => {
+    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com");
+
+    await user.click(getReportsEntryButton());
+
+    expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
+    expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Start knowledge distillation" }).length).toBeGreaterThan(0);
+  });
+
+  it("keeps published report visible while Git submit is only queued", async () => {
+    renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
+
+    expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
+    expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Git commit required|需要 Git commit 成功/i)).not.toBeInTheDocument();
+  });
+
+  it("shows Git submit tasks in the Domain Knowledge Audit page", async () => {
+    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com");
+
+    await user.click(getKnowledgeAuditEntryButton());
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Knowledge Audit" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Knowledge distillation prompt config" })).toBeInTheDocument();
+    expect(screen.getByText("Prompt version v1")).toBeInTheDocument();
+    expect((screen.getByLabelText("Distillation prompt") as HTMLTextAreaElement).value).toContain("manual PIC action");
+    expect(screen.getByText("git_submit_report")).toBeInTheDocument();
+    expect(screen.getByText(/topics\/payment-processing\/history\/2026-W21\/report\.md/)).toBeInTheDocument();
+  });
+
+  it("saves distillation prompt config and uses the new version for later sessions", async () => {
+    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com");
+
+    await user.click(getKnowledgeAuditEntryButton());
+    const promptInput = await screen.findByLabelText("Distillation prompt");
+    await user.clear(promptInput);
+    await user.type(promptInput, "Manual scan prompt for payment incidents.");
+    await user.click(screen.getByRole("button", { name: "Save prompt config" }));
+
+    expect(screen.getByText("Prompt config saved")).toBeInTheDocument();
+    expect(screen.getByText("Prompt version v2")).toBeInTheDocument();
+
+    await user.click(getReportsEntryButton());
+    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
+    await user.click(startButtons[0]);
+
+    expect(await screen.findByText("Used prompt v2")).toBeInTheDocument();
+  });
+
+  it("lets Domain PIC retry a failed Git submit task without unpublishing the report", async () => {
+    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com&forceFailedGitTask=1");
+
+    await user.click(getKnowledgeAuditEntryButton());
+    await user.click(await screen.findByRole("button", { name: "Retry Git submit" }));
+
+    expect(screen.getByText("Git submit re-queued")).toBeInTheDocument();
+    await user.click(getReportsEntryButton());
+    expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
+  });
+
+  it("starts manual Topic knowledge distillation from the report prompt", async () => {
+    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
+
+    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
+    await user.click(startButtons[0]);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Knowledge Audit" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Knowledge experience cards" })).toBeInTheDocument();
+    expect(screen.getAllByText(/Payment Processing Weekly Report knowledge card/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Approve as Topic memory" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nominate to Domain memory" })).toBeInTheDocument();
+  });
+
+  it("enqueues Topic memory Git submit only after PIC approval", async () => {
+    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
+
+    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
+    await user.click(startButtons[0]);
+    await user.click(await screen.findByRole("button", { name: "Approve as Topic memory" }));
+
+    expect(screen.getByText("git_submit_topic_memory")).toBeInTheDocument();
+    expect(screen.getAllByText(/current\/memory\.md/).length).toBeGreaterThan(0);
+  });
+
+  it("keeps nominated Domain memory pending until Domain PIC approves it", async () => {
+    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
+
+    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
+    await user.click(startButtons[0]);
+    await user.click(await screen.findByRole("button", { name: "Nominate to Domain memory" }));
+
+    expect(screen.getByText("Pending Domain memory candidate")).toBeInTheDocument();
+    expect(screen.queryByText("git_submit_domain_memory")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Approve Domain memory" }));
+
+    expect(screen.getByText("git_submit_domain_memory")).toBeInTheDocument();
+    expect(screen.getAllByText(/domain-memory\/current\.md/).length).toBeGreaterThan(0);
+  });
+
+  it("shows Domain PIC a warning for ongoing Topics without distillation for more than 30 days", async () => {
+    renderPortal("/shopeepay/knowledge-audit?mock=Jenson@shopee.com&now=2026-06-30T00:00:00.000Z");
+
+    expect((await screen.findAllByText("No knowledge distillation in 30 days")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Payment Processing").length).toBeGreaterThan(0);
   });
 
   it("opens Docs as a product-line documentation directory with skill creation blueprints", async () => {
@@ -199,13 +537,13 @@ describe("Merge Portal App", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Docs" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/shopeepay/docs");
-    expect(screen.getByRole("heading", { level: 2, name: "Product Docs Directory" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Docs directory" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Topic scope")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Interface language")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Product Manifesto" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "SPA Function Guide" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "MCP And Open API Catalog" })).toBeInTheDocument();
-    expect(screen.getByText("Document preview")).toBeInTheDocument();
+    expect(screen.queryByText("Recommended skill names")).not.toBeInTheDocument();
     expect(screen.queryByText("docs/product-manifesto.md")).not.toBeInTheDocument();
     expect(screen.queryByText("Content brief")).not.toBeInTheDocument();
     expect(screen.getByTitle("Product Manifesto preview")).toHaveAttribute("src", "/docs/en/product-manifesto.html");
@@ -224,22 +562,19 @@ describe("Merge Portal App", () => {
 
     await user.click(screen.getByRole("button", { name: "/spa-capture Skill Blueprint" }));
 
-    expect(screen.getAllByText("/topicswork").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("/metricsync").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("/spa-capture").length).toBeGreaterThan(0);
     expect(screen.queryByText("docs/skill-spa-capture.md")).not.toBeInTheDocument();
     expect(screen.getByTitle("/spa-capture Skill Blueprint preview")).toHaveAttribute("src", "/docs/en/skill-spa-capture.html");
     expect(getDocsPreviewLink("/docs/en/skill-spa-capture.html")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Interface language"), "zh");
 
-    expect(screen.getByRole("heading", { level: 2, name: "产品文档目录" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Docs 目录" })).toBeInTheDocument();
     expect(screen.getByTitle("/spa-capture Skill 蓝图 preview")).toHaveAttribute("src", "/docs/zh/skill-spa-capture.html");
     expect(getDocsPreviewLink("/docs/zh/skill-spa-capture.html")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Interface language"), "id");
 
-    expect(screen.getByRole("heading", { level: 2, name: "Direktori Dokumen Produk" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Direktori Docs" })).toBeInTheDocument();
     expect(screen.getByTitle("Blueprint Skill /spa-capture preview")).toHaveAttribute("src", "/docs/id/skill-spa-capture.html");
     expect(getDocsPreviewLink("/docs/id/skill-spa-capture.html")).toBeInTheDocument();
   });
@@ -255,56 +590,127 @@ describe("Merge Portal App", () => {
     expect(screen.getByLabelText("Interface language")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Metrics Management" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Metric Sets" })).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "ShopeePay metrics hierarchy" })).toBeInTheDocument();
+    expect(screen.getByRole("tree", { name: "ShopeePay metrics hierarchy" })).toBeInTheDocument();
     expect(screen.getByText("ShopeePay Growth & PnL")).toBeInTheDocument();
-    expect(screen.getAllByText("App Growth").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("MAU").length).toBeGreaterThan(0);
-    expect(screen.getByDisplayValue("18.6M")).toBeInTheDocument();
-
-    await user.clear(screen.getByLabelText("MAU value"));
-    await user.type(screen.getByLabelText("MAU value"), "19.1M");
-
-    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Save hierarchy" }));
-
-    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue("MAU").length).toBeGreaterThan(0);
+    const metricSetTree = screen.getByRole("tree", { name: "ShopeePay metrics hierarchy" });
+    expect(within(metricSetTree).getByRole("button", { name: "Collapse L1 MAU" })).toBeInTheDocument();
+    expect(within(metricSetTree).getByRole("button", { name: "Collapse L1 Overall SPP MTU" })).toBeInTheDocument();
+    expect(within(metricSetTree).getByLabelText("MAU key")).toHaveValue("spp_mau");
+    expect(within(metricSetTree).getByLabelText("MAU value type")).toHaveValue("compact_number");
+    expect(within(metricSetTree).queryByLabelText("MAU business direction")).not.toBeInTheDocument();
+    expect(within(metricSetTree).queryByLabelText("MAU L1")).not.toBeInTheDocument();
+    expect(within(metricSetTree).queryByLabelText("MAU L2")).not.toBeInTheDocument();
+    expect(within(metricSetTree).queryByLabelText("MAU L3")).not.toBeInTheDocument();
+    expect(within(metricSetTree).getAllByDisplayValue("Total MTU").length).toBeGreaterThan(0);
+    await user.click(within(metricSetTree).getByRole("button", { name: "Collapse L1 Overall SPP MTU" }));
+    expect(within(metricSetTree).queryByDisplayValue("Total MTU")).not.toBeInTheDocument();
+    await user.click(within(metricSetTree).getByRole("button", { name: "Expand L1 Overall SPP MTU" }));
+    expect(within(metricSetTree).getAllByDisplayValue("Total MTU").length).toBeGreaterThan(0);
+    expect(within(metricSetTree).queryByDisplayValue("Off-eco P2M ADTPV / Offline")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("MAU value")).not.toBeInTheDocument();
+    await user.click(within(metricSetTree).getByRole("button", { name: "Save MAU" }));
+    expect(screen.getByText("Metric definition saved.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create Metric Set" }));
-    await user.type(screen.getByLabelText("Metric Set name"), "ShopeePay Metric Set 2");
+    expect(screen.getByRole("dialog", { name: "Create Metric Set" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Metric Set name"), "ShopeePay Risk Metrics");
+    await user.clear(screen.getByLabelText("Metric Set admin"));
+    await user.type(screen.getByLabelText("Metric Set admin"), "risk.admin@shopee.com");
+    await user.clear(screen.getByLabelText("Owner"));
+    await user.type(screen.getByLabelText("Owner"), "ShopeePay Risk");
     await user.click(screen.getByRole("button", { name: "Create" }));
 
-    expect(screen.getByText("ShopeePay Metric Set 2")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Create Metric Set" })).not.toBeInTheDocument();
+    expect(screen.getByText("ShopeePay Risk Metrics")).toBeInTheDocument();
+    expect(screen.getByText("Admin: risk.admin@shopee.com")).toBeInTheDocument();
+    expect(screen.getByText("Owner: ShopeePay Risk")).toBeInTheDocument();
     expect(screen.getByText("No metrics in this set yet. Add a metric row to start.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Add metric row" }));
 
-    expect(screen.getAllByText("New metric").length).toBeGreaterThan(0);
-    expect(screen.getByDisplayValue("0")).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue("New metric").length).toBeGreaterThan(0);
+    expect(screen.queryByDisplayValue("0")).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /ShopeePay Growth & PnL/ }));
+    await user.click(screen.getByRole("button", { name: "Save hierarchy" }));
 
-    await user.click(screen.getByRole("tab", { name: "Metrics" }));
+    expect(screen.getByText("Save metric definition first: New metric")).toBeInTheDocument();
 
-    expect(screen.getByRole("heading", { level: 3, name: "Metric registry" })).toBeInTheDocument();
-    expect(screen.getByText("Monthly active users across ShopeePay App.")).toBeInTheDocument();
+    const growthMetricSetButton = screen
+      .getAllByRole("button", { name: /ShopeePay Growth & PnL/ })
+      .find((candidate: HTMLElement) => candidate.classList.contains("metric-set-select"));
+    expect(growthMetricSetButton).toBeDefined();
+    await user.click(growthMetricSetButton as HTMLElement);
+
+    await user.click(screen.getByRole("tab", { name: "Metric View" }));
+
+    expect(screen.getByRole("heading", { level: 3, name: "Metric View" })).toBeInTheDocument();
+    expect(screen.getByText(/Monthly active users across ShopeePay App\./)).toBeInTheDocument();
+    const mauValueInput = screen.getByLabelText("MAU current value") as HTMLInputElement;
+    await user.type(mauValueInput, "18.6M");
+    const metricValueCard = mauValueInput.closest("article") as HTMLElement;
+    await user.click(within(metricValueCard).getByRole("button", { name: "Save value" }));
+    await waitFor(() => expect(screen.getByText("Metric value updated.")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("tab", { name: "Audit Log" }));
+
+    expect(screen.getByRole("heading", { level: 3, name: "Audit Log" })).toBeInTheDocument();
+    expect(screen.getAllByText("MAU").length).toBeGreaterThan(0);
+    expect(screen.getByText("Metric value updated")).toBeInTheDocument();
+    expect(screen.queryByText("18.6M")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Access Keys" }));
 
-    expect(screen.getByRole("heading", { level: 3, name: "Access Keys" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Access Keys" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Authentication keys" })).toBeInTheDocument();
     expect(screen.getByText("Codex Metrics Read Key")).toBeInTheDocument();
+    expect(screen.getByText(/Read only/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create access key" }));
+    expect(screen.getByRole("dialog", { name: "New Access Key" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Key name"), "Merge Portal Write Key");
+    await user.type(screen.getByLabelText("Public key"), "ssh-ed25519 AAAAC3NzaMergePortalWrite qihang.feng@shopee.com");
+    await user.selectOptions(screen.getByLabelText("Access mode"), "write");
+    await user.click(within(screen.getByRole("dialog", { name: "New Access Key" })).getByRole("button", { name: "Create access key" }));
+
+    expect(screen.queryByRole("dialog", { name: "New Access Key" })).not.toBeInTheDocument();
+    expect(screen.getByText("Merge Portal Write Key")).toBeInTheDocument();
+    expect(screen.getByText(/Read\/write/)).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Interface language"), "zh");
 
     expect(screen.getByRole("heading", { level: 1, name: "指标" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "指标管理" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "指标集" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "指标查看" })).toBeInTheDocument();
+  });
+
+  it("blocks invalid metric row saves before API persistence", async () => {
+    const { user } = renderPortal();
+
+    await user.click(getMetricsEntryButton());
+
+    const metricSetTree = screen.getByRole("tree", { name: "ShopeePay metrics hierarchy" });
+    const mauWriteAcl = within(metricSetTree).getByLabelText("MAU write ACL");
+    await user.clear(mauWriteAcl);
+    await user.click(within(metricSetTree).getByRole("button", { name: "Save MAU" }));
+    expect(screen.getByText("Read/write ACL requires at least one email.")).toBeInTheDocument();
+
+    await user.type(mauWriteAcl, "qihang.feng@shopee.com");
+    await user.deselectOptions(within(metricSetTree).getByLabelText("MAU domains"), "acquire-services");
+    await user.click(within(metricSetTree).getByRole("button", { name: "Save MAU" }));
+    expect(screen.getByText("At least one configured Domain is required.")).toBeInTheDocument();
   });
 
   it("uploads and parses a weekly report template in Topic setup", async () => {
     const { user } = renderPortal();
 
     await user.click(screen.getByRole("button", { name: "Configure Topic" }));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+    await user.clear(getAdminTextInput("Name"));
+    await user.type(getAdminTextInput("Name"), "Payment Processing Weekly");
 
     const uploadInput = screen.getByLabelText("Import report template file") as HTMLInputElement;
     const templateFile = new File(["Payment Processing Weekly Update\nProgress:\nRisk evidence"], "weekly-template.md", {

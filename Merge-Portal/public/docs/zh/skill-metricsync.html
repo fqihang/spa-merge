@@ -11,7 +11,7 @@
       <section class="hero doc-hero">
         <p class="eyebrow">Agent Skill Blueprint</p>
         <h1>/metricsync Skill 蓝图</h1>
-        <p>用于 Metrics Management 的读取、层级查看、值更新和 report sync。它必须尊重 Metric Set hierarchy、Metric ACL、access-key scope 和 MetricUpdate audit。</p>
+        <p>用于创建一个能读指标集、查指标口径、同步 report 指标上下文，并在授权后更新指标值的 skill。它必须遵守 Metric Set hierarchy、Metric ACL、access-key scope 和 MetricUpdate audit。</p>
         <div class="chip-row"><span class="chip">Name /metricsync</span><span class="chip">Package metricsync</span><span class="chip">Approval-gated</span><span class="chip">Auditable</span></div>
       </section>
 
@@ -21,9 +21,9 @@
       </section>
 
       <section class="skill-blueprint-grid">
-        <article class="skill-card"><span class="label">Use when</span><ul><li>用户要读取 Metric Set 或 metric definition。</li><li>用户要把指标上下文同步进 report。</li><li>用户要通过可审计动作更新 metric value。</li><li>用户要校验 Topic/report 是否引用了正确 metric。</li></ul></article>
-        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">GET /metrics</span><span class="chip">GET /metric-sets/:id/tree</span><span class="chip">POST /metric-access-keys</span><span class="chip">MetricUpdate audit record</span></div></article>
-        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>通过 email-bound access key 认证为 email principal。</li><li>保留 natural-language 口径、SQL 口径、value type、display/raw value、Domains、ACL 和 L1/L2/L3 hierarchy。</li><li>缺 actor email、scope、write permission、source 或 reason 时阻止写入。</li></ul></article>
+        <article class="skill-card"><span class="label">Use when</span><ul><li>用户要读取 Metric Set hierarchy。</li><li>用户要查看 metric definition、value、口径、ACL 或 Domains。</li><li>用户要把指标上下文同步进 report 或 Topic 分析。</li><li>用户要通过可审计动作更新 metric value。</li><li>用户要校验 Topic/report 是否引用了正确 metric。</li></ul></article>
+        <article class="skill-card"><span class="label">Implement with</span><div class="chip-row"><span class="chip">GET /metrics</span><span class="chip">GET /metrics/:id</span><span class="chip">GET /metric-sets/:id/tree</span><span class="chip">metrics_query</span><span class="chip">metric_set_read</span><span class="chip">metric_value_update</span><span class="chip">POST /metrics/:id/value</span><span class="chip">PUT /metric-sets/:id/items</span><span class="chip">GET /metric-audit-log</span><span class="chip">POST /metric-access-keys</span></div></article>
+        <article class="skill-card warning-card"><span class="label">Approval / safety gate</span><ul><li>使用 email-bound access key 解析为 email principal。</li><li>MCP 优先使用 metrics_query、metric_set_read、metric_value_update；HTTP API 用于自定义 automation。</li><li>先检查 key scope，再检查 Metric ACL 或 Metric Set admin 权限。</li><li>scope 不能绕过 ACL；空 read_acl 只代表公开可读，不代表可写。</li><li>写入前必须说明 affected metrics、source、reason、预期 audit record，并获得明确 human approval。</li><li>缺 actor email、scope、write permission、source、reason 或 approval 时阻止写入。</li></ul></article>
       </section>
 
       <section class="panel prompt-template-panel">
@@ -32,23 +32,27 @@
 Use this skill only when the user's request matches the Use When cases.
 Required inputs: user request, approved source ids or configured object ids, actor email, target route/metric/destination when applicable.
 Must do:
-- 通过 email-bound access key 认证为 email principal。
-- 保留 natural-language 口径、SQL 口径、value type、display/raw value、Domains、ACL 和 L1/L2/L3 hierarchy。
-- 缺 actor email、scope、write permission、source 或 reason 时阻止写入。
+- 使用 email-bound access key 解析为 email principal。
+- MCP 优先使用 metrics_query、metric_set_read、metric_value_update；HTTP API 用于自定义 automation。
+- 先检查 key scope，再检查 Metric ACL 或 Metric Set admin 权限。
+- scope 不能绕过 ACL；空 read_acl 只代表公开可读，不代表可写。
+- 写入前必须说明 affected metrics、source、reason、预期 audit record，并获得明确 human approval。
+- 缺 actor email、scope、write permission、source、reason 或 approval 时阻止写入。
 Return:
 - metric ids
 - hierarchy path
 - permission check
-- before/after values
+- affected fields
 - audit expectation
 - validation result
+- approval status
 Stop and ask one concise question when the target object, permission, approval, or requested output is ambiguous.
 Fail closed when approval, configured id, permission, or audit reason is missing.</pre>
       </section>
 
       <section class="panel">
         <span class="label">Expected output contract</span>
-        <div class="chip-row"><span class="chip">metric ids</span><span class="chip">hierarchy path</span><span class="chip">permission check</span><span class="chip">before/after values</span><span class="chip">audit expectation</span><span class="chip">validation result</span></div>
+        <div class="chip-row"><span class="chip">metric ids</span><span class="chip">hierarchy path</span><span class="chip">permission check</span><span class="chip">affected fields</span><span class="chip">audit expectation</span><span class="chip">validation result</span><span class="chip">approval status</span></div>
       </section>
     </main>
   </body>

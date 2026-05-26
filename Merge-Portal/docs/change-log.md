@@ -1,5 +1,28 @@
 # Merge Portal Change Log
 
+## 2026-05-25 — Topic Desk Workflow Implementation Notes
+
+- Added `docs/topic-desk-implementation-notes.md` as the handoff map for Topic Desk implementation, covering `My Work` / `Topic Review`, proposal-state semantics, source-owner revision rules, feedback types, route-key/contributor model, Domain -> Topic hierarchy, regression checks, and common product pitfalls.
+- Linked the implementation notes from `README.md` so future agents can find the code map before editing Topic collaboration or merge behavior.
+
+## 2026-05-24 — Product Docs Directory And Agent Skill Catalog
+
+- Added a Product line-level `Docs` surface in the Merge Portal header beside Desk and Reports.
+- Added a Product line-level `Metrics` surface in the Merge Portal header beside Desk, Reports, and Docs, routing to `/<product-line>/metrics` as the visible entry for the standalone Metrics Management module.
+- Corrected the Metrics route from a documentation-style module summary into a table-first product workbench with Metric Set hierarchy editing, inline current-value updates, search, save state, Metrics registry, and Access Keys.
+- Added a refreshed concise `Product Manifesto` Docs entry, with Markdown and visual HTML versions, covering SPA simplification, Merge Portal, Metrics Management, organization/permission governance, Domain/Topic/Metric boundaries, and agent/API extension.
+- Split Docs into independent Markdown content/generation briefs instead of one combined omnibus doc. `docs/product-docs-directory.md` is now the index only, with separate files for SPA, Merge Portal, Metrics Management, organization/permissions, API integration, and each skill blueprint.
+- Added localized visual HTML docs under `public/docs/{zh,en,id}/` for each independent document, sharing `docs-visual.css` for cards, flows, API chips, tables, and callouts.
+- Updated the in-product Docs surface into a directory/reader experience with a left-side document list and a selected visual document preview on the right. Maintenance metadata such as Markdown paths, content brief labels, audience notes, and update boundaries now stays in the source docs instead of the reader UI. The reader follows the current Language selector and loads the matching Chinese, English, or Bahasa Indonesia HTML doc.
+- Added `npm run docs:generate` in `Merge-Portal/` to regenerate all localized Docs HTML variants from one generation script.
+- Consolidated the Metrics docs for first-time readers: the Metrics guide now explains Metric Set Table, Metric View, Access Keys, Audit Log, validation gates, permissions, and module boundaries; `/metricsync` now explains access-key scope, object ACL, approval, audit expectations, and concrete Metrics API surfaces.
+- Shifted Metrics Guide and `/metricsync` HTML generation to read their localized visual content model from the Markdown `visual-doc` source block before writing the Chinese, English, Bahasa Indonesia, and compatibility HTML files.
+- Documented reusable agent skill names, creation guidance, implementation surfaces, scenarios, approval gates, and output contracts in separate skill blueprint docs:
+  - `/topicswork` for configured Topic work, route-key handling, report/signal preparation, push approval, and feedback pullback.
+  - `/metricsync` for Metrics API and Metric Set hierarchy reads/writes with email-bound access keys and audit requirements.
+  - `/spa-capture` for explicit agent-session capture into SPA through MCP `capture_lead`, `capture_memory`, or `POST /leads`.
+- Listed skill-builder integration surfaces: SPA MCP tools, SPA local HTTP APIs, and Merge Portal APIs (`POST /api/pair/preview`, `POST /api/merge-requests`, `GET /api/feedbacks`).
+
 ## 2026-05-19 — Architecture Redesign: Unified Topic Model
 
 ### Motivation

@@ -17,6 +17,8 @@ The key routes the submitted material into the correct PIC weekly synthesis work
 
 2026-05-16 correction: Topic Group is not a high-frequency PIC function. The main workspace should show the selected Topic Group as a compact selector, breadcrumb, or scoped chip. The classic collapsible L1/L2/L3 tree and right settings panel belong under Admin/Settings.
 
+2026-05-25 workflow correction: submitted report and signal material is a Portal-visible `proposal` contribution. `accepted`, `published`, and `archived` are not source contribution states in the Topic Desk. Merge, acknowledgement, and review decisions are represented as feedback events, usage links, and provenance.
+
 ## Topic Group Tree
 
 V0 supports a maximum depth of three levels:
@@ -63,8 +65,8 @@ L3 workstream review
 Examples:
 
 - A refund badcase enters `growth.checkout.refunds`.
-- The Refunds PIC accepts or gives feedback.
-- Accepted signals can merge upward into `growth.checkout`.
+- The Refunds PIC or a peer member comments, acknowledges, marks interesting, or asks for offline discussion.
+- The signal can be used in a draft or merged upward into `growth.checkout` through a usage/provenance link while the source stays `proposal`.
 - Checkout-level synthesis can merge upward into `growth`.
 
 ## Main Workspace Scope
@@ -73,9 +75,10 @@ The main PIC workspace should show:
 
 - Selected Topic Group key.
 - Parent path or breadcrumb.
-- Week.
+- `My Work` and `Topic Review` modes.
 - Active weekly template.
-- Push status summary.
+- Report and signal lanes.
+- Proposal counts and pending feedback.
 - Link or action to open Topic Group settings.
 
 It should not show the full L1/L2/L3 tree by default.
@@ -107,18 +110,18 @@ Member push key rows should show:
 - Member name.
 - Member key.
 - Role: PIC or Member.
-- Computed push route, such as `growth.checkout/mina`.
+- Computed push route, such as `merge-t-growth-checkout-mina`.
 - Copy action for the computed push route.
 
 The push route is intentionally human-transferable in V0:
 
 1. Admin/PIC creates or confirms the Topic Group and member key.
-2. Portal computes `<topic_group_key>/<member_key>`.
+2. Portal computes a human-transferable `merge-t-<domain>-<topic>-<member-id>` route key from the Topic Group and member identity.
 3. Admin/PIC gives the route to the member offline or through an existing IM.
 4. The member saves that exact route in their local SPA Project/Topic settings.
-5. SPA attaches the route to future weekly report, badcase, idea, and merge proposal pushes.
+5. SPA attaches the route to future report, badcase, idea, key finding, and other signal pushes.
 
-When a member pushes a weekly report, badcase, or idea, the portal can resolve the Topic Group from the Topic ID key and the contributor from the member key.
+When a member pushes a weekly report, badcase, or idea, the portal resolves the route key back to the Topic Group and contributor through the route registry.
 
 If the route cannot be resolved, the portal should reject the push with a clear route error: unknown Topic Group, unknown member key, disabled member, or revoked route.
 

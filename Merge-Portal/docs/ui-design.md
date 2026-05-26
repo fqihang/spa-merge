@@ -47,7 +47,7 @@ Required UI:
 - In Admin/Settings, provide left classic collapsible tree navigation for L1/L2/L3.
 - In Admin/Settings, support search/filter for group key or owner in the tree.
 - In Admin/Settings, show selected-topic identity fields: Topic ID key, name, level, parent, merge-up target, PIC owner, and description.
-- In Admin/Settings, show member push key settings: member name, member key, role, and computed push route such as `growth.checkout/mina`.
+- In Admin/Settings, show member push key settings: member name, member key, role, and computed push route such as `merge-t-growth-checkout-mina`.
 - In Admin/Settings, support actions: add L1, insert child, save, delete.
 
 Do not show the full Topic Group tree on the homepage by default. Topic Group supports layered merge, but the UI should present the work surface as a scoped weekly synthesis workspace and keep tree editing inside Admin/Settings.

@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { compiledReports, feedbacks, productLines, publishedReports, pushes, topicGroups } from "./data";
+import {
+  compiledReports,
+  domainKnowledgeRepos,
+  feedbacks,
+  gitSubmitTasks,
+  knowledgeDistillationSessions,
+  knowledgeDistillationPromptConfigs,
+  productLines,
+  publishedReports,
+  pushes,
+  topicGroups
+} from "./data";
 import { createMergePortalRouteKey, isMergePortalRouteKey } from "./route-key";
 
 describe("Merge Portal fixture data", () => {
@@ -67,10 +78,52 @@ describe("Merge Portal fixture data", () => {
     expect(topicGroups.filter((group) => group.productLineKey === "dp")).toEqual([]);
   });
 
-  it("starts report, push, feedback, and compiled-report fixtures empty", () => {
+  it("starts push, feedback, and compiled-report fixtures empty", () => {
     expect(pushes).toEqual([]);
     expect(feedbacks).toEqual([]);
     expect(compiledReports).toEqual([]);
-    expect(publishedReports).toEqual([]);
+  });
+
+  it("seeds a Git knowledge repo config for each ShopeePay Domain", () => {
+    expect(domainKnowledgeRepos.map((repo) => repo.domainKey).sort()).toEqual([
+      "acquire-services",
+      "merchant-services",
+      "payment-processing",
+      "promotion"
+    ]);
+    expect(domainKnowledgeRepos.find((repo) => repo.domainKey === "payment-processing")).toMatchObject({
+      productLineKey: "shopeepay",
+      repoName: "topic-knowledge-shopeepay-payment-processing",
+      defaultBranch: "main",
+      ownerEmail: "Jenson@shopee.com"
+    });
+  });
+
+  it("keeps DP without Domain knowledge repo fixtures until a Domain exists", () => {
+    expect(domainKnowledgeRepos.some((repo) => repo.productLineKey === "dp")).toBe(false);
+  });
+
+  it("seeds one editable knowledge distillation prompt config per Domain repo", () => {
+    expect(knowledgeDistillationPromptConfigs.map((config) => config.domainKey).sort()).toEqual(
+      domainKnowledgeRepos.map((repo) => repo.domainKey).sort()
+    );
+    expect(knowledgeDistillationPromptConfigs.find((config) => config.domainKey === "payment-processing")).toMatchObject({
+      id: "knowledge-distillation-shopeepay-payment-processing",
+      version: 1,
+      status: "active",
+      updatedBy: "Jenson@shopee.com"
+    });
+  });
+
+  it("starts with no raw signal Git submit tasks", () => {
+    expect(
+      gitSubmitTasks.every((task) => task.sourceObjectType !== "archive" || task.taskType === "git_archive_old_snapshots")
+    ).toBe(true);
+    expect(gitSubmitTasks.some((task) => task.targetPaths.some((path) => path.includes("signals")))).toBe(false);
+  });
+
+  it("seeds distillation sessions empty and report fixtures as published artifacts", () => {
+    expect(knowledgeDistillationSessions).toEqual([]);
+    expect(publishedReports.every((report) => report.status === "published")).toBe(true);
   });
 });
