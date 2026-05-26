@@ -58,6 +58,14 @@ function getDocsEntryButton() {
   return button as HTMLElement;
 }
 
+function getKnowledgeAuditEntryButton() {
+  const button = screen
+    .getAllByRole("button", { name: /Knowledge Audit/ })
+    .find((candidate: HTMLElement) => candidate.classList.contains("knowledge-audit-entry"));
+  expect(button).toBeDefined();
+  return button as HTMLElement;
+}
+
 function getDocsPreviewLink(expectedHref: string) {
   const link = screen.getAllByRole("link").find((candidate) => candidate.getAttribute("href") === expectedHref);
   expect(link).toBeDefined();
@@ -430,6 +438,27 @@ describe("Merge Portal App", () => {
     expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
     expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
     expect(screen.queryByText(/Git commit required|需要 Git commit 成功/i)).not.toBeInTheDocument();
+  });
+
+  it("shows Git submit tasks in the Domain Knowledge Audit page", async () => {
+    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com");
+
+    await user.click(getKnowledgeAuditEntryButton());
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Knowledge Audit" })).toBeInTheDocument();
+    expect(screen.getByText("git_submit_report")).toBeInTheDocument();
+    expect(screen.getByText(/topics\/payment-processing\/history\/2026-W21\/report\.md/)).toBeInTheDocument();
+  });
+
+  it("lets Domain PIC retry a failed Git submit task without unpublishing the report", async () => {
+    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com&forceFailedGitTask=1");
+
+    await user.click(getKnowledgeAuditEntryButton());
+    await user.click(await screen.findByRole("button", { name: "Retry Git submit" }));
+
+    expect(screen.getByText("Git submit re-queued")).toBeInTheDocument();
+    await user.click(getReportsEntryButton());
+    expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
   });
 
   it("opens Docs as a product-line documentation directory with skill creation blueprints", async () => {

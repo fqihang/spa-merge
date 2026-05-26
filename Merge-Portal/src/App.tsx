@@ -110,7 +110,7 @@ import type {
   TopicContributor
 } from "./types";
 
-type Surface = "desk" | "reports" | "metrics" | "docs" | "topicSetup" | "superAdmin" | "account";
+type Surface = "desk" | "reports" | "metrics" | "docs" | "topicSetup" | "superAdmin" | "knowledgeAudit" | "account";
 type InboxTab = "reports" | "signals";
 type ReportViewMode = "recent" | "topic";
 
@@ -129,6 +129,7 @@ const surfaceTitleKeys: Record<Surface, I18nKey> = {
   docs: "surface.docs.title",
   topicSetup: "surface.topicSetup.title",
   superAdmin: "surface.superAdmin.title",
+  knowledgeAudit: "surface.knowledgeAudit.title",
   account: "surface.account.title"
 };
 
@@ -182,7 +183,8 @@ export function App() {
   const [portalPushes, setPortalPushes] = useState<Push[]>(pushes);
   const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
   const [portalPublishedReports] = useState<PublishedReport[]>(() => publishedReports);
-  const [portalGitSubmitTasks] = useState<GitSubmitTask[]>(() => gitSubmitTasks);
+  const [portalGitSubmitTasks, setPortalGitSubmitTasks] = useState<GitSubmitTask[]>(() => gitSubmitTasks);
+  const [knowledgeAuditNotice, setKnowledgeAuditNotice] = useState("");
   const [selectedTopicKey, setSelectedTopicKey] = useState(
     () => productLines.find((line) => line.key === productLineKeyFromPath(window.location.pathname))?.defaultTopicKey ?? "growth.checkout"
   );
@@ -265,6 +267,27 @@ export function App() {
     setAuthUser(mockUser);
     setAuthNotice(null);
   }, [currentProductLine.superAdminEmail]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("forceFailedGitTask") !== "1") {
+      return;
+    }
+
+    setPortalGitSubmitTasks((tasks) =>
+      tasks.map((task, index) =>
+        index === 0
+          ? {
+              ...task,
+              status: "failed",
+              errorCode: "git_push_failed",
+              errorMessage: "Simulated Git push failure for UI verification.",
+              finishedAt: "2026-05-24T09:06:00.000Z"
+            }
+          : task
+      )
+    );
+  }, []);
 
   useEffect(() => {
     const targetPath = pathForSurface(currentProductLine.key, surface);
@@ -396,6 +419,10 @@ export function App() {
     openSurface("superAdmin");
   }
 
+  function openKnowledgeAudit() {
+    openSurface("knowledgeAudit");
+  }
+
   function openReports() {
     openSurface("reports");
   }
@@ -404,7 +431,26 @@ export function App() {
     setSelectedTopicKey(topicKey);
     setSelectedReportTopicKey(topicKey);
     setReportViewMode("topic");
-    openSurface("reports");
+    openSurface("knowledgeAudit");
+  }
+
+  function retryGitSubmitTask(taskId: string) {
+    setPortalGitSubmitTasks((tasks) =>
+      tasks.map((task) =>
+        task.id === taskId
+          ? {
+              ...task,
+              status: "queued",
+              errorCode: undefined,
+              errorMessage: undefined,
+              startedAt: undefined,
+              finishedAt: undefined,
+              requestedAt: new Date().toISOString()
+            }
+          : task
+      )
+    );
+    setKnowledgeAuditNotice(t("knowledge.audit.retryQueued"));
   }
 
   function openMetrics() {
@@ -641,6 +687,14 @@ export function App() {
             {t("nav.docs")}
           </button>
           <button
+            className={`knowledge-audit-entry ${surface === "knowledgeAudit" ? "active" : ""}`}
+            onClick={openKnowledgeAudit}
+            type="button"
+          >
+            <BookOpen size={16} />
+            {t("surface.knowledgeAudit.title")}
+          </button>
+          <button
             className="topic-setup-entry"
             onClick={openTopicSetup}
             type="button"
@@ -693,6 +747,13 @@ export function App() {
           openDetailOnLaunch={adminLaunch.detailOpen}
           productLine={currentProductLine}
           productLines={productLines}
+          t={t}
+        />
+      ) : surface === "knowledgeAudit" ? (
+        <KnowledgeAuditSurface
+          notice={knowledgeAuditNotice}
+          onRetryGitSubmitTask={retryGitSubmitTask}
+          tasks={portalGitSubmitTasks}
           t={t}
         />
       ) : surface === "reports" ? (
@@ -3357,6 +3418,53 @@ function ReportGitSyncStatus({
   );
 }
 
+function KnowledgeAuditSurface({
+  notice,
+  onRetryGitSubmitTask,
+  tasks,
+  t
+}: {
+  notice: string;
+  onRetryGitSubmitTask: (taskId: string) => void;
+  tasks: GitSubmitTask[];
+  t: TFunction;
+}) {
+  return (
+    <section className="knowledge-audit-surface" aria-label={t("surface.knowledgeAudit.title")}>
+      <div className="knowledge-audit-header">
+        <p className="eyebrow">Domain Knowledge</p>
+        <h2>{t("surface.knowledgeAudit.title")}</h2>
+        <p>{t("knowledge.audit.subtitle")}</p>
+      </div>
+      {notice ? <div className="status-banner success">{notice}</div> : null}
+      <div className="audit-task-table" role="table" aria-label={t("knowledge.audit.gitTasks")}>
+        <div className="audit-task-row header" role="row">
+          <span>{t("knowledge.audit.taskType")}</span>
+          <span>{t("knowledge.audit.status")}</span>
+          <span>{t("knowledge.audit.targetPaths")}</span>
+          <span>{t("knowledge.audit.action")}</span>
+        </div>
+        {tasks.map((task) => (
+          <div className="audit-task-row" role="row" key={task.id}>
+            <span>{task.taskType}</span>
+            <span>{task.status}</span>
+            <span className="audit-path-list">{task.targetPaths.join("\n")}</span>
+            <span>
+              {task.status === "failed" ? (
+                <button className="secondary-button" type="button" onClick={() => onRetryGitSubmitTask(task.id)}>
+                  {t("knowledge.audit.retry")}
+                </button>
+              ) : (
+                task.commitHash ?? "-"
+              )}
+            </span>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 function ReportDirectoryTree({
   groups,
   onTopicSelect,
@@ -5287,6 +5395,7 @@ function surfaceFromPath(pathname: string): Surface {
   const [, surfaceSegment] = pathname.split("/").filter(Boolean);
   if (surfaceSegment === "account") return "account";
   if (surfaceSegment === "docs") return "docs";
+  if (surfaceSegment === "knowledge-audit") return "knowledgeAudit";
   if (surfaceSegment === "metrics") return "metrics";
   return surfaceSegment === "reports" ? "reports" : "desk";
 }
@@ -5294,6 +5403,7 @@ function surfaceFromPath(pathname: string): Surface {
 function pathForSurface(productLineKey: string, surface: Surface): string {
   if (surface === "account") return `/${productLineKey}/account`;
   if (surface === "docs") return `/${productLineKey}/docs`;
+  if (surface === "knowledgeAudit") return `/${productLineKey}/knowledge-audit`;
   if (surface === "metrics") return `/${productLineKey}/metrics`;
   return surface === "reports" ? `/${productLineKey}/reports` : `/${productLineKey}`;
 }
