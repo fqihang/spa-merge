@@ -6,6 +6,9 @@ import {
   createGitSubmitTask,
   domainKnowledgeRepoName,
   isGitSubmitTerminal,
+  renderPublishedReportManifest,
+  renderPublishedReportMarkdown,
+  renderWeeklyIndexMarkdown,
   topicKnowledgeBasePath
 } from "./topic-knowledge";
 import type { PublishedReport, TopicGroup } from "./types";
@@ -128,5 +131,43 @@ describe("Topic Domain knowledge helpers", () => {
     });
     expect(task.targetPaths).not.toContain("signals");
     expect(isGitSubmitTerminal(task)).toBe(false);
+  });
+});
+
+describe("published report Git artifacts", () => {
+  it("renders report markdown with provenance and without raw signal payloads", () => {
+    const markdown = renderPublishedReportMarkdown(publishedReport);
+
+    expect(markdown).toContain("# Routing Reliability Weekly Report");
+    expect(markdown).toContain("Period: 2026-W21");
+    expect(markdown).toContain("Merge Portal report id: report-routing-2026-w21");
+    expect(markdown).toContain("# Routing Reliability");
+    expect(markdown).not.toContain("raw signal");
+  });
+
+  it("renders a machine-readable report manifest", () => {
+    const manifest = renderPublishedReportManifest(publishedReport, {
+      taskId: "git-task-1",
+      commitIntent: "publish(report): payment-processing.routing 2026-W21"
+    });
+
+    expect(manifest).toMatchObject({
+      schemaVersion: 1,
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      topicKey: "payment-processing.routing",
+      reportId: "report-routing-2026-w21",
+      periodLabel: "2026-W21",
+      sourceSystem: "merge_portal",
+      gitSubmitTaskId: "git-task-1"
+    });
+  });
+
+  it("renders a Domain weekly index row for reader navigation", () => {
+    const markdown = renderWeeklyIndexMarkdown("2026-W21", [publishedReport]);
+
+    expect(markdown).toContain("# Weekly Index 2026-W21");
+    expect(markdown).toContain("| payment-processing.routing | Routing Reliability Weekly Report |");
+    expect(markdown).toContain("/shopeepay/reports/report-routing-2026-w21");
   });
 });

@@ -145,6 +145,90 @@ export function advanceGitSubmitTask(
   };
 }
 
+type ReportManifestContext = {
+  taskId: string;
+  commitIntent: string;
+};
+
+export type PublishedReportManifest = {
+  schemaVersion: 1;
+  productLineKey: string;
+  domainKey: string;
+  topicKey: string;
+  reportId: string;
+  periodLabel: string;
+  periodStart: string;
+  periodEnd: string;
+  publishedAt: string;
+  publishedBy: string;
+  sourceSystem: PublishedReport["sourceSystem"];
+  version: number;
+  viewUrl: string;
+  gitSubmitTaskId: string;
+  commitIntent: string;
+};
+
+export function renderPublishedReportMarkdown(report: PublishedReport): string {
+  return [
+    `# ${report.title}`,
+    "",
+    "## Provenance",
+    "",
+    `- Product line: ${report.productLineKey}`,
+    `- Domain: ${report.domainKey}`,
+    `- Topic: ${report.topicKey}`,
+    `- Period: ${report.periodLabel}`,
+    `- Published at: ${report.publishedAt}`,
+    `- Published by: ${report.publishedBy}`,
+    `- Merge Portal report id: ${report.id}`,
+    `- Version: ${report.version}`,
+    "",
+    "## Report",
+    "",
+    report.markdownSource.trim(),
+    ""
+  ].join("\n");
+}
+
+export function renderPublishedReportManifest(
+  report: PublishedReport,
+  context: ReportManifestContext
+): PublishedReportManifest {
+  return {
+    schemaVersion: 1,
+    productLineKey: report.productLineKey,
+    domainKey: report.domainKey,
+    topicKey: report.topicKey,
+    reportId: report.id,
+    periodLabel: report.periodLabel,
+    periodStart: report.periodStart,
+    periodEnd: report.periodEnd,
+    publishedAt: report.publishedAt,
+    publishedBy: report.publishedBy,
+    sourceSystem: report.sourceSystem,
+    version: report.version,
+    viewUrl: report.viewUrl,
+    gitSubmitTaskId: context.taskId,
+    commitIntent: context.commitIntent
+  };
+}
+
+export function renderWeeklyIndexMarkdown(periodLabel: string, reports: PublishedReport[]): string {
+  const rows = reports
+    .filter((report) => report.periodLabel === periodLabel && report.status === "published")
+    .sort((a, b) => a.topicKey.localeCompare(b.topicKey))
+    .map((report) => `| ${report.topicKey} | ${report.title} | ${report.publishedAt} | ${report.viewUrl} |`);
+
+  return [
+    `# Weekly Index ${periodLabel}`,
+    "",
+    "| Topic | Report | Published At | Link |",
+    "| --- | --- | --- | --- |",
+    ...rows,
+    ""
+  ].join("\n");
+}
+
 function slug(value: string): string {
   return value
     .trim()

@@ -255,3 +255,41 @@ export type GitSubmitTask = {
   errorCode?: string;
   errorMessage?: string;
 };
+
+export type KnowledgeEvidenceRef = {
+  sourceType: "report" | "signal" | "feedback" | "usage_link" | "memory";
+  sourceId: string;
+  sourceRevisionId?: string;
+  quoteOrSummary: string;
+};
+
+export type KnowledgeExperienceCard = {
+  id: string;
+  sessionId: string;
+  title: string;
+  scope: "topic_memory" | "domain_candidate";
+  summary: string;
+  reusableLesson: string;
+  evidenceRefs: KnowledgeEvidenceRef[];
+  confidence: "low" | "medium" | "high";
+  conflictsOrOpenQuestions: string[];
+  suggestedTargetPath: string;
+  status: "draft" | "approved_topic_memory" | "nominated_domain_memory" | "approved_domain_memory" | "rejected";
+  editedMarkdown: string;
+  updatedAt: string;
+};
+
+export type KnowledgeDistillationSession = {
+  id: string;
+  productLineKey: string;
+  domainKey: string;
+  topicKey: string;
+  startedBy: string;
+  startedAt: string;
+  sourceReportIds: string[];
+  sourceSignalIds: string[];
+  sourceFeedbackIds: string[];
+  status: "drafting" | "ready_for_pic" | "completed";
+  cards: KnowledgeExperienceCard[];
+  promptConfigId: string;
+};
