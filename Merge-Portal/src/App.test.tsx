@@ -400,7 +400,7 @@ describe("Merge Portal App", () => {
     expect(screen.queryByText("acquire-services.new-topic")).not.toBeInTheDocument();
   });
 
-  it("opens Reports as a top-level product-line reader surface with no published reports yet", async () => {
+  it("opens Reports as a top-level product-line reader surface with published report knowledge status", async () => {
     const { user } = renderPortal();
 
     await user.click(getReportsEntryButton());
@@ -409,8 +409,27 @@ describe("Merge Portal App", () => {
     expect(window.location.pathname).toBe("/shopeepay/reports");
     expect(screen.getByRole("table", { name: "Recent 100 reports" })).toBeInTheDocument();
     expect(screen.getByText("Topic directory")).toBeInTheDocument();
-    expect(screen.getByText("No published reports yet")).toBeInTheDocument();
-    expect(screen.getByText("No published report for this Topic yet")).toBeInTheDocument();
+    expect(screen.getByText("Payment Processing Weekly Report")).toBeInTheDocument();
+    expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Start knowledge distillation" }).length).toBeGreaterThan(0);
+  });
+
+  it("lets a Topic PIC see a weekly report with async Git submit queued", async () => {
+    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com");
+
+    await user.click(getReportsEntryButton());
+
+    expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
+    expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Start knowledge distillation" }).length).toBeGreaterThan(0);
+  });
+
+  it("keeps published report visible while Git submit is only queued", async () => {
+    renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
+
+    expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
+    expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Git commit required|需要 Git commit 成功/i)).not.toBeInTheDocument();
   });
 
   it("opens Docs as a product-line documentation directory with skill creation blueprints", async () => {

@@ -34,7 +34,15 @@ import {
   writeAuthSession,
   type AuthUser
 } from "./auth";
-import { compiledReports, feedbacks, productLines, publishedReports, pushes, topicGroups as seedTopicGroups } from "./data";
+import {
+  compiledReports,
+  feedbacks,
+  gitSubmitTasks,
+  productLines,
+  publishedReports,
+  pushes,
+  topicGroups as seedTopicGroups
+} from "./data";
 import {
   createTranslator,
   getInitialLanguage,
@@ -90,6 +98,7 @@ import {
 } from "./topic-model";
 import type {
   Feedback,
+  GitSubmitTask,
   PublishedReport,
   Push,
   SignalKind,
@@ -172,6 +181,8 @@ export function App() {
   const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(seedTopicGroups);
   const [portalPushes, setPortalPushes] = useState<Push[]>(pushes);
   const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
+  const [portalPublishedReports] = useState<PublishedReport[]>(() => publishedReports);
+  const [portalGitSubmitTasks] = useState<GitSubmitTask[]>(() => gitSubmitTasks);
   const [selectedTopicKey, setSelectedTopicKey] = useState(
     () => productLines.find((line) => line.key === productLineKeyFromPath(window.location.pathname))?.defaultTopicKey ?? "growth.checkout"
   );
@@ -206,11 +217,11 @@ export function App() {
   );
   const productLinePublishedReports = useMemo(
     () =>
-      publishedReports
+      portalPublishedReports
         .filter((report) => report.productLineKey === currentProductLine.key)
         .sort((a, b) => b.outputAt.localeCompare(a.outputAt))
         .slice(0, 100),
-    [currentProductLine.key]
+    [currentProductLine.key, portalPublishedReports]
   );
   const selectedTopicGroup =
     productLineTopicGroups.find((g) => g.key === selectedTopicKey) ?? productLineTopicGroups[0];
@@ -386,6 +397,13 @@ export function App() {
   }
 
   function openReports() {
+    openSurface("reports");
+  }
+
+  function openKnowledgeDistillation(topicKey: string) {
+    setSelectedTopicKey(topicKey);
+    setSelectedReportTopicKey(topicKey);
+    setReportViewMode("topic");
     openSurface("reports");
   }
 
@@ -683,9 +701,11 @@ export function App() {
           mode={reportViewMode}
           onModeChange={setReportViewMode}
           onReportSelect={selectPublishedReport}
+          onKnowledgeDistillationStart={openKnowledgeDistillation}
           onTopicSelect={selectReportTopic}
           productLine={currentProductLine}
           reports={productLinePublishedReports}
+          gitSubmitTasks={portalGitSubmitTasks}
           selectedReportId={selectedPublishedReportId}
           selectedTopicKey={selectedReportTopicKey}
           t={t}
@@ -3159,9 +3179,11 @@ function DocsInlinePreview({
 }
 
 function ReportSharingSurface({
+  gitSubmitTasks,
   groups,
   mode,
   onModeChange,
+  onKnowledgeDistillationStart,
   onReportSelect,
   onTopicSelect,
   productLine,
@@ -3170,9 +3192,11 @@ function ReportSharingSurface({
   selectedTopicKey,
   t
 }: {
+  gitSubmitTasks: GitSubmitTask[];
   groups: TopicGroup[];
   mode: ReportViewMode;
   onModeChange: (mode: ReportViewMode) => void;
+  onKnowledgeDistillationStart: (topicKey: string) => void;
   onReportSelect: (reportId: string) => void;
   onTopicSelect: (topicKey: string) => void;
   productLine: ProductLine;
@@ -3239,6 +3263,7 @@ function ReportSharingSurface({
                 <span role="columnheader">{t("reports.table.topic")}</span>
                 <span role="columnheader">{t("reports.table.outputAt")}</span>
                 <span role="columnheader">{t("reports.table.period")}</span>
+                <span role="columnheader">{t("reports.table.gitSync")}</span>
                 <span role="columnheader">{t("reports.table.link")}</span>
               </div>
               {reports.length === 0 ? (
@@ -3246,6 +3271,7 @@ function ReportSharingSurface({
               ) : (
                 reports.map((report) => {
                   const topic = groups.find((group) => group.key === report.topicKey);
+                  const reportGitTask = gitSubmitTasks.find((task) => task.sourceObjectId === report.id);
                   return (
                     <div
                       className={`published-report-row ${report.id === selectedReportId ? "selected" : ""}`}
@@ -3258,6 +3284,14 @@ function ReportSharingSurface({
                       </span>
                       <span role="cell">{report.outputAt}</span>
                       <span role="cell">{report.periodLabel}</span>
+                      <span role="cell">
+                        <ReportGitSyncStatus
+                          report={report}
+                          task={reportGitTask}
+                          onKnowledgeDistillationStart={onKnowledgeDistillationStart}
+                          t={t}
+                        />
+                      </span>
                       <span role="cell">
                         <button className="report-link-button" onClick={() => onReportSelect(report.id)} type="button">
                           <ExternalLink size={14} />
@@ -3282,9 +3316,44 @@ function ReportSharingSurface({
           </section>
         )}
 
-        <ReportArtifactViewer report={reportForViewer} topic={reportTopic} t={t} />
+        <ReportArtifactViewer
+          report={reportForViewer}
+          task={reportForViewer ? gitSubmitTasks.find((task) => task.sourceObjectId === reportForViewer.id) : undefined}
+          topic={reportTopic}
+          onKnowledgeDistillationStart={onKnowledgeDistillationStart}
+          t={t}
+        />
       </section>
     </section>
+  );
+}
+
+function ReportGitSyncStatus({
+  onKnowledgeDistillationStart,
+  report,
+  task,
+  t
+}: {
+  onKnowledgeDistillationStart: (topicKey: string) => void;
+  report: PublishedReport;
+  task?: GitSubmitTask;
+  t: TFunction;
+}) {
+  const status = task?.status ?? "queued";
+  const statusLabel =
+    status === "success"
+      ? t("knowledge.gitSync.success")
+      : status === "failed"
+        ? t("knowledge.gitSync.failed")
+        : t("knowledge.gitSync.queued");
+
+  return (
+    <div className="report-git-sync">
+      <span className={`git-sync-pill ${status}`}>{statusLabel}</span>
+      <button className="link-button" type="button" onClick={() => onKnowledgeDistillationStart(report.topicKey)}>
+        {t("knowledge.distillation.start")}
+      </button>
+    </div>
   );
 }
 
@@ -3466,11 +3535,15 @@ function ReportTopicTreeNode({
 }
 
 function ReportArtifactViewer({
+  onKnowledgeDistillationStart,
   report,
+  task,
   topic,
   t
 }: {
+  onKnowledgeDistillationStart: (topicKey: string) => void;
   report: PublishedReport | null;
+  task?: GitSubmitTask;
   topic?: TopicGroup;
   t: TFunction;
 }) {
@@ -3505,6 +3578,12 @@ function ReportArtifactViewer({
           {t(`reports.status.${report.status}` as I18nKey)}
         </span>
       </div>
+      <ReportGitSyncStatus
+        report={report}
+        task={task}
+        onKnowledgeDistillationStart={onKnowledgeDistillationStart}
+        t={t}
+      />
       <div
         aria-label={t("reports.viewer.aria")}
         className="report-artifact-viewer"
