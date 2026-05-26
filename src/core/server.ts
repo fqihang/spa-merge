@@ -34,6 +34,8 @@ import { MemoryStore, resolveDbPath } from "./db";
 import { captureImageLead, resolveLeadImageDir } from "./lead-assets";
 import { SeaTalkLaterIntegrationWorker } from "./seatalk-later";
 import { ArtifactService } from "./services/artifact-service";
+import { BrainAgentService } from "./services/brain-agent-service";
+import { BrainRuntimeRegistry } from "./services/brain-runtime-registry";
 import { CaptureIngestionService } from "./services/capture-ingestion-service";
 import { TaskManager } from "./services/task-manager";
 import { TelegramIntegrationWorker } from "./telegram";
@@ -519,6 +521,69 @@ const brainTestSchema = z
   .strict()
   .optional();
 
+const brainAgentContextScopeSchema = z
+  .object({
+    inbox: z.enum(["none", "read"]),
+    topics: z.enum(["none", "read"]),
+    metrics: z.enum(["none", "read", "read_write"]),
+    reports: z.enum(["none", "read", "read_write"]),
+    connectors: z.array(z.object({ connectorId: z.string(), mode: z.enum(["none", "read"]) }).strict()).optional().default([])
+  })
+  .strict();
+
+const brainAgentRunPolicySchema = z
+  .object({
+    approval: z.enum(["none", "before_external_action", "before_write", "always"]),
+    maxRuntimeSeconds: z.coerce.number().int().positive().max(24 * 60 * 60).optional(),
+    logging: z.enum(["minimal", "standard", "debug"])
+  })
+  .strict();
+
+const brainAgentCreateSchema = z
+  .object({
+    id: z.string().optional(),
+    name: z.string().min(1),
+    description: z.string().optional(),
+    icon: z.string().optional(),
+    runtime_id: z.string().min(1),
+    model_id: z.string().optional(),
+    soul_id: z.string().min(1),
+    instructions: z.string().default(""),
+    skill_ids: z.array(z.string()).default([]),
+    context_scope: brainAgentContextScopeSchema,
+    run_policy: brainAgentRunPolicySchema,
+    enabled: z.boolean().default(true)
+  })
+  .strict();
+
+const brainCompilePreviewSchema = z
+  .object({
+    runtimeId: z.string().optional(),
+    runtime_id: z.string().optional(),
+    modelId: z.string().optional(),
+    model_id: z.string().optional(),
+    skillIds: z.array(z.string()).optional(),
+    skill_ids: z.array(z.string()).optional(),
+    instructions: z.string().optional()
+  })
+  .strict()
+  .optional();
+
+const brainAgentRunsQuerySchema = z.object({
+  agent_id: z.string().optional(),
+  runtime_id: z.string().optional()
+});
+
+const brainAgentRunCreateSchema = z
+  .object({
+    agent_id: z.string().min(1),
+    runtime_id: z.string().optional(),
+    model_id: z.string().optional(),
+    skill_ids: z.array(z.string()).optional(),
+    task_job_id: z.string().optional()
+  })
+  .strict();
+
 const clipboardJudgeSchema = z
   .object({
     kind: z.enum(["text", "link", "image", "document"]),
@@ -614,6 +679,8 @@ export function createServer(store = new MemoryStore()) {
   const artifacts = new ArtifactService(store);
   const capture = new CaptureIngestionService(store, artifacts);
   const tasks = new TaskManager(store);
+  const brainRuntimeRegistry = new BrainRuntimeRegistry(store);
+  const brainAgents = new BrainAgentService(store, { runtimeProvider: () => brainRuntimeRegistry.scanCached() });
   const telegram = new TelegramIntegrationWorker(store, {
     processLead: (lead) => artifacts.autoProcessLeadIfEnabled(lead)
   });
@@ -652,6 +719,124 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = brainConfigPatchSchema.parse(request.body);
       response.json(store.updateBrainConfig(normalizeBrainConfigPatch(input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/brain/runtimes", async (_request, response, next) => {
+    try {
+      response.json(await brainRuntimeRegistry.scan());
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/brain/runtimes/scan", async (_request, response, next) => {
+    try {
+      response.json(await brainRuntimeRegistry.scan());
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/brain/runtimes/:id/test", async (request, response, next) => {
+    try {
+      const runtimes = await brainRuntimeRegistry.scan();
+      const runtime = runtimes.find((item) => item.id === request.params.id);
+      if (!runtime) {
+        response.status(404).json({ error: "runtime_not_found" });
+        return;
+      }
+      response.json(runtime);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/brain/agents", (_request, response) => {
+    response.json(store.listBrainAgents());
+  });
+
+  app.post("/brain/agents", (request, response, next) => {
+    try {
+      const input = brainAgentCreateSchema.parse(request.body);
+      response.status(201).json(store.saveBrainAgent(input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/brain/agents/:id", (request, response, next) => {
+    try {
+      const input = brainAgentCreateSchema.parse(request.body);
+      response.json(store.saveBrainAgent({ ...input, id: request.params.id }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/brain/skills", (_request, response) => {
+    response.json(store.listBrainSkills());
+  });
+
+  app.get("/brain/prompt-packs", (_request, response) => {
+    response.json({
+      souls: store.listBrainSouls(),
+      prompts: store.getBrainPrompts()
+    });
+  });
+
+  app.post("/brain/agents/:id/compile-preview", (request, response, next) => {
+    try {
+      const input = brainCompilePreviewSchema.parse(request.body) ?? {};
+      response.json(
+        brainAgents.compilePreview(request.params.id, {
+          runtimeId: input.runtimeId ?? input.runtime_id,
+          modelId: input.modelId ?? input.model_id,
+          skillIds: input.skillIds ?? input.skill_ids,
+          instructions: input.instructions
+        })
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/brain/agent-runs", (request, response, next) => {
+    try {
+      const filters = brainAgentRunsQuerySchema.parse(request.query);
+      response.json(store.listBrainAgentRuns(filters));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/brain/agent-runs", (request, response, next) => {
+    try {
+      const input = brainAgentRunCreateSchema.parse(request.body);
+      const agent = store.getBrainAgent(input.agent_id);
+      if (!agent) {
+        response.status(404).json({ error: `Brain agent not found: ${input.agent_id}` });
+        return;
+      }
+      const plan = brainAgents.compilePreview(input.agent_id, {
+        runtimeId: input.runtime_id,
+        modelId: input.model_id,
+        skillIds: input.skill_ids
+      });
+      response.status(201).json(
+        store.createBrainAgentRun({
+          agent_id: input.agent_id,
+          runtime_id: plan.runtimeId,
+          model_id: plan.modelId,
+          skill_ids: input.skill_ids ?? agent.skillIds,
+          prompt_compile_plan_id: plan.id,
+          prompt_fingerprint: plan.fingerprint,
+          task_job_id: input.task_job_id,
+          status: "queued"
+        })
+      );
     } catch (error) {
       next(error);
     }

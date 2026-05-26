@@ -1,6 +1,6 @@
 # SPA Brain Prompt Requirements
 
-Last updated: 2026-05-22
+Last updated: 2026-05-25
 
 ## Purpose
 
@@ -20,7 +20,7 @@ SPA Brain converts raw work memory into useful structure. Its prompts define pro
 
 ## Provider Requirements
 
-SPA must support OpenAI-compatible chat completion providers:
+SPA must support OpenAI-compatible chat completion providers. As of 2026-05-25, these provider settings become one runtime source inside the broader Brain Runtime Registry rather than the whole Brain configuration model.
 
 - OpenAI
 - DeepSeek
@@ -48,11 +48,45 @@ The UI and API must allow editing and testing provider settings. API keys must b
 - The Brain page defaults to the saved active provider on reload, with a fallback to any configured legacy provider.
 - A configured API key is displayed as a masked field value, not as placeholder text.
 
+2026-05-25 runtime registry update:
+
+- Brain provider configuration should be represented as a runtime with model options, capability metadata, health/test state, and auth state.
+- Runtime selection should happen at agent configuration time, not as one hidden global choice that silently controls every Brain behavior.
+- Existing single active provider behavior may remain as a compatibility fallback until Agent Builder V0 is complete.
+
 2026-05-13 layout behavior:
 
 - Model/provider configuration is a standalone section, not mixed with prompt editing.
 - Prompt functions are presented as skill-like rows.
 - Each prompt skill row shows the function summary on the left and the editable prompt on the right.
+
+## Agent Assembly Prompt Requirements
+
+2026-05-25 Brain AI update:
+
+- Brain prompts should be assembled from visible parts: product guardrails, Agent Soul, user instruction, selected skill instructions, runtime capability constraints, current task/source context, and output contract.
+- The Prompt Compiler must preserve source truth and provenance across all layers. A Soul or Skill may influence working style and output shape, but it must not authorize fabrication or unsupported claims.
+- The assembled prompt should be previewable in a readable form for advanced users and stored with a fingerprint/version bundle for agent-run auditability.
+- Runtime constraints must be explicit in the prompt plan. If the selected runtime lacks vision, browser, filesystem, code execution, MCP, structured output, or long-context capability, incompatible skill instructions must be disabled or clearly warned rather than silently included.
+- Soul prompts define durable agent identity: mission, working style, boundaries, decision principles, privacy posture, and tone. They must not contain provider secrets, local personal content, or one-off task data.
+- Skill prompts define capability-specific behavior: what the skill does, what inputs it expects, what tools/connectors it may use, required approvals, output schema, failure behavior, and examples.
+- Skills must separate evidence, inference, confidence, and recommended action when they make judgments. This applies especially to AI Compile, capture, Topic preparation, Metrics, and report drafting skills.
+- SPA's built-in agent should have a default Soul that says it is a local-first personal work-intelligence assistant grounded in user-owned knowledge and configured connectors.
+- Capture-style agents or capture-triggered skills must preserve raw input and provenance before transformation. They should not collapse source evidence into a polished summary without retaining source refs.
+- Prompt pack pulls from Admin defaults may update factory Soul/Skill templates only through explicit user action and must preserve local custom overrides unless the user chooses to reset them.
+- 2026-05-25 implementation update: Prompt Compile Plan V0 now stores ordered prompt layers, compatibility warnings, runtime/model selection, and a `sha256:` fingerprint so agent runs can be audited against the exact assembled Soul, instructions, skills, runtime constraints, and output contract.
+
+## Skill Manifest Requirements
+
+Each Brain Skill should expose enough metadata for Agent Builder and Runtime Registry to validate compatibility:
+
+- `id`, `name`, `description`, `version`, `owner`, and built-in/custom/workspace source.
+- Required runtime capabilities such as chat, vision, tool calling, MCP, filesystem, browser, coding, structured output, streaming, long-context, or local-only operation.
+- Prompt fragments and output contract.
+- Tool, connector, metric, topic, or file permissions requested by the skill.
+- Input schema, output schema, examples, and failure modes.
+- Approval requirements and privacy notes.
+- Compatible trigger types such as manual, capture event, schedule, connector event, API/MCP call, or chat command.
 
 ## Prompt Functions
 

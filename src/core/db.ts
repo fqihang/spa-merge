@@ -13,6 +13,13 @@ import type {
   BrainPromptPatch,
   BrainPromptsResponse,
   BrainProvider,
+  BrainAgentRecord,
+  BrainAgentRunRecord,
+  BrainPromptCompileLayer,
+  BrainPromptCompilePlan,
+  BrainPromptCompileWarning,
+  BrainSkillManifest,
+  BrainSoulRecord,
   CaptureInput,
   EntryFilters,
   EntryStatus,
@@ -88,6 +95,7 @@ import type {
   WeeklyTemplateInput,
   WeeklyTemplateSpaFormat
 } from "../shared/types";
+import { builtInBrainProductSkills, builtInBrainSouls, createDefaultSpaAgent } from "../shared/brain-agent-runtime";
 import {
   brainPromptKeys,
   brainProviderTypes,
@@ -128,6 +136,73 @@ type BrainProviderRow = Omit<BrainLlmProviderConfig, "enabled"> & {
 type BrainPromptRow = BrainPromptConfig & {
   created_at: string;
 };
+interface BrainSoulRow {
+  id: string;
+  name: string;
+  description: string;
+  prompt: string;
+  source: BrainSoulRecord["source"];
+  version: string;
+  created_at: string;
+  updated_at: string;
+}
+interface BrainSkillRow {
+  id: string;
+  name: string;
+  kind: BrainSkillManifest["kind"];
+  description: string;
+  required_capabilities_json: string;
+  prompt_function_keys_json: string;
+  tools_json: string;
+  permissions_json: string;
+  approval: BrainSkillManifest["approval"];
+  triggers_json: string;
+  source: BrainSkillManifest["source"];
+  version: string;
+}
+interface BrainAgentRow {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  visibility: BrainAgentRecord["visibility"];
+  runtime_id: string;
+  model_id: string | null;
+  soul_id: string;
+  instructions: string;
+  skill_ids_json: string;
+  context_scope_json: string;
+  run_policy_json: string;
+  enabled: 0 | 1;
+  built_in: 0 | 1;
+  created_at: string;
+  updated_at: string;
+}
+interface BrainPromptCompilePlanRow {
+  id: string;
+  agent_id: string;
+  runtime_id: string;
+  model_id: string | null;
+  layers_json: string;
+  warnings_json: string;
+  fingerprint: string;
+  created_at: string;
+}
+interface BrainAgentRunRow {
+  id: string;
+  agent_id: string;
+  runtime_id: string;
+  model_id: string | null;
+  skill_ids_json: string;
+  prompt_compile_plan_id: string;
+  prompt_fingerprint: string;
+  task_job_id: string | null;
+  status: BrainAgentRunRecord["status"];
+  error_code: string | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
 type WeeklyTemplateRow = Omit<WeeklyTemplate, "source_filename" | "spa_format"> & {
   source_filename: string | null;
   spa_format_json: string;
@@ -1922,6 +1997,175 @@ export class MemoryStore {
     return this.getSeaTalkLaterItem(input.dedupe_key) as SeaTalkLaterStoredItem;
   }
 
+  listBrainSouls(): BrainSoulRecord[] {
+    return (this.db.prepare("SELECT * FROM brain_souls ORDER BY source, name").all() as BrainSoulRow[]).map(hydrateBrainSoul);
+  }
+
+  listBrainSkills(): BrainSkillManifest[] {
+    return (this.db.prepare("SELECT * FROM brain_skills ORDER BY kind, name").all() as BrainSkillRow[]).map(hydrateBrainSkill);
+  }
+
+  listBrainAgents(): BrainAgentRecord[] {
+    return (this.db.prepare("SELECT * FROM brain_agents ORDER BY built_in DESC, updated_at DESC").all() as BrainAgentRow[]).map(
+      hydrateBrainAgent
+    );
+  }
+
+  getBrainAgent(id: string): BrainAgentRecord | undefined {
+    const row = this.db.prepare("SELECT * FROM brain_agents WHERE id = ?").get(id) as BrainAgentRow | undefined;
+    return row ? hydrateBrainAgent(row) : undefined;
+  }
+
+  saveBrainAgent(input: {
+    id?: string;
+    name: string;
+    description?: string;
+    icon?: string;
+    runtime_id: string;
+    model_id?: string;
+    soul_id: string;
+    instructions: string;
+    skill_ids: string[];
+    context_scope: BrainAgentRecord["contextScope"];
+    run_policy: BrainAgentRecord["runPolicy"];
+    enabled: boolean;
+  }): BrainAgentRecord {
+    const now = new Date().toISOString();
+    const agent: BrainAgentRecord = {
+      id: input.id ?? randomUUID(),
+      name: input.name.trim(),
+      description: input.description?.trim(),
+      icon: input.icon?.trim(),
+      visibility: "personal",
+      runtimeId: input.runtime_id,
+      modelId: input.model_id,
+      soulId: input.soul_id,
+      instructions: input.instructions,
+      skillIds: input.skill_ids,
+      contextScope: input.context_scope,
+      runPolicy: input.run_policy,
+      enabled: input.enabled,
+      builtIn: false,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.insertBrainAgent(agent);
+    return agent;
+  }
+
+  saveBrainPromptCompilePlan(input: {
+    agent_id: string;
+    runtime_id: string;
+    model_id?: string;
+    layers: BrainPromptCompileLayer[];
+    warnings: BrainPromptCompileWarning[];
+    fingerprint: string;
+  }): BrainPromptCompilePlan {
+    const plan: BrainPromptCompilePlan = {
+      id: randomUUID(),
+      agentId: input.agent_id,
+      runtimeId: input.runtime_id,
+      modelId: input.model_id,
+      layers: input.layers,
+      warnings: input.warnings,
+      fingerprint: input.fingerprint,
+      createdAt: new Date().toISOString()
+    };
+    this.db
+      .prepare(
+        `INSERT INTO brain_prompt_compile_plans (id, agent_id, runtime_id, model_id, layers_json, warnings_json, fingerprint, created_at)
+         VALUES (@id, @agent_id, @runtime_id, @model_id, @layers_json, @warnings_json, @fingerprint, @created_at)`
+      )
+      .run({
+        id: plan.id,
+        agent_id: plan.agentId,
+        runtime_id: plan.runtimeId,
+        model_id: plan.modelId ?? null,
+        layers_json: JSON.stringify(plan.layers),
+        warnings_json: JSON.stringify(plan.warnings),
+        fingerprint: plan.fingerprint,
+        created_at: plan.createdAt
+      });
+    return plan;
+  }
+
+  listBrainPromptCompilePlans(filters: { agent_id?: string } = {}): BrainPromptCompilePlan[] {
+    const rows = filters.agent_id
+      ? (this.db
+          .prepare("SELECT * FROM brain_prompt_compile_plans WHERE agent_id = ? ORDER BY created_at DESC")
+          .all(filters.agent_id) as BrainPromptCompilePlanRow[])
+      : (this.db.prepare("SELECT * FROM brain_prompt_compile_plans ORDER BY created_at DESC").all() as BrainPromptCompilePlanRow[]);
+    return rows.map(hydrateBrainPromptCompilePlan);
+  }
+
+  createBrainAgentRun(input: {
+    agent_id: string;
+    runtime_id: string;
+    model_id?: string;
+    skill_ids: string[];
+    prompt_compile_plan_id: string;
+    prompt_fingerprint: string;
+    task_job_id?: string;
+    status: BrainAgentRunRecord["status"];
+    error_code?: string;
+    error_message?: string;
+  }): BrainAgentRunRecord {
+    const now = new Date().toISOString();
+    const run: BrainAgentRunRecord = {
+      id: randomUUID(),
+      agentId: input.agent_id,
+      runtimeId: input.runtime_id,
+      modelId: input.model_id,
+      skillIds: input.skill_ids,
+      promptCompilePlanId: input.prompt_compile_plan_id,
+      promptFingerprint: input.prompt_fingerprint,
+      taskJobId: input.task_job_id,
+      status: input.status,
+      errorCode: input.error_code,
+      errorMessage: input.error_message,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.db
+      .prepare(
+        `INSERT INTO brain_agent_runs (
+          id, agent_id, runtime_id, model_id, skill_ids_json, prompt_compile_plan_id,
+          prompt_fingerprint, task_job_id, status, error_code, error_message, created_at, updated_at
+        ) VALUES (
+          @id, @agent_id, @runtime_id, @model_id, @skill_ids_json, @prompt_compile_plan_id,
+          @prompt_fingerprint, @task_job_id, @status, @error_code, @error_message, @created_at, @updated_at
+        )`
+      )
+      .run({
+        id: run.id,
+        agent_id: run.agentId,
+        runtime_id: run.runtimeId,
+        model_id: run.modelId ?? null,
+        skill_ids_json: JSON.stringify(run.skillIds),
+        prompt_compile_plan_id: run.promptCompilePlanId,
+        prompt_fingerprint: run.promptFingerprint,
+        task_job_id: run.taskJobId ?? null,
+        status: run.status,
+        error_code: run.errorCode ?? null,
+        error_message: run.errorMessage ?? null,
+        created_at: run.createdAt,
+        updated_at: run.updatedAt
+      });
+    return run;
+  }
+
+  listBrainAgentRuns(filters: { agent_id?: string; runtime_id?: string } = {}): BrainAgentRunRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM brain_agent_runs
+         WHERE (@agent_id IS NULL OR agent_id = @agent_id)
+           AND (@runtime_id IS NULL OR runtime_id = @runtime_id)
+         ORDER BY created_at DESC`
+      )
+      .all({ agent_id: filters.agent_id ?? null, runtime_id: filters.runtime_id ?? null }) as BrainAgentRunRow[];
+    return rows.map(hydrateBrainAgentRun);
+  }
+
   getBrainConfig(): BrainConfigResponse {
     return {
       providers: this.readBrainProviders(true)
@@ -2238,6 +2482,78 @@ export class MemoryStore {
         updated_at TEXT NOT NULL
       );
 
+      CREATE TABLE IF NOT EXISTS brain_souls (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        prompt TEXT NOT NULL,
+        source TEXT NOT NULL,
+        version TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS brain_skills (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        required_capabilities_json TEXT NOT NULL DEFAULT '[]',
+        prompt_function_keys_json TEXT NOT NULL DEFAULT '[]',
+        tools_json TEXT NOT NULL DEFAULT '[]',
+        permissions_json TEXT NOT NULL DEFAULT '[]',
+        approval TEXT NOT NULL,
+        triggers_json TEXT NOT NULL DEFAULT '[]',
+        source TEXT NOT NULL,
+        version TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS brain_agents (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        description TEXT NOT NULL DEFAULT '',
+        icon TEXT NOT NULL DEFAULT '',
+        visibility TEXT NOT NULL,
+        runtime_id TEXT NOT NULL,
+        model_id TEXT,
+        soul_id TEXT NOT NULL,
+        instructions TEXT NOT NULL DEFAULT '',
+        skill_ids_json TEXT NOT NULL DEFAULT '[]',
+        context_scope_json TEXT NOT NULL DEFAULT '{}',
+        run_policy_json TEXT NOT NULL DEFAULT '{}',
+        enabled INTEGER NOT NULL DEFAULT 1,
+        built_in INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS brain_prompt_compile_plans (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        runtime_id TEXT NOT NULL,
+        model_id TEXT,
+        layers_json TEXT NOT NULL DEFAULT '[]',
+        warnings_json TEXT NOT NULL DEFAULT '[]',
+        fingerprint TEXT NOT NULL,
+        created_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS brain_agent_runs (
+        id TEXT PRIMARY KEY,
+        agent_id TEXT NOT NULL,
+        runtime_id TEXT NOT NULL,
+        model_id TEXT,
+        skill_ids_json TEXT NOT NULL DEFAULT '[]',
+        prompt_compile_plan_id TEXT NOT NULL,
+        prompt_fingerprint TEXT NOT NULL,
+        task_job_id TEXT,
+        status TEXT NOT NULL,
+        error_code TEXT,
+        error_message TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
       CREATE TABLE IF NOT EXISTS project_access_tokens (
         id TEXT PRIMARY KEY,
         created_at TEXT NOT NULL,
@@ -2421,6 +2737,10 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_task_jobs_type ON task_jobs(type);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_run_after ON task_jobs(run_after);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_created_at ON task_jobs(created_at);
+      CREATE INDEX IF NOT EXISTS idx_brain_agents_updated_at ON brain_agents(updated_at);
+      CREATE INDEX IF NOT EXISTS idx_brain_prompt_compile_plans_agent ON brain_prompt_compile_plans(agent_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_brain_agent_runs_agent ON brain_agent_runs(agent_id, created_at);
+      CREATE INDEX IF NOT EXISTS idx_brain_agent_runs_runtime ON brain_agent_runs(runtime_id, created_at);
     `);
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_projects_kind ON projects(kind)");
     this.migrateLegacyInboxProjectOnce();
@@ -2429,6 +2749,104 @@ export class MemoryStore {
     this.seedConfiguredKnowledgeTags();
     this.seedWeeklyDefaultTemplate();
     this.seedBrainDefaults();
+    this.ensureBrainBuiltIns();
+  }
+
+  private ensureBrainBuiltIns(): void {
+    const now = new Date().toISOString();
+    const saveSoul = this.db.prepare(
+      `INSERT INTO brain_souls (id, name, description, prompt, source, version, created_at, updated_at)
+       VALUES (@id, @name, @description, @prompt, @source, @version, @created_at, @updated_at)
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         description = excluded.description,
+         prompt = excluded.prompt,
+         source = excluded.source,
+         version = excluded.version,
+         updated_at = excluded.updated_at`
+    );
+    const saveSkill = this.db.prepare(
+      `INSERT INTO brain_skills (
+        id, name, kind, description, required_capabilities_json, prompt_function_keys_json,
+        tools_json, permissions_json, approval, triggers_json, source, version
+      ) VALUES (
+        @id, @name, @kind, @description, @required_capabilities_json, @prompt_function_keys_json,
+        @tools_json, @permissions_json, @approval, @triggers_json, @source, @version
+      )
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        kind = excluded.kind,
+        description = excluded.description,
+        required_capabilities_json = excluded.required_capabilities_json,
+        prompt_function_keys_json = excluded.prompt_function_keys_json,
+        tools_json = excluded.tools_json,
+        permissions_json = excluded.permissions_json,
+        approval = excluded.approval,
+        triggers_json = excluded.triggers_json,
+        source = excluded.source,
+        version = excluded.version`
+    );
+
+    for (const soul of builtInBrainSouls) {
+      saveSoul.run({ ...soul, created_at: soul.createdAt, updated_at: now });
+    }
+    for (const skill of builtInBrainProductSkills) {
+      saveSkill.run({
+        ...skill,
+        required_capabilities_json: JSON.stringify(skill.requiredCapabilities),
+        prompt_function_keys_json: JSON.stringify(skill.promptFunctionKeys),
+        tools_json: JSON.stringify(skill.tools),
+        permissions_json: JSON.stringify(skill.permissions),
+        triggers_json: JSON.stringify(skill.triggers)
+      });
+    }
+    if (!this.db.prepare("SELECT id FROM brain_agents WHERE id = ?").get("agent.spa-default")) {
+      this.insertBrainAgent(createDefaultSpaAgent("runtime.spa-local", "model.default", now));
+    }
+  }
+
+  private insertBrainAgent(agent: BrainAgentRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO brain_agents (
+          id, name, description, icon, visibility, runtime_id, model_id, soul_id, instructions,
+          skill_ids_json, context_scope_json, run_policy_json, enabled, built_in, created_at, updated_at
+        ) VALUES (
+          @id, @name, @description, @icon, @visibility, @runtime_id, @model_id, @soul_id, @instructions,
+          @skill_ids_json, @context_scope_json, @run_policy_json, @enabled, @built_in, @created_at, @updated_at
+        )
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          description = excluded.description,
+          icon = excluded.icon,
+          runtime_id = excluded.runtime_id,
+          model_id = excluded.model_id,
+          soul_id = excluded.soul_id,
+          instructions = excluded.instructions,
+          skill_ids_json = excluded.skill_ids_json,
+          context_scope_json = excluded.context_scope_json,
+          run_policy_json = excluded.run_policy_json,
+          enabled = excluded.enabled,
+          updated_at = excluded.updated_at`
+      )
+      .run({
+        id: agent.id,
+        name: agent.name,
+        description: agent.description ?? "",
+        icon: agent.icon ?? "",
+        visibility: agent.visibility,
+        runtime_id: agent.runtimeId,
+        model_id: agent.modelId ?? null,
+        soul_id: agent.soulId,
+        instructions: agent.instructions,
+        skill_ids_json: JSON.stringify(agent.skillIds),
+        context_scope_json: JSON.stringify(agent.contextScope),
+        run_policy_json: JSON.stringify(agent.runPolicy),
+        enabled: agent.enabled ? 1 : 0,
+        built_in: agent.builtIn ? 1 : 0,
+        created_at: agent.createdAt,
+        updated_at: agent.updatedAt
+      });
   }
 
   private readBrainProviders(maskSecrets: true): BrainConfigResponse["providers"];
@@ -3391,6 +3809,96 @@ function hydrateBrainProvider(row: BrainProviderRow): BrainLlmProviderConfig {
     max_tokens: Number(row.max_tokens),
     enabled: Boolean(row.enabled)
   };
+}
+
+function hydrateBrainSoul(row: BrainSoulRow): BrainSoulRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    prompt: row.prompt,
+    source: row.source,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function hydrateBrainSkill(row: BrainSkillRow): BrainSkillManifest {
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    description: row.description,
+    requiredCapabilities: readJson(row.required_capabilities_json, []),
+    promptFunctionKeys: readJson(row.prompt_function_keys_json, []),
+    tools: readJson(row.tools_json, []),
+    permissions: readJson(row.permissions_json, []),
+    approval: row.approval,
+    triggers: readJson(row.triggers_json, []),
+    source: row.source,
+    version: row.version
+  };
+}
+
+function hydrateBrainAgent(row: BrainAgentRow): BrainAgentRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description || undefined,
+    icon: row.icon || undefined,
+    visibility: row.visibility,
+    runtimeId: row.runtime_id,
+    modelId: row.model_id ?? undefined,
+    soulId: row.soul_id,
+    instructions: row.instructions,
+    skillIds: readJson(row.skill_ids_json, []),
+    contextScope: readJson(row.context_scope_json, { inbox: "none", topics: "none", metrics: "none", reports: "none", connectors: [] }),
+    runPolicy: readJson(row.run_policy_json, { approval: "before_write", logging: "standard" }),
+    enabled: Boolean(row.enabled),
+    builtIn: Boolean(row.built_in),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function hydrateBrainPromptCompilePlan(row: BrainPromptCompilePlanRow): BrainPromptCompilePlan {
+  return {
+    id: row.id,
+    agentId: row.agent_id,
+    runtimeId: row.runtime_id,
+    modelId: row.model_id ?? undefined,
+    layers: readJson(row.layers_json, []),
+    warnings: readJson(row.warnings_json, []),
+    fingerprint: row.fingerprint,
+    createdAt: row.created_at
+  };
+}
+
+function hydrateBrainAgentRun(row: BrainAgentRunRow): BrainAgentRunRecord {
+  return {
+    id: row.id,
+    agentId: row.agent_id,
+    runtimeId: row.runtime_id,
+    modelId: row.model_id ?? undefined,
+    skillIds: readJson(row.skill_ids_json, []),
+    promptCompilePlanId: row.prompt_compile_plan_id,
+    promptFingerprint: row.prompt_fingerprint,
+    taskJobId: row.task_job_id ?? undefined,
+    status: row.status,
+    errorCode: row.error_code ?? undefined,
+    errorMessage: row.error_message ?? undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function readJson<T>(value: string, fallback: T): T {
+  try {
+    return JSON.parse(value) as T;
+  } catch {
+    return fallback;
+  }
 }
 
 function normalizeBrainApiKeyPatch(input: string | undefined, existingApiKey: string): string {

@@ -48,6 +48,7 @@ import type {
 } from "../../types";
 import { chatModeIcon, createLocalId, formatShortDate } from "../../utils/display";
 import { selectInitialBrainProvider } from "../../utils/suggestions";
+import { BrainWorkspace } from "./brain-workspace";
 
 interface ChatPanelMessage extends ChatMessageInput {
   id: string;
@@ -127,7 +128,7 @@ export function AgentWorkspace({
         {activeTab === "chat" ? (
           <ChatPanel t={t} />
         ) : activeTab === "brain" ? (
-          <BrainPanel t={t} />
+          <BrainWorkspace promptPacks={<BrainPanel t={t} />} />
         ) : activeTab === "rules" ? (
           <AgentPlaceholderPanel
             icon={ClipboardList}

@@ -1,10 +1,36 @@
 # SPA Product Requirements
 
-Last updated: 2026-05-24
+Last updated: 2026-05-25
 
 ## Product Summary
 
 SPA, short for Super Personal Assistance, is a local-first, agentic work-intelligence product. It starts from raw leads, runs AI/agent processing pipelines, and turns work signals into reviewed knowledge, decisions, reports, PRD updates, Notes, and follow-up artifacts.
+
+## 2026-05-25 Brain AI Agent Assembly And Runtime Registry
+
+Brain AI should evolve from a single provider/prompt settings page into a visible agent assembly workbench. Users should be able to see available runtimes, choose the runtime/model for an agent, and assemble the agent from Soul, instructions, skills, tools, memory scope, permissions, triggers, and run policy.
+
+See `prd/brain-agent-runtime-planning-2026-05-25.md` for the dedicated planning document.
+
+Product direction:
+
+- Brain AI must expose a `Runtimes` surface that can detect or register available execution environments and show health, capabilities, model options, workload, assigned agents, version, logs, and supported operations such as test/restart/stop when available.
+- Runtime detection must rely on approved mechanisms only: configured providers, local app/CLI presence, local API/daemon health checks, manifests, MCP/tool capability registration, Wails/native bridge information, Admin-registered devices, or explicit user pairing. It must not scrape private app internals or bypass third-party product policy.
+- Creating or editing an agent must make the assembled parts visible: profile, visibility, runtime, model, Soul, instructions, installed skills, context/memory scope, triggers, approvals, budgets, and logs.
+- `Soul` is the stable identity and operating philosophy of an agent. It is separate from one-off task instructions and should be versioned or at least auditable.
+- `Skill` is the installable capability unit. Existing SPA capabilities such as AI Compile, clipboard/image capture judgment, `/spa-capture`, Topic preparation, Metrics, report drafting, and connector normalization should be expressible as skills attachable to agents.
+- SPA itself is a default built-in agent. Capture flows may be modeled as specialized agents or as triggers into the default SPA agent, but they should use the same Agent/Skill/Runtime abstractions rather than bespoke hidden prompt paths.
+- The Brain UI should include a Prompt Compiler or equivalent preview that shows how product guardrails, Soul, user instruction, selected skills, runtime constraints, source context, and output contract are assembled before a run.
+- Runtime capability compatibility must drive UI validation. For example, image-understanding skills require a vision-capable runtime; coding/browser/file skills require the corresponding runtime permissions.
+- Agent run history must record agent id, runtime id, model id, selected skill ids, prompt pack versions, assembled prompt fingerprint, source context, logs, and TaskManager job status.
+- Local-first privacy remains mandatory. Runtime, agent, skill, and prompt-pack configuration must not upload personal Leads, Threads, local files, screenshots, or IM bodies by default.
+- Wails + Go remains the active desktop-shell architecture for runtime/lifecycle/native integration. Do not add new runtime detection or shell lifecycle work to the legacy Electron path.
+
+2026-05-25 implementation update:
+
+- Brain Agent Builder V0 now has shared Runtime, Agent, Soul, Skill, Prompt Compile Plan, and Agent Run contracts, with SPA Agent as the default built-in agent.
+- The initial runtime registry detects SPA Local Runtime, configured Brain provider runtime, and local desktop agent runtimes for Claude, Codex, and Cursor through safe local presence/config checks.
+- The first Brain workbench exposes Runtimes, Agents, Skills, and Prompt Packs tabs. Agent editing now makes runtime, model, Soul, instructions, installed skills, context scope, run policy, and compile preview visible.
 
 ## 2026-05-19 Topic-Based Product Direction
 
