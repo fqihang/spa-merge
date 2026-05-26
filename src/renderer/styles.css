@@ -6140,6 +6140,225 @@ label span {
   cursor: not-allowed;
 }
 
+.my-metrics-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  background: #fffef9;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.my-metrics-toolbar {
+  display: grid;
+  grid-template-columns: minmax(220px, 360px) auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.my-metrics-toolbar label {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.my-metrics-toolbar span {
+  color: #68736e;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.my-metrics-toolbar input {
+  min-width: 0;
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  color: #18211f;
+  background: #fffef9;
+  border: 1px solid #dedbcf;
+  border-radius: 8px;
+  outline: 0;
+}
+
+.my-metrics-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.my-metrics-summary > div {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  min-width: 0;
+  padding: 10px;
+  color: #244b45;
+  background: #f8f7f1;
+  border: 1px solid #e5e1d5;
+  border-radius: 8px;
+}
+
+.my-metrics-summary strong,
+.my-metrics-summary span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.my-metrics-summary span {
+  grid-column: 2;
+  color: #68736e;
+  font-size: 12px;
+}
+
+.my-metrics-layout {
+  display: grid;
+  grid-template-columns: minmax(360px, 0.95fr) minmax(420px, 1.05fr);
+  gap: 14px;
+  flex: 1;
+  min-height: 0;
+}
+
+.my-metrics-tree-panel,
+.my-metrics-list-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  min-height: 0;
+  padding: 12px;
+  background: #fbfaf4;
+  border: 1px solid #e5e1d5;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.my-metrics-tree,
+.my-metrics-list {
+  display: grid;
+  gap: 10px;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.my-metrics-tree-group {
+  display: grid;
+  gap: 8px;
+}
+
+.my-metrics-tree-group > strong {
+  color: #24342f;
+  font-size: 13px;
+}
+
+.my-metrics-tree-node {
+  display: grid;
+  gap: 7px;
+}
+
+.my-metrics-tree-node.level-L2,
+.my-metrics-tree-node.level-L3 {
+  margin-left: 18px;
+}
+
+.my-metrics-node-card,
+.my-metrics-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(130px, 0.45fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  padding: 10px;
+  color: #263531;
+  background: #f8f7f1;
+  border: 1px solid #e5e1d5;
+  border-radius: 8px;
+}
+
+.my-metrics-node-card > div,
+.my-metrics-row > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.my-metrics-node-card strong,
+.my-metrics-node-card span,
+.my-metrics-row strong,
+.my-metrics-row span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.my-metrics-node-card span,
+.my-metrics-row span {
+  color: #69766f;
+  font-size: 12px;
+}
+
+.my-metrics-node-meta {
+  text-align: right;
+}
+
+.my-metrics-tree-children {
+  display: grid;
+  gap: 7px;
+}
+
+.my-metrics-row {
+  grid-template-columns: minmax(180px, 1fr) minmax(110px, 0.35fr) minmax(180px, 0.9fr) auto;
+  align-items: start;
+}
+
+.my-metrics-card-meta,
+.my-metrics-paths {
+  display: grid;
+  gap: 3px;
+}
+
+.my-metrics-paths,
+.my-metrics-definition {
+  grid-column: 1 / 4;
+}
+
+.my-metrics-definition {
+  color: #5f6e68;
+  font-size: 12px;
+}
+
+.my-metrics-definition summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.my-metrics-definition p {
+  margin: 5px 0 0;
+  white-space: normal;
+}
+
+.my-metrics-empty {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 8px;
+  flex: 1;
+  min-height: 260px;
+  color: #60716b;
+  text-align: center;
+}
+
+.my-metrics-empty strong {
+  color: #24342f;
+}
+
 .keys-grid {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -6385,6 +6604,9 @@ label span {
   .metrics-grid,
   .registry-grid,
   .keys-grid,
+  .my-metrics-toolbar,
+  .my-metrics-summary,
+  .my-metrics-layout,
   .metric-workbench-body,
   .metric-detail-layout,
   .metric-tree-controls,
@@ -6396,6 +6618,8 @@ label span {
 
   .metric-tree-header,
   .metric-tree-row,
+  .my-metrics-node-card,
+  .my-metrics-row,
   .metric-audit-header,
   .metric-audit-row {
     grid-template-columns: 1fr;
@@ -6414,6 +6638,19 @@ label span {
   .metric-history-panel {
     padding-left: 0;
     border-left: 0;
+  }
+
+  .my-metrics-surface {
+    overflow: visible;
+  }
+
+  .my-metrics-node-meta {
+    text-align: left;
+  }
+
+  .my-metrics-paths,
+  .my-metrics-definition {
+    grid-column: 1;
   }
 
     .pipeline-strip,

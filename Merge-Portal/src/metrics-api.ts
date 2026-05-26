@@ -15,6 +15,7 @@ export interface Metric {
   definition_sql: string;
   value_type: MetricValueType;
   current_value: string;
+  current_value_as_of?: string;
   domains: string[];
   read_acl: string[];
   write_acl: string[];
@@ -132,6 +133,51 @@ export interface MetricAccessKeyFilters {
   include_revoked?: boolean;
 }
 
+export interface MetricListPrincipal {
+  email: string;
+  key_fingerprint: string;
+  scopes: MetricAccessKeyScope[];
+}
+
+export interface MetricListTreeNode {
+  level: MetricSetItemLevel;
+  metric_id: string;
+  key: string;
+  name: string;
+  current_value: string;
+  current_value_as_of?: string;
+  value_type: MetricValueType;
+  domains: string[];
+  writable_by_principal: boolean;
+  children: MetricListTreeNode[];
+}
+
+export interface MetricListItem {
+  id: string;
+  key: string;
+  name: string;
+  product_line_key: string;
+  value_type: MetricValueType;
+  current_value: string;
+  current_value_as_of?: string;
+  updated_at?: string;
+  definition_text?: string;
+  last_update_reason?: string;
+  detail_target: { product_line_key: string; metric_id: string };
+  domains: string[];
+  owner_emails: string[];
+  readable_by_principal: boolean;
+  writable_by_principal: boolean;
+  metric_sets: Array<{ id: string; name: string; level: MetricSetItemLevel; path: string[] }>;
+}
+
+export interface MetricListResponse {
+  principal: MetricListPrincipal;
+  metrics: MetricListItem[];
+  metric_set_trees: Array<{ id: string; name: string; nodes: MetricListTreeNode[] }>;
+  warnings: string[];
+}
+
 export async function loadMetrics(actorEmail: string, filters: MetricFilters = {}): Promise<Metric[]> {
   return metricsGet(`/metrics${buildQuery({ limit: 1000, ...filters })}`, actorEmail);
 }
@@ -192,8 +238,27 @@ export async function revokeMetricAccessKey(actorEmail: string, id: string): Pro
   return metricsSend(`/metric-access-keys/${id}/revoke`, "POST", actorEmail, {});
 }
 
-async function metricsGet<T>(path: string, actorEmail: string): Promise<T> {
-  const response = await fetch(path, { headers: metricHeaders(actorEmail) });
+export interface MetricListSignedRequest {
+  accesskey: string;
+  product_line_key?: string;
+  headers: {
+    "x-mp-ssh-timestamp": string;
+    "x-mp-ssh-nonce": string;
+    "x-mp-ssh-namespace": "merge-portal-metrics";
+    "x-mp-ssh-signature": string;
+  };
+}
+
+export async function metricsList(input: MetricListSignedRequest): Promise<MetricListResponse> {
+  return metricsGet(
+    `/metrics_list${buildQuery({ accesskey: input.accesskey, product_line_key: input.product_line_key })}`,
+    "",
+    input.headers
+  );
+}
+
+async function metricsGet<T>(path: string, actorEmail: string, extraHeaders?: Record<string, string>): Promise<T> {
+  const response = await fetch(path, { headers: metricHeaders(actorEmail, extraHeaders) });
   return readMetricsResponse(response);
 }
 
@@ -213,7 +278,7 @@ async function metricsSend<T>(
 
 function metricHeaders(actorEmail: string, extra?: Record<string, string>): Record<string, string> {
   return {
-    "x-metric-actor-email": actorEmail,
+    ...(actorEmail ? { "x-metric-actor-email": actorEmail } : {}),
     ...(extra ?? {})
   };
 }

@@ -22,7 +22,7 @@ Metrics Management 需要先于完整 Topic 模式落地。即使 Topic 还没�
 - 指标：名字、自然语言口径、SQL 口径、值类型、当前值、Domain、读写权限。
 - 指标更新：谁在什么时候通过什么来源更新了什么内容。
 - 指标集：用 L1 / L2 / L3 层级组织指标，由指标集 admin 管理。
-- 权限与 API：基于 email 分配权限，通过 SSH-key-like access key 让员工、Codex、Merge Portal 和未来 skill 安全读取或更新指标。
+- 权限与 API：基于 email 分配权限，通过 Merge Portal 配置的 OAuth 登录态与 SSH-key-like access key 建设一条可复用的 metric data communication channel，让员工、Codex、Merge Portal 和未来 skill 安全读取或更新指标。
 
 Metrics Management 与 Topic、Organization/Permission Management 是并列模块。Topic 和 Merge Portal 可以引用指标，但指标定义、值、权限、审计和 API 由 Metrics Management 独立拥有。
 
@@ -41,7 +41,7 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 1. 建立独立于 Topic 的指标管理模块，使产品线可以先运行指标驱动模式。
 2. 让指标定义、当前值、层级、权限和更新历史有一个可信源。
 3. 让指标集维护以结构优先方式完成：左侧选择指标集，中间维护 L1/L2/L3 树，右侧 Metric Meta Drawer 编辑指标定义和权限，避免一条一条跳转详情页。
-4. 建立 email + access key 的鉴权方式，为 Codex、Merge Portal 和未来 agent skill 提供安全 API。
+4. 建立 Merge Portal OAuth 登录态 + email + device access key 的鉴权方式，为 Codex、Merge Portal 和未来 agent skill 提供可复用的 SSH-key authenticated metric read/write data channel。
 
 ### Success Metrics
 
@@ -74,7 +74,6 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 | US-6 | As Codex or Merge Portal, I want to call Metrics APIs with a scoped key so that I can read/update metrics without bypassing ACLs. | P0 |
 | US-7 | As a Topic PIC, I want to reference metric ids or metric sets later so that Topic can use metrics while Metrics remains source of truth. | P1 |
 | US-8 | As an employee or PIC, I want a focused view of the metrics I personally care about so that SPA helps me monitor my responsibilities without turning Metrics into a broad BI dashboard. | P1 |
-| US-9 | As an employee or PIC, I want SPA to answer grounded questions about my followed metrics so that I can understand status, changes, risks, report angles, and next actions using trusted metric definitions and updates. | P1 |
 
 ## Scope
 
@@ -86,15 +85,15 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 - L1 / L2 / L3 hierarchy management.
 - Metric definition fields: name, natural-language口径, SQL口径, value type, Domain, read-only ACL, read/write ACL.
 - Separate Metric View page for current value reading and authorized direct editing.
-- Personal Metric Focus / My Metrics layer that lets users follow readable metrics and defaults the read experience to personally watched metrics before broad browsing.
-- Metric question-answering support for personally followed or otherwise readable metrics, grounded in metric definition, current value, MetricUpdate history, Metric Set hierarchy, Topic/report references, and source provenance where available.
+- Personal Metric Focus / My Metrics layer that is a read-only viewer of the Merge Portal `metrics_list?accesskey=...` response.
 - Metric value support for number, percent, string, compact display value such as `120K` / `3.5 million`, and currency-like display.
 - Audit Log page for action metadata; before/after values are stored but hidden from normal UI.
 - Product line super admin creates Metric Set and assigns Metric Set admin.
 - Metric Set admin edits metric hierarchy and set membership.
 - Email-based read/write permission assignment.
 - SSH-key-like access key registry linked to email.
-- Scoped Metrics APIs for future Codex, Merge Portal, and skill access.
+- Merge Portal `metrics_list?accesskey=...` read API as the first consumer of the SSH-key authenticated metric data channel. It resolves the configured device/user access key to an email principal and returns only metrics allowed by Metric Meta ownership/read ACL/write ACL.
+- Reusable SSH-key authenticated metric read/write data channel for future Codex, Merge Portal, and skill access. My Metrics uses only the read path in the current branch scope.
 - ShopeePay demo dataset reimported from the corrected table: business direction is descriptive context, L1 and L2 are metric hierarchy columns, and L3 is blank for V0.
 
 ### Out of Scope
@@ -105,6 +104,8 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 - Organization-wide group/LDAP sync.
 - Charting dashboard as primary experience.
 - Broad BI dashboard exploration as the primary personal metric experience.
+- Metric Q&A, chat-style metric answering, report wording generation, anomaly explanation, and broad analytical question answering for metrics in the current V0/My Metrics scope.
+- Follow/unfollow, local favorite lists, local personal metric preferences, value editing, Metric Meta editing, access-key management, or any other write operation inside the current My Metrics viewer scope.
 - Topic-owned metric setup or duplicated metric definitions in Topic.
 
 ### Future Considerations
@@ -177,27 +178,35 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 - FR-27b: Metric View must show readable metrics only when the current email is in read-only ACL, read/write ACL, or the metric is public-readable.
 - FR-27c: Direct page value editing must require read/write permission.
 
-#### Access Keys And API Auth
+#### Access Keys And Metric Data Communication
 
-- FR-28: The system must allow an employee to register an SSH-key-like or PAT-like access key tied to their email.
+- FR-28: The system must allow an employee to register an SSH-key-like or PAT-like access key tied to their email through the Merge Portal access-key configuration surface.
 - FR-29: The server must store public key or fingerprint metadata only, not private key material.
 - FR-30: Keys must support scopes such as `metric:read`, `metric:write`, `metric_set:read`, `metric_set:write`, and future `org:read`.
 - FR-31: Keys must support revoke and last-used tracking.
-- FR-32: API authentication must resolve key to email principal.
+- FR-32: API authentication must resolve a configured access key to an email principal. Merge Portal OAuth login state establishes the human session, while the access key identifies the configured device/user credential used by API consumers.
 - FR-33: API authorization must pass both key scope and metric ACL; scope alone is not sufficient.
 - FR-34: Codex, Merge Portal, and future skills must use the same API/auth path rather than private bypasses.
 - FR-34a: MCP/API exposure should not require a dedicated preview drawer inside the Metric Meta editor. Agent builders should learn exact MCP/API usage from Docs and skill blueprints, while the product UI maintains Access Keys and Metric ACLs.
+- FR-34b: Merge Portal must expose a permission-aware `metrics_list?accesskey=...` read API for My Metrics and integrations. The `accesskey` parameter should identify a configured device/user public-key reference, such as a key id or fingerprint, and must not require private SSH key material in the URL.
+- FR-34c: `metrics_list` must follow the Git SSH-style public-key authentication pattern: the caller references a configured key, signs a canonical request/challenge with the matching private key, and Merge Portal verifies that signature with the registered public key before resolving the email principal. `accesskey` or fingerprint alone must not behave as a bearer token.
+- FR-34d: `metrics_list` must resolve the verified key to an email principal, require `metric:read` scope, then filter returned metrics through Metric Meta ownership/read ACL/write ACL. A key with scope but no Metric Meta permission must return no unauthorized metrics.
+- FR-34e: Merge Portal must own the `metrics_list` API boundary: it verifies the public key, resolves the email identity, performs the Metric Meta permission filtering, and returns the API response. SPA/My Metrics consumes this response and must not receive unauthorized rows for client-side filtering.
+- FR-34f: `metrics_list` must return both readable metric details and Metric Set L1/L2/L3 composition suitable for display. The hierarchy should be assembled from Metric Set Items after permission filtering, preserving valid parent paths and omitting unauthorized or archived nodes.
+- FR-34g: The access-key path is the foundation for metric data communication, not a My Metrics-only shortcut. It must support a common read/write request model: resolve key identity, verify scope, enforce Metric Meta permission, execute the read/write operation, and record audit metadata for writes.
+- FR-34h: Future metric write operations through this channel must require `metric:write`, Metric Meta write permission, explicit reason/source context, and MetricUpdate audit logging. My Metrics viewer must not expose those write operations in the current branch scope.
+- FR-34i: The request signature must cover method, path, sorted query params, body hash, timestamp, and nonce. Merge Portal must reject missing signatures, invalid signatures, stale timestamps, replayed nonces, revoked keys, expired keys, and keys without the required scope.
+- FR-34j: Real SSH private key material must never be sent to or stored by Merge Portal, SPA, browser local storage, request URL, or request body. The private key remains on the user's device/agent runtime and is used only for signing.
 
-#### Personal Metric Focus And Question Answering
+#### Personal Metric Focus / My Metrics
 
-- FR-35: Metric View should evolve into a `My Metrics`-style focused read layer. The default view should prioritize metrics the current user follows, owns, edits, or recently used, while still allowing search across readable metrics.
-- FR-36: Users must be able to follow or unfollow any metric they can read. Following a metric is a personal preference and must not change Metric Set hierarchy, ACLs, or canonical metric definitions.
-- FR-37: A followed metric card or row should expose the metric name, current display value, value type, freshness/update time, owner or write ACL summary, Domain, definition shortcut, and last update reason when available.
-- FR-38: SPA metric answers must be permission-aware. They may use only metrics readable by the current session or access-key principal and must preserve the same ACL behavior as Metric View and Metrics APIs.
-- FR-39: SPA metric answers must separate facts, observed changes, inference, and missing context. If SQL refresh data, historical trend, source evidence, or business reason is missing, SPA should say what is missing instead of inventing causality.
-- FR-40: SPA should answer these primary metric question scenarios: current status, what changed, why it may have changed, what is risky or abnormal, which metric deserves attention first, what to write in a report, what action/follow-up is suggested, who owns the metric, and how the metric is defined.
-- FR-41: Metric Q&A should cite or link the relevant Metric, Metric Set path, MetricUpdate, Topic/report source, or Audit Log entry when available.
-- FR-42: V0 question answering does not require automated SQL execution, anomaly detection, forecasting, or full BI slicing. Those capabilities may be added later after the metric source of truth and focused watch layer are stable.
+- FR-35: Metric View should evolve into a `My Metrics`-style focused read layer whose current scope is only to display metrics returned by Merge Portal `metrics_list?accesskey=...`.
+- FR-36: My Metrics must not create local follow/unfollow state, favorite lists, or personal metric preference writes. The visible list comes from the API response and the Metric Meta permission model.
+- FR-37: A My Metrics card or row should expose the metric name, current display value, value type, freshness/update time, owner or write ACL summary, Domain, definition shortcut, and last update reason when available.
+- FR-38: My Metrics must stay permission-aware. It may show only metrics readable by the current session or access-key principal and must preserve the same ACL behavior as Metric View and Metrics APIs.
+- FR-39: The current My Metrics scope must not introduce Metric Q&A, chat-style metric answering, report wording generation, anomaly explanation, or broad BI question answering.
+- FR-40: My Metrics should load its default metric list through Merge Portal `metrics_list?accesskey=...`, then provide a clear read-only view with freshness, last update reason, ownership/write ACL summary, Domain context, and links into canonical metric detail.
+- FR-41: My Metrics must not perform value updates, Metric Meta edits, follow/unfollow writes, access-key writes, or any other write operation in the current viewer scope.
 
 ### User Experience
 
@@ -206,7 +215,8 @@ The first screen of Metrics Management must look and behave like an operational 
 Primary surfaces:
 
 - `Metric Sets`: default entry; A2 workbench with left Metric Set selector, center L1/L2/L3 tree, and right Metric Meta Drawer.
-- `Metric View` / `My Metrics`: permission-aware current value reader/editor, with a personal followed-metric focus as the default read path once follow support exists.
+- `Metric View` / `My Metrics`: permission-aware read-only viewer for the `metrics_list?accesskey=...` response in the current branch scope.
+- Merge Portal `metrics_list?accesskey=...`: first read operation on the SSH-key authenticated metric data channel, backed by Metrics Management source-of-truth data and Metric Meta ACLs.
 - `Access Keys`: employee-owned key management for API/agent access.
 - `Audit Log`: update action history for manual, API, MCP, and agent-skill changes.
 - Future `Admin`: shared organization management for product line, Domain, admin, PIC, and role setup.
@@ -251,7 +261,7 @@ Key UX decisions:
 ### Integration Points
 
 - Merge Portal: read Metric Sets and metric details for report/topic surfaces.
-- Codex / agent skills: use key-based Metrics API for read/write operations.
+- Codex / agent skills: use the same SSH-key authenticated metric data channel for future read/write operations.
 - Organization/Permission Management: shared product line, Domain, admin, PIC, email identity, key ownership.
 - Future Topic: store metric references only; fetch canonical metric data from Metrics API.
 
@@ -288,7 +298,7 @@ API capabilities:
 |------------|-------|--------|-------------------|
 | Product line and Domain model | Merge Portal / Organization module | Partially available | Metrics cannot share admin and Domain concepts cleanly. |
 | Email identity source | Organization module | V0 can use manual email | Permission assignment may remain manual. |
-| Access key verification design | Engineering | Needed for API write path | Agent/API integration may be read-only or mocked. |
+| Access key verification design | Engineering | Decision locked for this branch | Use SSH public-key signed requests; do not treat fingerprints as bearer tokens. |
 | ShopeePay demo dataset | Product / Metrics admin | Available as user-provided hierarchy | Trial experience weak without realistic data. |
 
 ### Risks
@@ -298,9 +308,9 @@ API capabilities:
 | UI drifts back into documentation instead of product workspace | Medium | High | Make Metric Set table the default route and add tests for editable table actions. |
 | Permission model becomes duplicated across Metrics and Topic | Medium | High | Extract Product line/Domain/email/admin primitives into shared organization contracts. |
 | Value typing becomes too rigid | Medium | Medium | Store display value and optional raw value; do not force all metrics into numbers. |
-| API key scope is mistaken for full authorization | Medium | High | Enforce key scope plus metric ACL in every API handler. |
+| API key scope is mistaken for full authorization | Medium | High | Enforce key scope plus Metric Meta ACL in every metric data-channel handler, including Merge Portal `metrics_list` and future writes. |
 | Metric definitions are copied into Topic/report data | Medium | High | Require references by metric id/key and API read-through. |
-| Personal Metrics drifts into generic dashboarding | Medium | Medium | Default to followed/readable metrics, question answering, report/action support, and links to source updates rather than broad chart exploration. |
+| Personal Metrics drifts into generic dashboarding | Medium | Medium | Default to the API-returned metric list, freshness, ownership, last update reason, and links to canonical metric detail rather than broad chart exploration or Metric Q&A. |
 
 ## Timeline & Milestones
 
@@ -314,7 +324,7 @@ API capabilities:
 
 ## Open Questions
 
-- [ ] Access key should use SSH public-key signing, PAT-style bearer token, or support both? Owner: Engineering.
+- [x] Access key should use SSH public-key signing, PAT-style bearer token, or support both? Owner: Engineering. Decision: use SSH public-key signed requests for `metrics_list`; PAT-style bearer tokens are not part of the current My Metrics branch.
 - [ ] Should Metric Set admin inherit write access to all metrics in the set, or only set hierarchy plus default permissions? Owner: Product.
 - [ ] Can one metric appear in multiple Metric Sets in V0, or should V0 enforce single primary set for simplicity? Owner: Product.
 - [ ] What exact Domain source of truth should Metrics use before Organization/Permission Management is fully extracted? Owner: Product/Engineering.
@@ -333,6 +343,10 @@ API capabilities:
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
+| 1.12 | 2026-05-26 | Codex | Corrected the implementation direction after review: Merge Portal owns `metrics_list`, `accesskey` is only a public-key reference, requests must be SSH-signed like Git SSH authentication, Portal verifies the public key to resolve email, filters Metric Meta permissions, and returns L1/L2/L3 Metric Set composition. |
+| 1.11 | 2026-05-26 | Codex | Reframed `metrics_list` as the first read operation on a reusable SSH-key authenticated metric data communication channel. The current My Metrics UI remains read-only, while the auth/channel foundation must support future metric read/write operations with scope, Metric Meta permission, and audit logging. |
+| 1.10 | 2026-05-26 | Codex | Added the Merge Portal `metrics_list?accesskey=...` direction for My Metrics: OAuth login state and configured SSH-like device/user key resolve identity, while Metric Meta owner/read/write ACL decides which metrics are returned. |
+| 1.9 | 2026-05-26 | Codex | Superseded the Metric Q&A direction for the current V0/My Metrics scope. Later revisions narrow this branch to a read-only `metrics_list` viewer and SSH-key authenticated metric data-channel foundation. |
 | 1.8 | 2026-05-26 | Codex | Added Personal Metric Focus / My Metrics direction: metric reading should prioritize personally followed metrics, and SPA should answer permission-aware questions about status, changes, risks, report angles, owners, definitions, and next actions without becoming a broad BI dashboard. |
 | 1.7 | 2026-05-26 | Codex | Approved the A2 Tree + Metric Meta Drawer product design: left Metric Set selector, center L1/L2/L3 hierarchy tree, right Metric Meta Drawer, independent Access Keys, separate Metric View, and Audit Log without before/after value display. |
 | 1.6 | 2026-05-25 | Codex | Implemented the SPA renderer workbench boundary and connected UI actor email to Metrics API permission headers so real Metric Set reads/writes follow the same session identity rule as the backend policy. |

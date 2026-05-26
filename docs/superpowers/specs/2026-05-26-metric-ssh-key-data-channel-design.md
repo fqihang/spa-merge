@@ -8,7 +8,7 @@ Status: Approved direction, pending user review of written spec
 
 The main work is not a broad Metric UX or Q&A surface. The hard part is a reusable SSH-key authenticated data channel for permissioned Metric communication.
 
-`metrics_list?accesskey=...` is the first read operation on that channel. The current UI scope is a read-only My Metrics viewer that displays the API response. It does not create local follow state, update values, edit Metric Meta, manage access keys, or answer analytical questions.
+Merge Portal owns `metrics_list?accesskey=...` as the first read operation on that channel. `accesskey` is only a configured public-key reference; it is not a bearer token. The caller must prove possession of the matching private SSH key by signing a canonical request/challenge, similar to Git SSH public-key authentication. The current UI scope is a read-only My Metrics viewer that displays the API response. It does not create local follow state, update values, edit Metric Meta, manage access keys, or answer analytical questions.
 
 Future metric writes should use the same channel rather than a parallel integration path.
 
@@ -18,6 +18,8 @@ Future metric writes should use the same channel rather than a parallel integrat
 - Resolve each request to an email principal.
 - Enforce both key scope and Metric Meta permission.
 - Make `metrics_list` the first read operation.
+- Make Merge Portal responsible for verifying the registered public key, resolving email, filtering Metric Meta permission, and returning the filtered response.
+- Preserve Metric Set L1/L2/L3 composition in the API response so My Metrics can display a hierarchy, not only a flat list.
 - Keep the My Metrics UI read-only in this branch.
 - Leave a clear path for future metric writes with reason/source and MetricUpdate audit records.
 
@@ -34,11 +36,12 @@ Future metric writes should use the same channel rather than a parallel integrat
 
 Merge Portal has OAuth login state for the human session. The metric data channel uses a configured SSH-like access key to identify the device, agent, or local tool acting under that user.
 
-The channel has three gates:
+The channel has four gates:
 
-1. Key identity: the server resolves `accesskey` to a registered key record and email principal.
-2. Key scope: the key must have the required scope, such as `metric:read` or future `metric:write`.
-3. Metric Meta permission: the resolved email must be allowed by the Metric's owner/read ACL/write ACL policy.
+1. Key reference: Merge Portal resolves `accesskey` to a registered public key record.
+2. Key possession: Merge Portal verifies the request/challenge signature with that public key.
+3. Key scope: the key must have the required scope, such as `metric:read` or future `metric:write`.
+4. Metric Meta permission: the resolved email must be allowed by the Metric's owner/read ACL/write ACL policy.
 
 Key scope is never sufficient by itself. Metric Meta remains the business permission source.
 
@@ -50,7 +53,16 @@ First operation:
 GET /metrics_list?accesskey=<configured-key-reference>
 ```
 
-`accesskey` is a configured key reference, fingerprint, or credential id. It is not raw private key material.
+`accesskey` is a configured key reference, fingerprint, or credential id. It is not raw private key material and must not be accepted by itself as a shared secret.
+
+Required SSH-style proof headers:
+
+```http
+X-MP-SSH-Timestamp: 2026-05-26T10:00:00.000Z
+X-MP-SSH-Nonce: 24-byte-or-longer-random-value
+X-MP-SSH-Namespace: merge-portal-metrics
+X-MP-SSH-Signature: <OpenSSH signature over canonical request>
+```
 
 Recommended response:
 
@@ -84,7 +96,30 @@ Recommended response:
         {
           "id": "set-growth",
           "name": "ShopeePay Growth & PnL",
-          "path": ["Overall Growth", "Monee MP Buyer Adoption"]
+          "path": ["Overall Growth", "Monee MP Buyer Adoption"],
+          "level": "L2"
+        }
+      ],
+      "children": []
+    }
+  ],
+  "metric_set_trees": [
+    {
+      "id": "set-growth",
+      "name": "ShopeePay Growth & PnL",
+      "nodes": [
+        {
+          "level": "L1",
+          "metric_id": "metric-overall-growth",
+          "name": "Overall Growth",
+          "children": [
+            {
+              "level": "L2",
+              "metric_id": "metric-monee",
+              "name": "Monee MP Buyer Adoption",
+              "children": []
+            }
+          ]
         }
       ]
     }
@@ -97,7 +132,7 @@ The response should already be filtered. SPA should not receive unauthorized met
 
 ## Signing Model
 
-The production-ready design should use signed requests:
+The production-ready design must use signed requests:
 
 - Client sends a configured key reference through `accesskey`.
 - Client signs a canonical request with the private key stored on the local device or agent runtime.
@@ -113,19 +148,22 @@ Canonical request fields should include:
 - SHA-256 hash of request body, or empty-body hash
 - Timestamp
 - Nonce
+- Signature namespace, for example `merge-portal-metrics`
 
 Replay protection should reject reused nonce values within a short window. Timestamp skew should be bounded. Failed signature attempts should produce audit/diagnostic events without exposing sensitive key details.
 
-For a local V0 adapter, a temporary bearer-like key reference can exist behind a development guard, but the public API contract should still name and model the signed request path so it is not confused with the final trust model.
+For implementation, prefer the same technical family as Git SSH authentication: the private key signs data, and the server verifies that signature against the registered public key. OpenSSH's `ssh-keygen -Y sign` / `ssh-keygen -Y verify` flow is an acceptable reference for a V0 server-side verifier or test harness. A temporary bearer-like key reference must not ship as the product behavior for `metrics_list`.
 
 ## Authorization Rules
 
 Read operation:
 
 - Require a valid key identity.
+- Require a valid SSH-style request signature proving possession of the private key.
 - Require `metric:read`.
 - Include a metric only when the resolved email can read it through Metric Meta permission.
 - Empty results are valid when the key is real but has no matching readable metrics.
+- Assemble readable metrics into their Metric Set L1/L2/L3 paths after filtering. Unauthorized or archived nodes must not be sent for client-side hiding.
 
 Future write operation:
 
@@ -190,6 +228,7 @@ UI tests should cover:
 - Error state appears for invalid key or missing scope.
 - No write controls are present in the My Metrics viewer.
 - Existing Metric Sets, Access Keys, and Audit Log admin surfaces remain separate.
+- Response preserves L1/L2/L3 Metric Set composition after permission filtering.
 
 ## Open Implementation Notes
 

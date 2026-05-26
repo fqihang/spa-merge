@@ -67,6 +67,7 @@ import {
   dismissArtifactProposal,
   listArtifactProposals
 } from "./services/artifact-proposal-service";
+import { fetchMergePortalMetricsList } from "./merge-portal-metrics";
 import {
   assertMetricReadAccess,
   assertMetricWriteAccess,
@@ -1043,6 +1044,35 @@ const mergePortalPairSchema = z
   })
   .strict();
 
+const mergePortalMetricsListSchema = z
+  .object({
+    accesskey: z.string().optional(),
+    product_line_key: z.string().optional()
+  })
+  .strict();
+
+function assertTrustedMetricsSigningRequest(request: express.Request): void {
+  const origin = request.get("origin");
+  if (!origin) return;
+  if (isTrustedLocalSpaOrigin(origin)) return;
+  throw new HttpError(403, "Merge Portal metric signing is only available to trusted local SPA origins.");
+}
+
+export function isTrustedLocalSpaOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol === "wails:" && parsed.hostname === "wails.localhost") return true;
+    if ((parsed.protocol === "http:" || parsed.protocol === "https:") && isLoopbackHost(parsed.hostname)) return true;
+  } catch {
+    return false;
+  }
+  return false;
+}
+
+function isLoopbackHost(hostname: string): boolean {
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+}
+
 const obsidianConfigPatchSchema = z
   .object({
     enabled: z.boolean().optional(),
@@ -1579,6 +1609,21 @@ export function createServer(store = new MemoryStore()) {
       const input = seatalkMessageSchema.parse(request.body);
       const result = await seatalk.ingestBotMessage(input, readSeaTalkRequestSecret(request));
       writeSeaTalkIntakeResponse(response, result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/integrations/merge-portal/metrics_list", async (request, response, next) => {
+    try {
+      assertTrustedMetricsSigningRequest(request);
+      const input = mergePortalMetricsListSchema.parse(request.query);
+      response.json(
+        await fetchMergePortalMetricsList({
+          accesskey: input.accesskey,
+          productLineKey: input.product_line_key
+        })
+      );
     } catch (error) {
       next(error);
     }

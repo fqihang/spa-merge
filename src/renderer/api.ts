@@ -37,6 +37,7 @@ import type {
   MetricAccessKey,
   MetricAccessKeyFilters,
   MetricAccessKeyInput,
+  MetricListResponse,
   MetricFilters,
   MetricInput,
   MetricOrganization,
@@ -465,6 +466,10 @@ export async function previewMergePortalPair(routeKey: string): Promise<MergePor
 
 export async function acceptMergePortalPair(routeKey: string): Promise<MergePortalPairAcceptResult> {
   return apiSend("/integrations/merge-portal/pair/accept", "POST", { route_key: routeKey });
+}
+
+export async function loadMergePortalMetricsList(input: { accesskey: string; product_line_key?: string }): Promise<MetricListResponse> {
+  return apiGet(`/integrations/merge-portal/metrics_list${buildQuery(input)}`);
 }
 
 export async function loadObsidianConfig(): Promise<ObsidianIntegrationPublicConfig> {

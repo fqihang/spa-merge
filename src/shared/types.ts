@@ -359,6 +359,51 @@ export interface MetricAccessPrincipal {
   scopes: MetricAccessKeyScope[];
 }
 
+export interface MetricListPrincipal {
+  email: string;
+  key_fingerprint: string;
+  scopes: MetricAccessKeyScope[];
+}
+
+export interface MetricListTreeNode {
+  level: MetricSetItemLevel;
+  metric_id: string;
+  key: string;
+  name: string;
+  current_value: string;
+  current_value_as_of?: string;
+  value_type: MetricValueType;
+  domains: string[];
+  writable_by_principal: boolean;
+  children: MetricListTreeNode[];
+}
+
+export interface MetricListItem {
+  id: string;
+  key: string;
+  name: string;
+  product_line_key: string;
+  value_type: MetricValueType;
+  current_value: string;
+  current_value_as_of?: string;
+  updated_at?: string;
+  definition_text?: string;
+  last_update_reason?: string;
+  detail_target: { product_line_key: string; metric_id: string };
+  domains: string[];
+  owner_emails: string[];
+  readable_by_principal: boolean;
+  writable_by_principal: boolean;
+  metric_sets: Array<{ id: string; name: string; level: MetricSetItemLevel; path: string[] }>;
+}
+
+export interface MetricListResponse {
+  principal: MetricListPrincipal;
+  metrics: MetricListItem[];
+  metric_set_trees: Array<{ id: string; name: string; nodes: MetricListTreeNode[] }>;
+  warnings: string[];
+}
+
 export interface MetricAccessKeyInput {
   email: string;
   name: string;

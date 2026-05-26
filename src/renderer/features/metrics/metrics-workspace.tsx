@@ -23,13 +23,12 @@ import {
   loadMetricOrganization,
   loadMetricSetTree,
   loadMetricSets,
-  loadMetricUpdates,
+  loadMergePortalMetricsList,
   loadMetrics,
   revokeMetricAccessKey,
   saveMetricSetItems,
   updateMetric,
-  updateMetricSet,
-  updateMetricValue
+  updateMetricSet
 } from "../../api";
 import type {
   Metric,
@@ -37,6 +36,7 @@ import type {
   MetricAccessKeyScope,
   MetricDomain,
   MetricInput,
+  MetricListResponse,
   MetricOrganization,
   MetricSet,
   MetricSetItemInput,
@@ -45,6 +45,7 @@ import type {
   MetricValueType
 } from "../../types";
 import type { Translator } from "../../i18n";
+import { MyMetricsViewer } from "./my-metrics-viewer";
 
 type MetricsWorkspaceProps = {
   t: Translator;
@@ -89,9 +90,12 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
   const [tree, setTree] = useState<MetricSetTree | undefined>();
   const [draftItems, setDraftItems] = useState<MetricSetItemInput[]>([]);
   const [selectedMetricId, setSelectedMetricId] = useState<string | undefined>();
-  const [metricUpdates, setMetricUpdates] = useState<MetricUpdate[]>([]);
   const [auditLog, setAuditLog] = useState<MetricUpdate[]>([]);
   const [accessKeys, setAccessKeys] = useState<MetricAccessKey[]>([]);
+  const [myMetricsAccessKey, setMyMetricsAccessKey] = useState("");
+  const [myMetricsResponse, setMyMetricsResponse] = useState<MetricListResponse | undefined>();
+  const [myMetricsLoading, setMyMetricsLoading] = useState(false);
+  const [myMetricsError, setMyMetricsError] = useState<string | undefined>();
   const [newMetric, setNewMetric] = useState<MetricDraft>(() => emptyMetricDraft());
   const [metricDraft, setMetricDraft] = useState<MetricDraft>(() => emptyMetricDraft());
   const [newMetricSet, setNewMetricSet] = useState({ name: "", owner: selectedProductLine, adminEmails: defaultActorEmail });
@@ -109,7 +113,6 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
     publicKey: "ssh-ed25519 paste-your-public-key-here user@example.com",
     scopes: ["metric:read", "metric_set:read"] as MetricAccessKeyScope[]
   });
-  const [valueUpdate, setValueUpdate] = useState({ value: "", raw: "", asOf: "", reason: "" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -152,6 +155,7 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
       setMetricSets(nextSets);
       setAccessKeys(nextKeys);
       setAuditLog(nextAuditLog);
+      setMyMetricsAccessKey((current) => current || preferredReadAccessKey(nextKeys, actorEmail));
       const productLine = nextOrg.product_lines.find((line) => line.key === selectedProductLine)?.key ?? nextOrg.product_lines[0]?.key ?? "ShopeePay";
       setSelectedProductLine(productLine);
       const setsForProduct = nextSets.filter((set) => set.product_line_key === productLine && set.status !== "archived");
@@ -205,20 +209,36 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
   useEffect(() => {
     if (!selectedMetric) {
       setMetricDraft(emptyMetricDraft());
-      setMetricUpdates([]);
       return;
     }
     setMetricDraft(metricToDraft(selectedMetric));
-    setValueUpdate({
-      value: selectedMetric.current_value,
-      raw: selectedMetric.current_value_raw,
-      asOf: selectedMetric.current_value_as_of,
-      reason: ""
-    });
-    void loadMetricUpdates(selectedMetric.id, actorEmail)
-      .then(setMetricUpdates)
-      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Failed to load metric history."));
-  }, [actorEmail, selectedMetric?.id]);
+  }, [selectedMetric?.id]);
+
+  async function loadMyMetrics() {
+    const accesskey = myMetricsAccessKey.trim();
+    if (!accesskey) {
+      setMyMetricsError("Select or paste the Merge Portal access key configured for this device.");
+      setMyMetricsResponse(undefined);
+      return;
+    }
+    setMyMetricsLoading(true);
+    setMyMetricsError(undefined);
+    try {
+      const response = await loadMergePortalMetricsList({ accesskey, product_line_key: selectedProductLine });
+      setMyMetricsResponse(response);
+    } catch (loadError) {
+      setMyMetricsResponse(undefined);
+      setMyMetricsError(loadError instanceof Error ? loadError.message : "Failed to load My Metrics.");
+    } finally {
+      setMyMetricsLoading(false);
+    }
+  }
+
+  function updateMyMetricsAccessKey(value: string) {
+    setMyMetricsAccessKey(value);
+    setMyMetricsResponse(undefined);
+    setMyMetricsError(undefined);
+  }
 
   async function submitNewMetric(addToSet = false) {
     setSaving(true);
@@ -260,32 +280,6 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
       await refresh();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Save metric failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function submitValueUpdate() {
-    if (!selectedMetric) return;
-    setSaving(true);
-    setError(undefined);
-    try {
-      await updateMetricValue(
-        selectedMetric.id,
-        {
-          current_value: valueUpdate.value,
-          current_value_raw: valueUpdate.raw,
-          current_value_as_of: valueUpdate.asOf,
-          reason: valueUpdate.reason || "Manual value update",
-          actor_email: actorEmail,
-          source: "ui"
-        },
-        actorEmail
-      );
-      await refresh();
-      setMetricUpdates(await loadMetricUpdates(selectedMetric.id, actorEmail));
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Update value failed.");
     } finally {
       setSaving(false);
     }
@@ -363,7 +357,6 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
       await deleteMetric(selectedMetric.id, actorEmail);
       setConfirmDeleteMetricId(undefined);
       setSelectedMetricId(productLineMetrics.find((metric) => metric.id !== selectedMetric.id)?.id);
-      setMetricUpdates([]);
       await refresh();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Delete metric failed.");
@@ -459,7 +452,7 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
         <div>
           <span className="type-pill type-verification">Metric Set Admin</span>
           <h2>Metrics Management</h2>
-          <p>Maintain Metric Sets, L1/L2/L3 definitions, associated Domains, read/write people, Access Keys, and auditable value updates.</p>
+          <p>Maintain Metric Sets, L1/L2/L3 definitions, associated Domains, read/write people, Access Keys, and auditable updates.</p>
         </div>
         <div className="metrics-context">
           <label>
@@ -486,7 +479,7 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
         </button>
         <button className={activeTab === "values" ? "workspace-tab active" : "workspace-tab"} type="button" onClick={() => setActiveTab("values")}>
           <ListTree size={16} />
-          <span>Metric View</span>
+          <span>My Metrics</span>
         </button>
         <button className={activeTab === "keys" ? "workspace-tab active" : "workspace-tab"} type="button" onClick={() => setActiveTab("keys")}>
           <KeyRound size={16} />
@@ -556,7 +549,7 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
                 <div>
                   <span className="panel-kicker">Metric Set Structure</span>
                   <h3>{tree?.metric_set.name ?? "Select a Metric Set"}</h3>
-                  <p>L1 / L2 / L3 hierarchy only. Values live in Metric View.</p>
+                  <p>L1 / L2 / L3 hierarchy only. My Metrics reads values from Merge Portal with SSH-key proof.</p>
                 </div>
                 <div className="metrics-toolbar-actions">
                   <button className="mini-button" type="button" onClick={() => createDraftMetricAtLevel("L1")}>
@@ -806,89 +799,15 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
           ) : null}
         </>
       ) : activeTab === "values" ? (
-        <div className="metrics-grid registry-grid">
-          <aside className="metrics-side-panel">
-            <SectionTitle icon={<ListTree size={18} />} title="Metric View" detail={`${productLineMetrics.length} readable metrics`} />
-            <div className="metric-registry-list">
-              {productLineMetrics.map((metric) => (
-                <button
-                  className={selectedMetricId === metric.id ? "metric-registry-row active" : "metric-registry-row"}
-                  key={metric.id}
-                  type="button"
-                  onClick={() => setSelectedMetricId(metric.id)}
-                >
-                  <strong>{metric.name}</strong>
-                  <span>{metric.key}</span>
-                  <small>{metric.current_value || "No value"}</small>
-                </button>
-              ))}
-            </div>
-          </aside>
-          <main className="metrics-main-panel">
-            {selectedMetric ? (
-              <div className="metric-detail-layout">
-                <div className="metric-detail-editor">
-                  <div className="metrics-panel-head">
-                    <div>
-                      <span className="panel-kicker">Metric View</span>
-                      <h3>{selectedMetric.name}</h3>
-                      <p>{selectedMetric.key}</p>
-                    </div>
-                  </div>
-                  <div className="value-update-panel">
-                    <SectionTitle icon={<History size={18} />} title="Update current value" detail="Creates a MetricUpdate" />
-                    <div className={selectedMetricCanWrite ? "metric-access-state can-write" : "metric-access-state read-only"}>
-                      {selectedMetricCanWrite ? "Can edit" : "Read only"}
-                    </div>
-                    <div className="metrics-form-grid">
-                      <label>
-                        <span>Display value</span>
-                        <input disabled={!selectedMetricCanWrite} value={valueUpdate.value} onChange={(event) => setValueUpdate({ ...valueUpdate, value: event.target.value })} />
-                      </label>
-                      <label>
-                        <span>Raw value</span>
-                        <input disabled={!selectedMetricCanWrite} value={valueUpdate.raw} onChange={(event) => setValueUpdate({ ...valueUpdate, raw: event.target.value })} />
-                      </label>
-                      <label>
-                        <span>As of</span>
-                        <input disabled={!selectedMetricCanWrite} value={valueUpdate.asOf} onChange={(event) => setValueUpdate({ ...valueUpdate, asOf: event.target.value })} />
-                      </label>
-                      <label>
-                        <span>Reason</span>
-                        <input disabled={!selectedMetricCanWrite} value={valueUpdate.reason} onChange={(event) => setValueUpdate({ ...valueUpdate, reason: event.target.value })} />
-                      </label>
-                    </div>
-                    <button className="mini-button" disabled={saving || !valueUpdate.value || !selectedMetricCanWrite} type="button" onClick={submitValueUpdate}>
-                      <Save size={15} />
-                      <span>Save value update</span>
-                    </button>
-                  </div>
-                </div>
-                <aside className="metric-history-panel">
-                  <SectionTitle icon={<History size={18} />} title="Metric Updates" detail={`${metricUpdates.length} records`} />
-                  <div className="metric-update-list">
-                    {metricUpdates.map((update) => (
-                      <div className="metric-update-card" key={update.id}>
-                        <div>
-                          <strong>{update.update_type}</strong>
-                          <time>{formatShort(update.changed_at)}</time>
-                        </div>
-                        <span>{update.actor_email}</span>
-                        <p>{update.reason || "No reason"}</p>
-                        {update.actor_key_fingerprint ? <small>{update.actor_key_fingerprint}</small> : null}
-                      </div>
-                    ))}
-                  </div>
-                </aside>
-              </div>
-            ) : (
-              <div className="empty-state">
-                <ListTree size={28} />
-                <span>Select a metric</span>
-              </div>
-            )}
-          </main>
-        </div>
+        <MyMetricsViewer
+          accessKey={myMetricsAccessKey}
+          error={myMetricsError}
+          loading={myMetricsLoading}
+          productLineKey={selectedProductLine}
+          response={myMetricsResponse}
+          onAccessKeyChange={updateMyMetricsAccessKey}
+          onRefresh={() => void loadMyMetrics()}
+        />
       ) : activeTab === "keys" ? (
         <div className="metrics-grid keys-grid">
           <main className="metrics-main-panel">
@@ -1240,6 +1159,18 @@ function domainSummary(metric: Metric, domains: MetricDomain[]): string {
 
 function permissionSummary(metric: Metric): string {
   return `${metric.read_acl.length} read / ${metric.write_acl.length} write`;
+}
+
+function preferredReadAccessKey(keys: MetricAccessKey[], actorEmail: string): string {
+  const now = Date.now();
+  const activeReadKeys = keys.filter(
+    (key) => !key.revoked_at && key.scopes.includes("metric:read") && (!key.expires_at || Date.parse(key.expires_at) > now)
+  );
+  return (
+    activeReadKeys.find((key) => key.email.trim().toLowerCase() === actorEmail.trim().toLowerCase())?.fingerprint ??
+    activeReadKeys[0]?.fingerprint ??
+    ""
+  );
 }
 
 function metricStatusKind(metric: Metric | undefined, item: MetricSetItemInput): "ready" | "warning" | "invalid" {

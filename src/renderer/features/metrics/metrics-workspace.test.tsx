@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTranslator } from "../../i18n";
-import type { Metric, MetricAccessKey, MetricOrganization, MetricSet, MetricSetTree, MetricUpdate } from "../../types";
+import type { Metric, MetricAccessKey, MetricListResponse, MetricOrganization, MetricSet, MetricSetTree, MetricUpdate } from "../../types";
 import { MetricsWorkspace } from "./metrics-workspace";
 
 const api = vi.hoisted(() => ({
@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   loadMetricSetTree: vi.fn(),
   loadMetricSets: vi.fn(),
   loadMetricUpdates: vi.fn(),
+  loadMergePortalMetricsList: vi.fn(),
   loadMetrics: vi.fn(),
   revokeMetricAccessKey: vi.fn(),
   saveMetricSetItems: vi.fn(),
@@ -175,6 +176,93 @@ const auditLog: MetricUpdate[] = [
   }
 ];
 
+const metricListResponse: MetricListResponse = {
+  principal: {
+    email: "qihang.feng@shopee.com",
+    key_fingerprint: "SHA256:test",
+    scopes: ["metric:read", "metric_set:read"]
+  },
+  metrics: [
+    {
+      id: "metric-overall-growth",
+      key: "overall-growth",
+      name: "Overall Growth",
+      product_line_key: "ShopeePay",
+      value_type: "string",
+      current_value: "",
+      current_value_as_of: now,
+      updated_at: now,
+      definition_text: "Top-level growth health.",
+      last_update_reason: "Weekly refresh",
+      detail_target: { product_line_key: "ShopeePay", metric_id: "metric-overall-growth" },
+      domains: ["payment-processing"],
+      owner_emails: ["qihang.feng@shopee.com"],
+      readable_by_principal: true,
+      writable_by_principal: true,
+      metric_sets: [{ id: "set-growth", name: "ShopeePay Growth & PnL", level: "L1", path: ["Overall Growth"] }]
+    },
+    {
+      id: "metric-monee",
+      key: "monee-mp-buyer-adoption",
+      name: "Monee MP Buyer Adoption",
+      product_line_key: "ShopeePay",
+      value_type: "percent",
+      current_value: "42%",
+      current_value_as_of: now,
+      updated_at: now,
+      definition_text: "Share of MP buyers adopting Monee.",
+      last_update_reason: "Weekly refresh",
+      detail_target: { product_line_key: "ShopeePay", metric_id: "metric-monee" },
+      domains: ["payment-processing", "acquire-services"],
+      owner_emails: ["qihang.feng@shopee.com"],
+      readable_by_principal: true,
+      writable_by_principal: false,
+      metric_sets: [
+        {
+          id: "set-growth",
+          name: "ShopeePay Growth & PnL",
+          level: "L2",
+          path: ["Overall Growth", "Monee MP Buyer Adoption"]
+        }
+      ]
+    }
+  ],
+  metric_set_trees: [
+    {
+      id: "set-growth",
+      name: "ShopeePay Growth & PnL",
+      nodes: [
+        {
+          level: "L1",
+          metric_id: "metric-overall-growth",
+          key: "overall-growth",
+          name: "Overall Growth",
+          current_value: "",
+          current_value_as_of: now,
+          value_type: "string",
+          domains: ["payment-processing"],
+          writable_by_principal: true,
+          children: [
+            {
+              level: "L2",
+              metric_id: "metric-monee",
+              key: "monee-mp-buyer-adoption",
+              name: "Monee MP Buyer Adoption",
+              current_value: "42%",
+              current_value_as_of: now,
+              value_type: "percent",
+              domains: ["payment-processing", "acquire-services"],
+              writable_by_principal: false,
+              children: []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  warnings: []
+};
+
 function mockMetricsApi() {
   api.loadMetricAuditLog.mockResolvedValue(auditLog);
   api.loadMetricOrganization.mockResolvedValue(organization);
@@ -182,6 +270,7 @@ function mockMetricsApi() {
   api.loadMetricSets.mockResolvedValue([metricSet]);
   api.loadMetricSetTree.mockResolvedValue(tree);
   api.loadMetricUpdates.mockResolvedValue([]);
+  api.loadMergePortalMetricsList.mockResolvedValue(metricListResponse);
   api.loadMetricAccessKeys.mockResolvedValue(accessKeys);
   api.deleteMetric.mockResolvedValue({ ...metrics[0], status: "archived" });
   api.deleteMetricSet.mockResolvedValue({ ...metricSet, status: "archived" });
@@ -326,31 +415,46 @@ describe("MetricsWorkspace admin workbench", () => {
     expect((within(meta).getByRole("button", { name: /Delete metric/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  it("keeps current value editing in Metric View and keys in Access Keys", async () => {
+  it("shows My Metrics as a read-only Merge Portal metric list and keeps keys in Access Keys", async () => {
     const user = userEvent.setup();
     render(<MetricsWorkspace t={createTranslator("en")} />);
 
     await screen.findByLabelText("Metric Set Structure");
-    await user.click(screen.getByRole("button", { name: /Metric View/i }));
-    expect(await screen.findByText("Update current value")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /My Metrics/i }));
+
+    const myMetrics = await screen.findByLabelText("My Metrics");
+    expect(within(myMetrics).getByRole("heading", { name: "My Metrics" })).toBeTruthy();
+    expect(api.loadMergePortalMetricsList).not.toHaveBeenCalled();
+    await user.click(within(myMetrics).getByRole("button", { name: /Refresh/i }));
+    expect((await within(myMetrics).findAllByText("Monee MP Buyer Adoption")).length).toBeGreaterThan(0);
+    expect(within(myMetrics).getAllByText("ShopeePay Growth & PnL").length).toBeGreaterThan(0);
+    expect(within(myMetrics).getAllByText("42%").length).toBeGreaterThan(0);
+    expect(within(myMetrics).queryByText("Update current value")).toBeNull();
+    expect(within(myMetrics).queryByRole("button", { name: /Save value update/i })).toBeNull();
+
+    await waitFor(() => {
+      expect(api.loadMergePortalMetricsList).toHaveBeenCalledWith({ accesskey: "SHA256:test", product_line_key: "ShopeePay" });
+    });
 
     await user.click(screen.getByRole("button", { name: /Access Keys/i }));
     expect(await screen.findByText("Authentication keys")).toBeTruthy();
     expect(screen.getByText("Codex Metrics Key")).toBeTruthy();
   });
 
-  it("disables Metric View value updates when the actor lacks write ACL", async () => {
+  it("keeps My Metrics read-only even when the returned metric is writable", async () => {
     const user = userEvent.setup();
     render(<MetricsWorkspace t={createTranslator("en")} />);
 
     await screen.findByText("Metric Sets");
-    await user.clear(screen.getByLabelText("Actor email"));
-    await user.type(screen.getByLabelText("Actor email"), "reader@shopee.com");
-    await user.click(screen.getByRole("button", { name: /Metric View/i }));
+    await user.click(screen.getByRole("button", { name: /My Metrics/i }));
 
-    await screen.findByText("Update current value");
-    expect(screen.getByText("Read only")).toBeTruthy();
-    expect((screen.getByRole("button", { name: /Save value update/i }) as HTMLButtonElement).disabled).toBe(true);
+    const myMetrics = await screen.findByLabelText("My Metrics");
+    await user.click(within(myMetrics).getByRole("button", { name: /Refresh/i }));
+    await within(myMetrics).findAllByText("Monee MP Buyer Adoption");
+    expect(within(myMetrics).getAllByText("Read/write").length).toBeGreaterThan(0);
+    expect(within(myMetrics).getAllByText("Read only").length).toBeGreaterThan(0);
+    expect(within(myMetrics).queryByLabelText("Reason")).toBeNull();
+    expect(within(myMetrics).queryByRole("button", { name: /Save/i })).toBeNull();
   });
 
   it("shows Audit Log metadata without before or after values", async () => {
