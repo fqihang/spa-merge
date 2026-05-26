@@ -132,8 +132,19 @@ import type {
   WeeklyTemplateInput,
   WeeklyTemplateSpaFormat
 } from "../shared/types";
+import {
+  builtInBrainProductSkills,
+  builtInBrainSouls,
+  createDefaultSpaAgent,
+  type BrainAgentRecord,
+  type BrainAgentRunRecord,
+  type BrainPromptCompileLayer,
+  type BrainPromptCompilePlan,
+  type BrainPromptCompileWarning,
+  type BrainSkillManifest,
+  type BrainSoulRecord
+} from "../shared/brain-agent-runtime";
 import { defaultPetSettings, petPersonas } from "../shared/pet";
-import { defaultMergePortalOrigin, normalizeMergePortalOrigin } from "../shared/merge-portal";
 import {
   brainPromptKeys,
   brainProviderTypes,
@@ -149,6 +160,7 @@ import {
   taskJobStatuses,
   taskTriggerSources
 } from "../shared/types";
+import { defaultMergePortalOrigin, normalizeMergePortalOrigin } from "../shared/merge-portal";
 import { defaultBrainPrompts, defaultBrainProviderConfigs, defaultBrainVisionProviderConfigs, maskApiKey } from "./brain";
 import { classifyEntry, normalizeTopic } from "./classifier";
 import { addDays, fromDateInputValue, startOfLocalDay, startOfLocalWeek, toDateInputValue, toIsoBoundary } from "./date";
@@ -187,22 +199,107 @@ type BrainVisionProviderRow = Omit<BrainVisionProviderConfig, "enabled"> & {
 type BrainPromptRow = BrainPromptConfig & {
   created_at: string;
 };
+interface BrainSoulRow {
+  id: string;
+  name: string;
+  description: string;
+  prompt: string;
+  source: BrainSoulRecord["source"];
+  version: string;
+  created_at: string;
+  updated_at: string;
+}
+interface BrainSkillRow {
+  id: string;
+  name: string;
+  kind: BrainSkillManifest["kind"];
+  description: string;
+  required_capabilities_json: string;
+  prompt_function_keys_json: string;
+  tools_json: string;
+  permissions_json: string;
+  approval: BrainSkillManifest["approval"];
+  triggers_json: string;
+  source: BrainSkillManifest["source"];
+  version: string;
+}
+interface BrainAgentRow {
+  id: string;
+  name: string;
+  description: string;
+  icon: string;
+  visibility: BrainAgentRecord["visibility"];
+  runtime_id: string;
+  model_id: string | null;
+  soul_id: string;
+  instructions: string;
+  skill_ids_json: string;
+  context_scope_json: string;
+  run_policy_json: string;
+  enabled: 0 | 1;
+  built_in: 0 | 1;
+  created_at: string;
+  updated_at: string;
+}
+interface BrainPromptCompilePlanRow {
+  id: string;
+  agent_id: string;
+  runtime_id: string;
+  model_id: string | null;
+  layers_json: string;
+  warnings_json: string;
+  fingerprint: string;
+  created_at: string;
+}
+interface BrainAgentRunRow {
+  id: string;
+  agent_id: string;
+  runtime_id: string;
+  model_id: string | null;
+  skill_ids_json: string;
+  prompt_compile_plan_id: string;
+  prompt_fingerprint: string;
+  task_job_id: string | null;
+  status: BrainAgentRunRecord["status"];
+  error_code: string | null;
+  error_message: string | null;
+  created_at: string;
+  updated_at: string;
+}
+interface ActionRunRow {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  action_key: string;
+  target_ref: string;
+  agent_id: ActionRun["agent_id"];
+  runtime_id: string;
+  skill_ids_json: string;
+  status: ActionRun["status"];
+  execution_mode: ActionRun["execution_mode"];
+  trigger_source: ActionRun["trigger_source"];
+  task_job_id: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  result_ref: string | null;
+  input_summary: string;
+  compact_trace_json: string;
+  advanced_diagnostics_json: string;
+  error: string | null;
+}
 type WeeklyTemplateRow = Omit<WeeklyTemplate, "source_filename" | "spa_format"> & {
   source_filename: string | null;
   spa_format_json: string;
 };
 type WeeklyReportRow = Omit<
   WeeklyReport,
-  "template_id" | "project_names" | "topic_names" | "source_entry_ids" | "source_thread_ids" | "content_markdown" | "focus_notes_push_signal" | "composer_trace"
+  "template_id" | "project_names" | "topic_names" | "source_entry_ids" | "content_markdown"
 > & {
   template_id: string | null;
   project_names: string;
   topic_names: string;
   source_entry_ids: string;
-  source_thread_ids: string;
   content_markdown: string;
-  focus_notes_push_signal: 0 | 1;
-  composer_trace_json: string;
 };
 type ProjectAccessTokenRow = Omit<
   ProjectAccessToken,
@@ -375,27 +472,6 @@ type TaskJobRow = Omit<TaskJob, "payload" | "progress" | "result" | "error" | "r
   started_at: string | null;
   completed_at: string | null;
 };
-interface ActionRunRow {
-  id: string;
-  created_at: string;
-  updated_at: string;
-  action_key: string;
-  target_ref: string;
-  agent_id: ActionRun["agent_id"];
-  runtime_id: string;
-  skill_ids_json: string;
-  status: ActionRun["status"];
-  execution_mode: ActionRun["execution_mode"];
-  trigger_source: ActionRun["trigger_source"];
-  task_job_id: string | null;
-  started_at: string | null;
-  completed_at: string | null;
-  result_ref: string | null;
-  input_summary: string;
-  compact_trace_json: string;
-  advanced_diagnostics_json: string;
-  error: string | null;
-}
 type ArchiveRecordRow = Omit<ArchiveRecord, "assets_dir" | "reason"> & {
   assets_dir: string | null;
   reason: string | null;
@@ -683,12 +759,12 @@ export class MemoryStore {
       id: randomUUID(),
       created_at: now,
       updated_at: now,
-      action_key: input.action_key.trim(),
-      target_ref: input.target_ref.trim(),
+      action_key: input.action_key,
+      target_ref: input.target_ref,
       agent_id: input.agent_id,
       runtime_id: input.runtime_id,
       skill_ids: input.skill_ids ?? [],
-      status: "starting",
+      status: "idle",
       execution_mode: input.execution_mode ?? "inline",
       trigger_source: input.trigger_source ?? "manual",
       task_job_id: input.task_job_id,
@@ -696,8 +772,6 @@ export class MemoryStore {
       compact_trace: input.compact_trace ?? [],
       advanced_diagnostics: input.advanced_diagnostics ?? {}
     };
-    if (!run.action_key) throw new Error("action run action_key is required");
-    if (!run.target_ref) throw new Error("action run target_ref is required");
 
     this.db
       .prepare(
@@ -716,9 +790,9 @@ export class MemoryStore {
       .run({
         ...run,
         skill_ids_json: JSON.stringify(run.skill_ids),
+        task_job_id: run.task_job_id ?? null,
         compact_trace_json: JSON.stringify(run.compact_trace),
-        advanced_diagnostics_json: JSON.stringify(run.advanced_diagnostics),
-        task_job_id: run.task_job_id ?? null
+        advanced_diagnostics_json: JSON.stringify(run.advanced_diagnostics)
       });
 
     return this.getActionRun(run.id) as ActionRun;
@@ -734,21 +808,22 @@ export class MemoryStore {
     const params: Record<string, unknown> = {
       limit: Math.min(Math.max(filters.limit ?? 100, 1), 500)
     };
-    if (filters.action_key?.trim()) {
+
+    if (filters.action_key) {
       clauses.push("action_key = @action_key");
-      params.action_key = filters.action_key.trim();
+      params.action_key = filters.action_key;
     }
-    if (filters.target_ref?.trim()) {
+    if (filters.target_ref) {
       clauses.push("target_ref = @target_ref");
-      params.target_ref = filters.target_ref.trim();
+      params.target_ref = filters.target_ref;
     }
     if (filters.agent_id) {
       clauses.push("agent_id = @agent_id");
       params.agent_id = filters.agent_id;
     }
-    if (filters.runtime_id?.trim()) {
+    if (filters.runtime_id) {
       clauses.push("runtime_id = @runtime_id");
-      params.runtime_id = filters.runtime_id.trim();
+      params.runtime_id = filters.runtime_id;
     }
     if (filters.status) {
       clauses.push("status = @status");
@@ -983,9 +1058,7 @@ export class MemoryStore {
         classification_tags: lead.classification_tags,
         meta: {
           generated_from: "lead_process",
-          proposal_reason: proposal.reason,
-          lean_artifact: proposal.lean_artifact,
-          compile_trace: proposal.compile_trace
+          proposal_reason: proposal.reason
         }
       })
     );
@@ -1750,10 +1823,7 @@ export class MemoryStore {
     });
 
     const template = input.template_id ? this.getWeeklyTemplate(input.template_id) : undefined;
-    const selectedThreads = (input.source_thread_ids ?? [])
-      .map((id) => this.getThread(id))
-      .filter((thread): thread is Thread => Boolean(thread));
-    const draft = buildWeeklyDraft(input, entries, template, selectedThreads);
+    const draft = buildWeeklyDraft(input, entries, template);
     const id = randomUUID();
     const now = new Date().toISOString();
 
@@ -1761,12 +1831,12 @@ export class MemoryStore {
       .prepare(
         `INSERT INTO weekly_reports (
           id, created_at, updated_at, template_id, week_start, week_end, title, draft_markdown, status,
-          project_names, topic_names, knowledge_from, knowledge_to, source_entry_ids, source_thread_ids, content_markdown,
-          ai_review_markdown, human_notes, focus_notes, focus_notes_push_signal, composer_trace_json
+          project_names, topic_names, knowledge_from, knowledge_to, source_entry_ids, content_markdown,
+          ai_review_markdown, human_notes
         ) VALUES (
           @id, @created_at, @updated_at, @template_id, @week_start, @week_end, @title, @draft_markdown, @status,
-          @project_names, @topic_names, @knowledge_from, @knowledge_to, @source_entry_ids, @source_thread_ids, @content_markdown,
-          @ai_review_markdown, @human_notes, @focus_notes, @focus_notes_push_signal, @composer_trace_json
+          @project_names, @topic_names, @knowledge_from, @knowledge_to, @source_entry_ids, @content_markdown,
+          @ai_review_markdown, @human_notes
         )`
       )
       .run({
@@ -1780,13 +1850,9 @@ export class MemoryStore {
         knowledge_from: toDateInputValue(knowledgeFromDate),
         knowledge_to: toDateInputValue(knowledgeToDate),
         source_entry_ids: JSON.stringify(draft.source_entry_ids),
-        source_thread_ids: JSON.stringify(draft.source_thread_ids),
         content_markdown: draft.draft_markdown,
         ai_review_markdown: "",
-        human_notes: "",
-        focus_notes: draft.focus_notes,
-        focus_notes_push_signal: draft.focus_notes_push_signal ? 1 : 0,
-        composer_trace_json: JSON.stringify(draft.composer_trace)
+        human_notes: ""
       });
 
     return this.getWeeklyReport(id) as WeeklyReport;
@@ -2601,11 +2667,10 @@ export class MemoryStore {
     return {
       ...config,
       configured: Boolean(
-        (config.seatalk_dir.trim() &&
+        config.seatalk_dir.trim() &&
           config.chrome_path.trim() &&
           fs.existsSync(path.join(expandHomePath(config.seatalk_dir), "IndexedDB/https_web.haiserve.com_0.indexeddb.leveldb")) &&
-          fs.existsSync(expandHomePath(config.chrome_path))) ||
-          (config.self_chat_enabled && config.self_chat_conversation_id)
+          fs.existsSync(expandHomePath(config.chrome_path))
       )
     };
   }
@@ -2892,6 +2957,175 @@ export class MemoryStore {
     };
     this.saveSeaTalkSubscription(next);
     return this.getSeaTalkSubscription(id);
+  }
+
+  listBrainSouls(): BrainSoulRecord[] {
+    return (this.db.prepare("SELECT * FROM brain_souls ORDER BY source, name").all() as BrainSoulRow[]).map(hydrateBrainSoul);
+  }
+
+  listBrainSkills(): BrainSkillManifest[] {
+    return (this.db.prepare("SELECT * FROM brain_skills ORDER BY kind, name").all() as BrainSkillRow[]).map(hydrateBrainSkill);
+  }
+
+  listBrainAgents(): BrainAgentRecord[] {
+    return (this.db.prepare("SELECT * FROM brain_agents ORDER BY built_in DESC, updated_at DESC").all() as BrainAgentRow[]).map(
+      hydrateBrainAgent
+    );
+  }
+
+  getBrainAgent(id: string): BrainAgentRecord | undefined {
+    const row = this.db.prepare("SELECT * FROM brain_agents WHERE id = ?").get(id) as BrainAgentRow | undefined;
+    return row ? hydrateBrainAgent(row) : undefined;
+  }
+
+  saveBrainAgent(input: {
+    id?: string;
+    name: string;
+    description?: string;
+    icon?: string;
+    runtime_id: string;
+    model_id?: string;
+    soul_id: string;
+    instructions: string;
+    skill_ids: string[];
+    context_scope: BrainAgentRecord["contextScope"];
+    run_policy: BrainAgentRecord["runPolicy"];
+    enabled: boolean;
+  }): BrainAgentRecord {
+    const now = new Date().toISOString();
+    const agent: BrainAgentRecord = {
+      id: input.id ?? randomUUID(),
+      name: input.name.trim(),
+      description: input.description?.trim(),
+      icon: input.icon?.trim(),
+      visibility: "personal",
+      runtimeId: input.runtime_id,
+      modelId: input.model_id,
+      soulId: input.soul_id,
+      instructions: input.instructions,
+      skillIds: input.skill_ids,
+      contextScope: input.context_scope,
+      runPolicy: input.run_policy,
+      enabled: input.enabled,
+      builtIn: false,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.insertBrainAgent(agent);
+    return agent;
+  }
+
+  saveBrainPromptCompilePlan(input: {
+    agent_id: string;
+    runtime_id: string;
+    model_id?: string;
+    layers: BrainPromptCompileLayer[];
+    warnings: BrainPromptCompileWarning[];
+    fingerprint: string;
+  }): BrainPromptCompilePlan {
+    const plan: BrainPromptCompilePlan = {
+      id: randomUUID(),
+      agentId: input.agent_id,
+      runtimeId: input.runtime_id,
+      modelId: input.model_id,
+      layers: input.layers,
+      warnings: input.warnings,
+      fingerprint: input.fingerprint,
+      createdAt: new Date().toISOString()
+    };
+    this.db
+      .prepare(
+        `INSERT INTO brain_prompt_compile_plans (id, agent_id, runtime_id, model_id, layers_json, warnings_json, fingerprint, created_at)
+         VALUES (@id, @agent_id, @runtime_id, @model_id, @layers_json, @warnings_json, @fingerprint, @created_at)`
+      )
+      .run({
+        id: plan.id,
+        agent_id: plan.agentId,
+        runtime_id: plan.runtimeId,
+        model_id: plan.modelId ?? null,
+        layers_json: JSON.stringify(plan.layers),
+        warnings_json: JSON.stringify(plan.warnings),
+        fingerprint: plan.fingerprint,
+        created_at: plan.createdAt
+      });
+    return plan;
+  }
+
+  listBrainPromptCompilePlans(filters: { agent_id?: string } = {}): BrainPromptCompilePlan[] {
+    const rows = filters.agent_id
+      ? (this.db
+          .prepare("SELECT * FROM brain_prompt_compile_plans WHERE agent_id = ? ORDER BY created_at DESC")
+          .all(filters.agent_id) as BrainPromptCompilePlanRow[])
+      : (this.db.prepare("SELECT * FROM brain_prompt_compile_plans ORDER BY created_at DESC").all() as BrainPromptCompilePlanRow[]);
+    return rows.map(hydrateBrainPromptCompilePlan);
+  }
+
+  createBrainAgentRun(input: {
+    agent_id: string;
+    runtime_id: string;
+    model_id?: string;
+    skill_ids: string[];
+    prompt_compile_plan_id: string;
+    prompt_fingerprint: string;
+    task_job_id?: string;
+    status: BrainAgentRunRecord["status"];
+    error_code?: string;
+    error_message?: string;
+  }): BrainAgentRunRecord {
+    const now = new Date().toISOString();
+    const run: BrainAgentRunRecord = {
+      id: randomUUID(),
+      agentId: input.agent_id,
+      runtimeId: input.runtime_id,
+      modelId: input.model_id,
+      skillIds: input.skill_ids,
+      promptCompilePlanId: input.prompt_compile_plan_id,
+      promptFingerprint: input.prompt_fingerprint,
+      taskJobId: input.task_job_id,
+      status: input.status,
+      errorCode: input.error_code,
+      errorMessage: input.error_message,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.db
+      .prepare(
+        `INSERT INTO brain_agent_runs (
+          id, agent_id, runtime_id, model_id, skill_ids_json, prompt_compile_plan_id,
+          prompt_fingerprint, task_job_id, status, error_code, error_message, created_at, updated_at
+        ) VALUES (
+          @id, @agent_id, @runtime_id, @model_id, @skill_ids_json, @prompt_compile_plan_id,
+          @prompt_fingerprint, @task_job_id, @status, @error_code, @error_message, @created_at, @updated_at
+        )`
+      )
+      .run({
+        id: run.id,
+        agent_id: run.agentId,
+        runtime_id: run.runtimeId,
+        model_id: run.modelId ?? null,
+        skill_ids_json: JSON.stringify(run.skillIds),
+        prompt_compile_plan_id: run.promptCompilePlanId,
+        prompt_fingerprint: run.promptFingerprint,
+        task_job_id: run.taskJobId ?? null,
+        status: run.status,
+        error_code: run.errorCode ?? null,
+        error_message: run.errorMessage ?? null,
+        created_at: run.createdAt,
+        updated_at: run.updatedAt
+      });
+    return run;
+  }
+
+  listBrainAgentRuns(filters: { agent_id?: string; runtime_id?: string } = {}): BrainAgentRunRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM brain_agent_runs
+         WHERE (@agent_id IS NULL OR agent_id = @agent_id)
+           AND (@runtime_id IS NULL OR runtime_id = @runtime_id)
+         ORDER BY created_at DESC`
+      )
+      .all({ agent_id: filters.agent_id ?? null, runtime_id: filters.runtime_id ?? null }) as BrainAgentRunRow[];
+    return rows.map(hydrateBrainAgentRun);
   }
 
   getBrainConfig(): BrainConfigResponse {
@@ -3336,13 +3570,9 @@ export class MemoryStore {
         knowledge_from TEXT NOT NULL DEFAULT '',
         knowledge_to TEXT NOT NULL DEFAULT '',
         source_entry_ids TEXT NOT NULL DEFAULT '[]',
-        source_thread_ids TEXT NOT NULL DEFAULT '[]',
         content_markdown TEXT NOT NULL DEFAULT '',
         ai_review_markdown TEXT NOT NULL DEFAULT '',
-        human_notes TEXT NOT NULL DEFAULT '',
-        focus_notes TEXT NOT NULL DEFAULT '',
-        focus_notes_push_signal INTEGER NOT NULL DEFAULT 0,
-        composer_trace_json TEXT NOT NULL DEFAULT '{}'
+        human_notes TEXT NOT NULL DEFAULT ''
       );
 
       CREATE TABLE IF NOT EXISTS brain_llm_providers (
@@ -3780,13 +4010,9 @@ export class MemoryStore {
     this.ensureColumn("weekly_reports", "topic_names", "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn("weekly_reports", "knowledge_from", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "knowledge_to", "TEXT NOT NULL DEFAULT ''");
-    this.ensureColumn("weekly_reports", "source_thread_ids", "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn("weekly_reports", "content_markdown", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "ai_review_markdown", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "human_notes", "TEXT NOT NULL DEFAULT ''");
-    this.ensureColumn("weekly_reports", "focus_notes", "TEXT NOT NULL DEFAULT ''");
-    this.ensureColumn("weekly_reports", "focus_notes_push_signal", "INTEGER NOT NULL DEFAULT 0");
-    this.ensureColumn("weekly_reports", "composer_trace_json", "TEXT NOT NULL DEFAULT '{}'");
     this.ensureColumn("project_topic_keys", "push_route_key", "TEXT");
     this.ensureColumn("project_topic_keys", "portal_topic_meta_json", "TEXT");
     this.ensureColumn("whiteboards", "folder_path", "TEXT NOT NULL DEFAULT 'Myworks'");
@@ -3823,13 +4049,13 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_task_jobs_type ON task_jobs(type);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_run_after ON task_jobs(run_after);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_created_at ON task_jobs(created_at);
+      CREATE INDEX IF NOT EXISTS idx_action_runs_action_target ON action_runs(action_key, target_ref);
+      CREATE INDEX IF NOT EXISTS idx_action_runs_status ON action_runs(status);
+      CREATE INDEX IF NOT EXISTS idx_action_runs_created_at ON action_runs(created_at);
       CREATE INDEX IF NOT EXISTS idx_brain_agents_updated_at ON brain_agents(updated_at);
       CREATE INDEX IF NOT EXISTS idx_brain_prompt_compile_plans_agent ON brain_prompt_compile_plans(agent_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_brain_agent_runs_agent ON brain_agent_runs(agent_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_brain_agent_runs_runtime ON brain_agent_runs(runtime_id, created_at);
-      CREATE INDEX IF NOT EXISTS idx_action_runs_action_target ON action_runs(action_key, target_ref);
-      CREATE INDEX IF NOT EXISTS idx_action_runs_status ON action_runs(status);
-      CREATE INDEX IF NOT EXISTS idx_action_runs_created_at ON action_runs(created_at);
       CREATE INDEX IF NOT EXISTS idx_pet_notifications_status_created ON pet_notifications(status, created_at);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_pet_notifications_active_dedupe
         ON pet_notifications(dedupe_key)
@@ -3845,6 +4071,104 @@ export class MemoryStore {
     this.seedConfiguredKnowledgeTags();
     this.seedWeeklyDefaultTemplate();
     this.seedBrainDefaults();
+    this.ensureBrainBuiltIns();
+  }
+
+  private ensureBrainBuiltIns(): void {
+    const now = new Date().toISOString();
+    const saveSoul = this.db.prepare(
+      `INSERT INTO brain_souls (id, name, description, prompt, source, version, created_at, updated_at)
+       VALUES (@id, @name, @description, @prompt, @source, @version, @created_at, @updated_at)
+       ON CONFLICT(id) DO UPDATE SET
+         name = excluded.name,
+         description = excluded.description,
+         prompt = excluded.prompt,
+         source = excluded.source,
+         version = excluded.version,
+         updated_at = excluded.updated_at`
+    );
+    const saveSkill = this.db.prepare(
+      `INSERT INTO brain_skills (
+        id, name, kind, description, required_capabilities_json, prompt_function_keys_json,
+        tools_json, permissions_json, approval, triggers_json, source, version
+      ) VALUES (
+        @id, @name, @kind, @description, @required_capabilities_json, @prompt_function_keys_json,
+        @tools_json, @permissions_json, @approval, @triggers_json, @source, @version
+      )
+      ON CONFLICT(id) DO UPDATE SET
+        name = excluded.name,
+        kind = excluded.kind,
+        description = excluded.description,
+        required_capabilities_json = excluded.required_capabilities_json,
+        prompt_function_keys_json = excluded.prompt_function_keys_json,
+        tools_json = excluded.tools_json,
+        permissions_json = excluded.permissions_json,
+        approval = excluded.approval,
+        triggers_json = excluded.triggers_json,
+        source = excluded.source,
+        version = excluded.version`
+    );
+
+    for (const soul of builtInBrainSouls) {
+      saveSoul.run({ ...soul, created_at: soul.createdAt, updated_at: now });
+    }
+    for (const skill of builtInBrainProductSkills) {
+      saveSkill.run({
+        ...skill,
+        required_capabilities_json: JSON.stringify(skill.requiredCapabilities),
+        prompt_function_keys_json: JSON.stringify(skill.promptFunctionKeys),
+        tools_json: JSON.stringify(skill.tools),
+        permissions_json: JSON.stringify(skill.permissions),
+        triggers_json: JSON.stringify(skill.triggers)
+      });
+    }
+    if (!this.db.prepare("SELECT id FROM brain_agents WHERE id = ?").get("agent.spa-default")) {
+      this.insertBrainAgent(createDefaultSpaAgent("runtime.spa-local", "model.default", now));
+    }
+  }
+
+  private insertBrainAgent(agent: BrainAgentRecord): void {
+    this.db
+      .prepare(
+        `INSERT INTO brain_agents (
+          id, name, description, icon, visibility, runtime_id, model_id, soul_id, instructions,
+          skill_ids_json, context_scope_json, run_policy_json, enabled, built_in, created_at, updated_at
+        ) VALUES (
+          @id, @name, @description, @icon, @visibility, @runtime_id, @model_id, @soul_id, @instructions,
+          @skill_ids_json, @context_scope_json, @run_policy_json, @enabled, @built_in, @created_at, @updated_at
+        )
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          description = excluded.description,
+          icon = excluded.icon,
+          runtime_id = excluded.runtime_id,
+          model_id = excluded.model_id,
+          soul_id = excluded.soul_id,
+          instructions = excluded.instructions,
+          skill_ids_json = excluded.skill_ids_json,
+          context_scope_json = excluded.context_scope_json,
+          run_policy_json = excluded.run_policy_json,
+          enabled = excluded.enabled,
+          updated_at = excluded.updated_at`
+      )
+      .run({
+        id: agent.id,
+        name: agent.name,
+        description: agent.description ?? "",
+        icon: agent.icon ?? "",
+        visibility: agent.visibility,
+        runtime_id: agent.runtimeId,
+        model_id: agent.modelId ?? null,
+        soul_id: agent.soulId,
+        instructions: agent.instructions,
+        skill_ids_json: JSON.stringify(agent.skillIds),
+        context_scope_json: JSON.stringify(agent.contextScope),
+        run_policy_json: JSON.stringify(agent.runPolicy),
+        enabled: agent.enabled ? 1 : 0,
+        built_in: agent.builtIn ? 1 : 0,
+        created_at: agent.createdAt,
+        updated_at: agent.updatedAt
+      });
   }
 
   private readBrainProviders(maskSecrets: true): BrainConfigResponse["providers"];
@@ -4566,7 +4890,8 @@ export class MemoryStore {
       return {
         auto_compile_new_leads: Boolean(value.auto_compile_new_leads),
         archive_vault_path: typeof value.archive_vault_path === "string" ? expandHomePath(value.archive_vault_path) : "",
-        merge_portal_origin: normalizeMergePortalOrigin(value.merge_portal_origin),
+        merge_portal_origin:
+          typeof value.merge_portal_origin === "string" ? normalizeMergePortalOrigin(value.merge_portal_origin) : defaultMergePortalOrigin,
         pet_enabled: typeof value.pet_enabled === "boolean" ? value.pet_enabled : defaultPetSettings.pet_enabled,
         pet_persona: persona,
         pet_capture_bubble_auto_dismiss_ms:
@@ -4598,8 +4923,7 @@ export class MemoryStore {
       ...existing,
       auto_compile_new_leads: patch.auto_compile_new_leads ?? existing.auto_compile_new_leads,
       archive_vault_path: patch.archive_vault_path === undefined ? existing.archive_vault_path : expandHomePath(patch.archive_vault_path),
-      merge_portal_origin:
-        patch.merge_portal_origin === undefined ? existing.merge_portal_origin : normalizeMergePortalOrigin(patch.merge_portal_origin),
+      merge_portal_origin: patch.merge_portal_origin === undefined ? existing.merge_portal_origin : normalizeMergePortalOrigin(patch.merge_portal_origin),
       pet_enabled: patch.pet_enabled ?? existing.pet_enabled,
       pet_persona: patch.pet_persona ?? existing.pet_persona,
       pet_capture_bubble_auto_dismiss_ms:
@@ -4839,19 +5163,16 @@ function hydrateWeeklyTemplate(row: WeeklyTemplateRow): WeeklyTemplate {
 }
 
 function hydrateWeeklyReport(row: WeeklyReportRow): WeeklyReport {
-  const { template_id, project_names, topic_names, source_entry_ids, source_thread_ids, focus_notes_push_signal, composer_trace_json, ...rest } = row;
+  const { template_id, project_names, topic_names, source_entry_ids, ...rest } = row;
   return {
     ...rest,
     template_id: template_id ?? undefined,
     project_names: parseStringArray(project_names),
     topic_names: parseStringArray(topic_names),
     source_entry_ids: parseStringArray(source_entry_ids),
-    source_thread_ids: parseStringArray(source_thread_ids),
     content_markdown: row.content_markdown || row.draft_markdown,
     ai_review_markdown: row.ai_review_markdown ?? "",
-    human_notes: row.human_notes ?? "",
-    focus_notes_push_signal: Boolean(focus_notes_push_signal),
-    composer_trace: parseJsonObject(composer_trace_json)
+    human_notes: row.human_notes ?? ""
   };
 }
 
@@ -5065,6 +5386,88 @@ function hydrateBrainProvider(row: BrainProviderRow): BrainLlmProviderConfig {
   };
 }
 
+function hydrateBrainSoul(row: BrainSoulRow): BrainSoulRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description,
+    prompt: row.prompt,
+    source: row.source,
+    version: row.version,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function hydrateBrainSkill(row: BrainSkillRow): BrainSkillManifest {
+  return {
+    id: row.id,
+    name: row.name,
+    kind: row.kind,
+    description: row.description,
+    requiredCapabilities: readJson(row.required_capabilities_json, []),
+    promptFunctionKeys: readJson(row.prompt_function_keys_json, []),
+    tools: readJson(row.tools_json, []),
+    permissions: readJson(row.permissions_json, []),
+    approval: row.approval,
+    triggers: readJson(row.triggers_json, []),
+    source: row.source,
+    version: row.version
+  };
+}
+
+function hydrateBrainAgent(row: BrainAgentRow): BrainAgentRecord {
+  return {
+    id: row.id,
+    name: row.name,
+    description: row.description || undefined,
+    icon: row.icon || undefined,
+    visibility: row.visibility,
+    runtimeId: row.runtime_id,
+    modelId: row.model_id ?? undefined,
+    soulId: row.soul_id,
+    instructions: row.instructions,
+    skillIds: readJson(row.skill_ids_json, []),
+    contextScope: readJson(row.context_scope_json, { inbox: "none", topics: "none", metrics: "none", reports: "none", connectors: [] }),
+    runPolicy: readJson(row.run_policy_json, { approval: "before_write", logging: "standard" }),
+    enabled: Boolean(row.enabled),
+    builtIn: Boolean(row.built_in),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+function hydrateBrainPromptCompilePlan(row: BrainPromptCompilePlanRow): BrainPromptCompilePlan {
+  return {
+    id: row.id,
+    agentId: row.agent_id,
+    runtimeId: row.runtime_id,
+    modelId: row.model_id ?? undefined,
+    layers: readJson(row.layers_json, []),
+    warnings: readJson(row.warnings_json, []),
+    fingerprint: row.fingerprint,
+    createdAt: row.created_at
+  };
+}
+
+function hydrateBrainAgentRun(row: BrainAgentRunRow): BrainAgentRunRecord {
+  return {
+    id: row.id,
+    agentId: row.agent_id,
+    runtimeId: row.runtime_id,
+    modelId: row.model_id ?? undefined,
+    skillIds: readJson(row.skill_ids_json, []),
+    promptCompilePlanId: row.prompt_compile_plan_id,
+    promptFingerprint: row.prompt_fingerprint,
+    taskJobId: row.task_job_id ?? undefined,
+    status: row.status,
+    errorCode: row.error_code ?? undefined,
+    errorMessage: row.error_message ?? undefined,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
 function hydrateBrainVisionProvider(row: BrainVisionProviderRow): BrainVisionProviderConfig {
   return {
     provider: row.provider,
@@ -5074,6 +5477,30 @@ function hydrateBrainVisionProvider(row: BrainVisionProviderRow): BrainVisionPro
     temperature: Number(row.temperature),
     max_tokens: Number(row.max_tokens),
     enabled: Boolean(row.enabled)
+  };
+}
+
+function hydrateActionRun(row: ActionRunRow): ActionRun {
+  return {
+    id: row.id,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    action_key: row.action_key,
+    target_ref: row.target_ref,
+    agent_id: row.agent_id,
+    runtime_id: row.runtime_id,
+    skill_ids: parseJsonArray(row.skill_ids_json) as ActionRun["skill_ids"],
+    status: row.status,
+    execution_mode: row.execution_mode,
+    trigger_source: row.trigger_source,
+    task_job_id: row.task_job_id ?? undefined,
+    started_at: row.started_at ?? undefined,
+    completed_at: row.completed_at ?? undefined,
+    result_ref: row.result_ref ?? undefined,
+    input_summary: row.input_summary,
+    compact_trace: parseJsonArray(row.compact_trace_json) as string[],
+    advanced_diagnostics: parseJsonObject(row.advanced_diagnostics_json),
+    error: row.error ?? undefined
   };
 }
 
@@ -5129,30 +5556,6 @@ function hydrateTaskJob(row: TaskJobRow): TaskJob {
     completed_at: completed_at ?? undefined,
     attempts: clampInteger(row.attempts, 0, 1000),
     max_attempts: clampInteger(row.max_attempts, 1, 10)
-  };
-}
-
-function hydrateActionRun(row: ActionRunRow): ActionRun {
-  return {
-    id: row.id,
-    created_at: row.created_at,
-    updated_at: row.updated_at,
-    action_key: row.action_key,
-    target_ref: row.target_ref,
-    agent_id: row.agent_id,
-    runtime_id: row.runtime_id,
-    skill_ids: parseJsonArray(row.skill_ids_json) as ActionRun["skill_ids"],
-    status: row.status,
-    execution_mode: row.execution_mode,
-    trigger_source: row.trigger_source,
-    task_job_id: row.task_job_id ?? undefined,
-    started_at: row.started_at ?? undefined,
-    completed_at: row.completed_at ?? undefined,
-    result_ref: row.result_ref ?? undefined,
-    input_summary: row.input_summary,
-    compact_trace: parseJsonArray(row.compact_trace_json) as string[],
-    advanced_diagnostics: parseJsonObject(row.advanced_diagnostics_json),
-    error: row.error ?? undefined
   };
 }
 
@@ -5436,8 +5839,6 @@ interface ThreadProposal {
   question: string;
   answer?: string;
   reason: string;
-  lean_artifact?: unknown;
-  compile_trace?: unknown;
 }
 
 function inferThreadProposals(lead: Lead): ThreadProposal[] {
@@ -5461,9 +5862,7 @@ function inferThreadProposals(lead: Lead): ThreadProposal[] {
           distributionCompile?.question ??
           (targetType === "verification" ? inferInsightBasisQuestionText(content) : targetType === "follow_up" ? inferQuestionText(content) : ""),
         answer: distributionCompile?.answer,
-        reason: "lead_requested_target_type",
-        lean_artifact: distributionCompile?.lean_artifact,
-        compile_trace: distributionCompile?.compile_trace
+        reason: "lead_requested_target_type"
       }
     ];
   }
@@ -5573,8 +5972,6 @@ function readLeadDistributionCompile(meta: Record<string, unknown>):
       problem?: string;
       question?: string;
       answer?: string;
-      lean_artifact?: unknown;
-      compile_trace?: unknown;
     }
   | undefined {
   const value = meta.lead_distribution_compile;
@@ -5589,9 +5986,7 @@ function readLeadDistributionCompile(meta: Record<string, unknown>):
     business_meaning: businessMeaning,
     problem: readCompileString(record.problem),
     question: readCompileString(record.question),
-    answer: readCompileString(record.answer),
-    lean_artifact: record.lean_artifact,
-    compile_trace: record.compile_trace
+    answer: readCompileString(record.answer)
   };
 }
 

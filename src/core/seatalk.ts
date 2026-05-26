@@ -4,7 +4,6 @@ import type {
   InboundAttachment,
   InboundRouteMode,
   Lead,
-  SeaTalkLaterIntegrationConfig,
   SeaTalkMessageIntakeResult,
   SeaTalkSubscription,
   SeaTalkSubscriptionKind
@@ -67,31 +66,19 @@ export class SeaTalkConnector {
   ) {}
 
   async ingestGroupMessage(input: SeaTalkMessageEnvelope, providedSecret?: string): Promise<SeaTalkMessageIntakeResult> {
-    const subscription = this.findSubscription("group", input);
-    if (!subscription) {
-      return { ok: false, error: "seatalk_subscription_not_found", skipped: true };
-    }
-
-    const secret = providedSecret?.trim() || input.secret?.trim();
-    if (subscription.secret && subscription.secret !== secret) {
-      this.store.recordSeaTalkSubscriptionEvent(subscription.id, { last_error: "seatalk_subscription_secret_mismatch" });
-      return { ok: false, subscription, error: "seatalk_subscription_secret_mismatch", skipped: true };
-    }
-
-    const updated = this.store.recordSeaTalkSubscriptionEvent(subscription.id, {
-      last_event_at: input.received_at ?? input.message?.timestamp ?? new Date().toISOString(),
-      last_error: undefined
-    });
-    return {
-      ok: true,
-      subscription: updated ?? subscription,
-      skipped: true,
-      error: "seatalk_group_raw_inbox_out_of_scope"
-    };
+    return this.ingestSubscribedMessage("group", input, providedSecret);
   }
 
   async ingestBotMessage(input: SeaTalkMessageEnvelope, providedSecret?: string): Promise<SeaTalkMessageIntakeResult> {
-    const subscription = this.findSubscription("bot", input);
+    return this.ingestSubscribedMessage("bot", input, providedSecret);
+  }
+
+  private async ingestSubscribedMessage(
+    kind: SeaTalkSubscriptionKind,
+    input: SeaTalkMessageEnvelope,
+    providedSecret?: string
+  ): Promise<SeaTalkMessageIntakeResult> {
+    const subscription = this.findSubscription(kind, input);
     if (!subscription) {
       return { ok: false, error: "seatalk_subscription_not_found", skipped: true };
     }
@@ -102,39 +89,26 @@ export class SeaTalkConnector {
       return { ok: false, subscription, error: "seatalk_subscription_secret_mismatch", skipped: true };
     }
 
-    const updated = this.store.recordSeaTalkSubscriptionEvent(subscription.id, {
-      last_event_at: input.received_at ?? input.message?.timestamp ?? new Date().toISOString(),
-      last_error: undefined
-    });
-    return {
-      ok: true,
-      subscription: updated ?? subscription,
-      skipped: true,
-      error: "seatalk_bot_inbox_out_of_scope"
-    };
-  }
-
-  async ingestSelfChatMessage(input: SeaTalkMessageEnvelope): Promise<SeaTalkMessageIntakeResult> {
-    const config = this.store.getSeaTalkLaterIntegrationInternalConfig();
-    const conversationId = normalize(input.conversation?.id);
-    if (!config.self_chat_enabled || !config.self_chat_conversation_id || conversationId !== config.self_chat_conversation_id) {
-      return { ok: true, skipped: true, error: "seatalk_self_chat_not_configured_for_message" };
-    }
-
-    const body = normalizeSelfChatBody(input.body ?? input.message?.text ?? "");
+    const body = normalizeBody(input.body ?? input.message?.text ?? "");
     if (!body && !input.attachments?.length) {
-      this.store.recordSeaTalkSelfChatEvent({ last_error: "seatalk_message_empty" });
-      return { ok: false, error: "seatalk_message_empty", skipped: true };
+      this.store.recordSeaTalkSubscriptionEvent(subscription.id, { last_error: "seatalk_message_empty" });
+      return { ok: false, subscription, error: "seatalk_message_empty", skipped: true };
     }
 
-    const event = buildSelfChatCaptureEvent(config, input, body);
+    if (!shouldCapture(subscription, input, body)) {
+      this.store.recordSeaTalkSubscriptionEvent(subscription.id, { last_event_at: input.received_at ?? input.message?.timestamp ?? new Date().toISOString() });
+      return { ok: true, subscription, skipped: true, error: "seatalk_subscription_policy_skipped" };
+    }
+
+    const event = buildCaptureEvent(kind, subscription, input, body);
     const routed = await this.capture.ingestEvent(event);
-    this.store.recordSeaTalkSelfChatEvent({
+    const updated = this.store.recordSeaTalkSubscriptionEvent(subscription.id, {
       last_event_at: event.received_at ?? new Date().toISOString(),
       last_error: undefined
     });
     return {
       ok: true,
+      subscription: updated ?? subscription,
       inbound: routed.inbound,
       lead: routed.lead as Lead | undefined,
       created: routed.created,
@@ -157,31 +131,31 @@ export class SeaTalkConnector {
   }
 }
 
-function buildSelfChatCaptureEvent(
-  config: SeaTalkLaterIntegrationConfig,
+function buildCaptureEvent(
+  kind: SeaTalkSubscriptionKind,
+  subscription: SeaTalkSubscription,
   input: SeaTalkMessageEnvelope,
   body: string
 ): CaptureEventInput {
   const workspaceId = normalize(input.workspace_id ?? input.tenant_id);
-  const conversationId = normalize(input.conversation?.id ?? config.self_chat_conversation_id);
+  const conversationId = normalize(input.conversation?.id ?? subscription.conversation_id);
+  const botId = normalize(input.bot?.id ?? subscription.bot_id);
   const messageId = normalize(input.message?.id ?? input.source_id);
   const receivedAt = normalize(input.received_at ?? input.message?.timestamp);
-  const sourceId = messageId || conversationId || "self-chat";
+  const sourceId = messageId || conversationId || botId || subscription.id;
   const dedupeKey =
     normalize(input.dedupe_key) ||
     [
       "seatalk",
-      "self-chat",
+      kind,
       workspaceId || "workspace",
-      conversationId || "conversation",
+      conversationId || botId || subscription.id,
       messageId || stableMessageFallback(receivedAt, body)
     ].join(":");
-
   return {
     source_type: "im:seatalk",
     source_id: sourceId,
-    input_mode: "pull_scan",
-    sender: formatSender(input) ?? config.self_chat_user_email ?? config.self_chat_user_id,
+    sender: formatSender(input),
     received_at: receivedAt,
     body,
     attachments: input.attachments ?? [],
@@ -190,34 +164,54 @@ function buildSelfChatCaptureEvent(
       provider: "seatalk",
       workspace_id: workspaceId,
       conversation_id: conversationId,
-      conversation_name: input.conversation?.name ?? config.self_chat_conversation_name,
-      sender_id: input.sender?.id ?? config.self_chat_user_id,
+      conversation_name: input.conversation?.name ?? subscription.conversation_name,
+      sender_id: input.sender?.id,
       sender_name: input.sender_name ?? input.sender?.display_name ?? input.sender?.name ?? input.sender?.username,
       message_id: messageId,
       timestamp: receivedAt,
       url: input.message?.url ?? input.conversation?.url,
       raw_ids: {
-        self_chat_user_id: config.self_chat_user_id ?? "",
-        self_chat_user_email: config.self_chat_user_email ?? ""
+        ...(botId ? { bot_id: botId } : {}),
+        ...((input.bot?.name ?? input.bot?.username ?? subscription.bot_name) ? { bot_name: input.bot?.name ?? input.bot?.username ?? subscription.bot_name } : {})
       }
     },
     route: {
-      route_mode: "capture",
-      project: input.project,
-      topics: input.topics
+      route_mode: input.route_mode ?? subscription.route_mode,
+      project: input.project ?? subscription.project,
+      topics: mergeLists(subscription.topics, input.topics),
+      review_policy: "auto_route"
     },
     raw_payload: {
       provider: "seatalk",
-      source_kind: "seatalk_self_chat",
-      capture_mode: "self_chat",
+      intake_kind: kind,
+      subscription_id: subscription.id,
+      subscription_name: subscription.name,
+      capture_mode: subscription.capture_mode,
       workspace_id: workspaceId,
       conversation: input.conversation,
+      bot: input.bot,
       sender: input.sender,
       message: input.message,
+      route_mode: input.route_mode ?? subscription.route_mode,
       raw_payload: input.raw_payload ?? {},
-      seatalk_connector_version: "seatalk-self-chat-v1"
+      seatalk_connector_version: "seatalk-subscription-v1"
     }
   };
+}
+
+function shouldCapture(subscription: SeaTalkSubscription, input: SeaTalkMessageEnvelope, body: string): boolean {
+  if (subscription.capture_mode === "all_messages") return true;
+  if (subscription.capture_mode === "pinned") return Boolean(input.message?.pinned);
+  if (subscription.capture_mode === "mentions") {
+    if (input.message?.mentions?.length) return true;
+    return /(^|\s)@/.test(body);
+  }
+  if (subscription.capture_mode === "keywords") {
+    if (subscription.keywords.length === 0) return true;
+    const lower = body.toLocaleLowerCase();
+    return subscription.keywords.some((keyword) => lower.includes(keyword.toLocaleLowerCase()));
+  }
+  return true;
 }
 
 function formatSender(input: SeaTalkMessageEnvelope): string | undefined {
@@ -233,13 +227,22 @@ function formatSender(input: SeaTalkMessageEnvelope): string | undefined {
   return id && id !== name ? `${name} (${id})` : name;
 }
 
-function normalizeSelfChatBody(value: string): string {
-  return value.trim();
+function normalizeBody(value: string): string {
+  return value.trim().replace(/^\/lead(?:\s+|$)/i, "").trim();
 }
 
 function normalize(value?: string): string | undefined {
   const normalized = value?.trim();
   return normalized || undefined;
+}
+
+function mergeLists(first: string[] = [], second: string[] = []): string[] {
+  const merged = new Set<string>();
+  for (const item of [...first, ...second]) {
+    const normalized = item.trim();
+    if (normalized) merged.add(normalized);
+  }
+  return [...merged];
 }
 
 function stableMessageFallback(receivedAt: string | undefined, body: string): string {

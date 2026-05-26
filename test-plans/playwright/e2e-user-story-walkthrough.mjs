@@ -16,7 +16,6 @@ const spaPort = Number(process.env.E2E_SPA_VITE_PORT ?? 5873);
 const portalPort = Number(process.env.E2E_MERGE_PORTAL_PORT ?? 5874);
 const spaUrl = `http://127.0.0.1:${spaPort}`;
 const portalUrl = `http://127.0.0.1:${portalPort}`;
-const coreUrl = `http://127.0.0.1:${corePort}`;
 
 fs.mkdirSync(artifactDir, { recursive: true });
 fs.mkdirSync(path.join(artifactDir, "spa-data"), { recursive: true });
@@ -52,39 +51,6 @@ function loadPlaywright() {
 function localBin(name) {
   const suffix = process.platform === "win32" ? ".cmd" : "";
   return path.join(repoRoot, "node_modules", ".bin", `${name}${suffix}`);
-}
-
-function readLocalBrainProviderConfig() {
-  if (process.env.E2E_USE_LOCAL_BRAIN_CONFIG !== "1") return undefined;
-
-  const Database = require("better-sqlite3");
-  const dbPath = process.env.E2E_LOCAL_SPA_DB_PATH ?? path.join(os.homedir(), "Library", "Application Support", "SPA", "memory.sqlite");
-  if (!fs.existsSync(dbPath)) {
-    note("P2", "E2E Environment", "Local Brain config was requested but the SPA SQLite database was not found.", `Expected database at ${dbPath}.`);
-    return undefined;
-  }
-
-  const db = new Database(dbPath, { readonly: true });
-  try {
-    const rows = db
-      .prepare("SELECT provider, base_url, api_key, model, temperature, max_tokens, enabled FROM brain_llm_providers ORDER BY enabled DESC, provider ASC")
-      .all();
-    const provider = rows.find((row) => typeof row.api_key === "string" && row.api_key.trim() && typeof row.base_url === "string" && row.base_url.trim());
-    if (!provider) {
-      note("P2", "E2E Environment", "Local Brain config was requested but no provider with an API key was found.", "Configure a Model API Provider before running full AI materialization stories.");
-      return undefined;
-    }
-    return {
-      provider: provider.provider,
-      base_url: provider.base_url,
-      api_key: provider.api_key,
-      model: provider.model,
-      temperature: provider.temperature,
-      max_tokens: provider.max_tokens
-    };
-  } finally {
-    db.close();
-  }
 }
 
 function startProcess(name, command, args, options = {}) {
@@ -125,34 +91,6 @@ async function waitForHttp(url, label, timeoutMs = 45_000) {
   throw new Error(`Timed out waiting for ${label}: ${lastError instanceof Error ? lastError.message : String(lastError)}`);
 }
 
-async function seedBrainProviderConfigIfRequested() {
-  const provider = readLocalBrainProviderConfig();
-  if (!provider) return;
-  const response = await fetch(`${coreUrl}/brain/config`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      provider: provider.provider,
-      base_url: provider.base_url,
-      api_key: provider.api_key,
-      model: provider.model,
-      temperature: provider.temperature,
-      max_tokens: provider.max_tokens,
-      enabled: true
-    })
-  });
-  if (!response.ok) {
-    const body = await response.text().catch(() => "");
-    throw new Error(`Failed to seed local Brain provider config: ${response.status} ${body}`);
-  }
-  note(
-    "P2",
-    "E2E Environment",
-    `This run used the local ${provider.provider} Brain provider config in an isolated temporary SPA database.`,
-    "Keep this as an explicit opt-in for AI materialization tests so default acceptance runs do not depend on private credentials or network availability."
-  );
-}
-
 async function sleep(ms) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -175,17 +113,6 @@ async function clickTab(page, name) {
 
 async function expectVisibleText(page, text, timeout = 10_000) {
   await page.getByText(text, { exact: false }).first().waitFor({ state: "visible", timeout });
-}
-
-async function waitForFirstVisible(candidates, timeout = 45_000) {
-  const deadline = Date.now() + timeout;
-  while (Date.now() < deadline) {
-    for (const candidate of candidates) {
-      if (await candidate.locator.isVisible().catch(() => false)) return candidate.name;
-    }
-    await sleep(500);
-  }
-  throw new Error(`Timed out waiting for one of: ${candidates.map((candidate) => candidate.name).join(", ")}`);
 }
 
 async function screenshot(page, name) {
@@ -239,29 +166,26 @@ async function runSpaBrainStory(page) {
   await expectVisibleText(page, "Inbox");
   await clickButton(page, "Settings");
   await clickButton(page, "Brain");
-  await expectVisibleText(page, "Agent workbench");
-  await expectVisibleText(page, "Codex CLI");
-  await expectVisibleText(page, "Claude Code CLI");
-  await expectVisibleText(page, "Model API Provider");
+  await expectVisibleText(page, "Agent Runtime Workbench");
+  await expectVisibleText(page, "Runtime Registry");
+  await expectVisibleText(page, "SPA Local Runtime");
 
-  await clickButton(page, "Refresh");
-  await clickButton(page, "Agents");
-  await expectVisibleText(page, "SPA Default Agent");
-  await expectVisibleText(page, "Inbox Compile Agent");
-  await expectVisibleText(page, "Skill set");
-  await clickButton(page, "Skills");
-  await expectVisibleText(page, "Source normalize");
-  await expectVisibleText(page, "Materialize + trace");
-  await clickButton(page, "Model API");
-  await expectVisibleText(page, "Lead pipeline defaults");
-  await expectVisibleText(page, "Prompt Skills");
+  await clickButton(page, "Scan runtimes");
+  await expectVisibleText(page, "Runtime Registry");
+  await clickTab(page, "Agents");
+  await expectVisibleText(page, "SPA Agent");
+  await expectVisibleText(page, "Installed Skills");
+  await expectVisibleText(page, "Context and Run Policy");
+  await clickButton(page, "Compile preview");
+  await expectVisibleText(page, "Prompt Assembly");
+  await expectVisibleText(page, "No blocking warnings.");
 
   const shot = await screenshot(page, "spa-brain-agent-runtime-assembly");
   note(
     "P1",
     "SPA Brain",
-    "Runtime detection, built-in agents, skills, model provider config, and prompt skills are visible, but the Brain screen still reads like an engineering console.",
-    "Add a product-facing summary above technical rows: what each agent can do, which runtime it will use, what data it can read/write, and what will require approval."
+    "Runtime, Soul, skills, context, and compile preview are visible in one workbench, but the copy still uses implementation terms such as runtime ids, capabilities, and fingerprint.",
+    "Add a product-facing summary above technical rows: what this agent can do, what data it can read/write, and what will require approval."
   );
   return { screenshots: [shot] };
 }
@@ -289,13 +213,7 @@ async function runSpaCaptureTopicStory(page) {
 
   await page.getByText(leadText, { exact: false }).first().click();
   await clickButton(page, "Run Triage");
-  await waitForFirstVisible(
-    [
-      { name: "materialized artifact", locator: page.locator(".thread-topic-line select").first() },
-      { name: "retryable compile failure", locator: page.getByText("Compile did not complete", { exact: false }).first() }
-    ],
-    45_000
-  );
+  await page.waitForLoadState("networkidle", { timeout: 8_000 }).catch(() => {});
   await expectVisibleText(page, "Trace");
   const trace = page.locator("details.system-details", { hasText: "Trace" }).first();
   if (await trace.isVisible().catch(() => false)) {
@@ -303,20 +221,9 @@ async function runSpaCaptureTopicStory(page) {
     if (!isOpen) await trace.locator("summary").click();
   }
   await expectVisibleText(page, "playwright-e2e");
-  const topicSelect = page.locator(".thread-topic-line select").first();
-  if ((await topicSelect.count()) > 0) {
-    const selectedTopic = await topicSelect.inputValue();
-    if (selectedTopic !== topicName) {
-      throw new Error(`Expected artifact Topic select to be ${topicName}, got ${selectedTopic || "<empty>"}.`);
-    }
-  } else {
-    await expectVisibleText(page, "Compile did not complete");
-    note(
-      "P1",
-      "SPA Capture",
-      "Run Triage can fail after invoking a configured model provider, and the product correctly keeps the Lead retryable instead of fabricating an artifact.",
-      "Expose the provider/model failure reason in the visible Trace summary, and add a deterministic mock runtime or seeded compile result for stable Lead -> Topic materialization acceptance."
-    );
+  const selectedTopic = await page.locator(".thread-topic-line select").first().inputValue();
+  if (selectedTopic !== topicName) {
+    throw new Error(`Expected artifact Topic select to be ${topicName}, got ${selectedTopic || "<empty>"}.`);
   }
 
   const shot = await screenshot(page, "spa-capture-topic-trace");
@@ -347,10 +254,7 @@ async function runSpaTopicReportStory(page) {
   await expectVisibleText(page, topicName);
   await clickTab(page, "Reports");
   await expectVisibleText(page, "Reports");
-  await page.getByPlaceholder("Write the points you want this report to express.").fill(
-    "Validate that Brain runtime selection is visible, triage traces stay reviewable, and Topic templates guide report output."
-  );
-  const generateButton = namedButton(page, "Generate draft");
+  const generateButton = namedButton(page, "Generate");
   await generateButton.waitFor({ state: "visible", timeout: 10_000 });
   if (await generateButton.isDisabled()) {
     throw new Error("Topic report Generate button is disabled, likely because no weekly/report template is available in the isolated seed.");
@@ -495,10 +399,9 @@ async function main() {
     cwd: path.join(repoRoot, "Merge-Portal")
   });
 
-  await waitForHttp(`${coreUrl}/health`, "SPA core");
+  await waitForHttp(`http://127.0.0.1:${corePort}/health`, "SPA core");
   await waitForHttp(spaUrl, "SPA Vite");
   await waitForHttp(portalUrl, "Merge Portal Vite");
-  await seedBrainProviderConfigIfRequested();
 
   const browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
@@ -522,7 +425,7 @@ async function main() {
     runId,
     repoRoot,
     artifactDir,
-    urls: { spaUrl, portalUrl, coreUrl },
+    urls: { spaUrl, portalUrl, coreUrl: `http://127.0.0.1:${corePort}` },
     environment: { platform: os.platform(), node: process.version },
     results,
     observations,

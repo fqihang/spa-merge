@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { EntryType, MemoryEntry, Thread, WeeklyTemplate } from "../shared/types";
+import type { EntryType, MemoryEntry, WeeklyTemplate } from "../shared/types";
 import { buildWeeklyDraft } from "./reports";
 
 function entry(overrides: Partial<MemoryEntry> & { id: string; type: EntryType; summary: string }): MemoryEntry {
@@ -16,25 +16,6 @@ function entry(overrides: Partial<MemoryEntry> & { id: string; type: EntryType; 
     status: overrides.status ?? "confirmed",
     confidence: overrides.confidence ?? 0.9,
     topics: overrides.topics ?? []
-  };
-}
-
-function reportThread(overrides: Partial<Thread> = {}): Thread {
-  return {
-    id: overrides.id ?? "thread-1",
-    created_at: overrides.created_at ?? "2026-05-26T00:00:00.000Z",
-    updated_at: overrides.updated_at ?? "2026-05-26T00:00:00.000Z",
-    lead_id: overrides.lead_id,
-    type: overrides.type ?? "idea",
-    title: overrides.title ?? "Capture supply layer",
-    description: overrides.description ?? "Capture should become SPA's supply layer.",
-    problem: overrides.problem ?? "",
-    question: overrides.question ?? "",
-    answer: overrides.answer ?? "",
-    status: overrides.status ?? "open",
-    meta: overrides.meta ?? {},
-    knowledge_tags: overrides.knowledge_tags ?? [],
-    classification_tags: overrides.classification_tags ?? ["Growth"]
   };
 }
 
@@ -111,27 +92,6 @@ describe("weekly draft reports", () => {
     expect(draft.draft_markdown).toContain("## Optional");
     expect(draft.draft_markdown).toContain("- 暂无相关素材。");
     expect(draft.draft_markdown).toContain("## AI Review 建议");
-  });
-
-  it("includes selected topic signals and report focus notes in templated drafts", () => {
-    const draft = buildWeeklyDraft(
-      {
-        weekStart: "2026-05-25",
-        projects: ["Growth"],
-        focus_notes: "Emphasize Capture as the product supply layer.",
-        focus_notes_push_signal: true,
-        source_thread_ids: ["thread-1"]
-      },
-      [],
-      undefined,
-      [reportThread()]
-    );
-
-    expect(draft.draft_markdown).toContain("Report focus notes");
-    expect(draft.draft_markdown).toContain("Emphasize Capture as the product supply layer.");
-    expect(draft.draft_markdown).toContain("[idea] Capture supply layer");
-    expect(draft.source_thread_ids).toEqual(["thread-1"]);
-    expect(draft.focus_notes_push_signal).toBe(true);
   });
 
   it("builds a member draft from a Portal canonical member role template", () => {

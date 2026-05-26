@@ -1,4 +1,4 @@
-import { BookOpen, CheckCircle2, CircleAlert, Copy, Download, FileText, FileUp, KeyRound, Loader2, Plus, Save, Trash2 } from "lucide-react";
+import { BookOpen, CheckCircle2, CircleAlert, Copy, Download, FileText, FileUp, KeyRound, Loader2, Plus, Save, Trash2, Wand2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
   createProjectAccessToken,
@@ -7,7 +7,6 @@ import {
   deleteProjectTopicKey,
   exportProjectWeeklyReports,
   exportWeeklyReport,
-  highlightTopicReportSignals,
   importWeeklyReport,
   importWeeklyTemplate,
   loadProjectAccessTokens,
@@ -30,10 +29,10 @@ import type {
   ProjectAccessToken,
   ProjectAccessTokenCreated,
   ProjectInput,
-  PortalMemberReportTemplateInput,
   ProjectTopicKey,
   ProjectTopicKeyInput,
   Thread,
+  ThreadType,
   WeeklyReport,
   WeeklyReportStatus,
   WeeklyTemplate
@@ -52,18 +51,7 @@ import {
   threadTypeLabel
 } from "../../utils/display";
 import { leadMatchesProject, metaMatchesProject, tagsMatchProject } from "../../utils/lead-utils";
-import { parsePushRouteKey, upsertWeeklyReport } from "../../utils/suggestions";
-import { TopicReportComposer } from "./topic-report-composer";
-
-type TopicLens = "all" | "follow_up" | "cases" | "ideas" | "insights";
-
-function threadMatchesTopicLens(thread: Thread, lens: TopicLens): boolean {
-  if (lens === "all") return true;
-  if (lens === "cases") return thread.type === "badcase" || thread.type === "goodcase";
-  if (lens === "ideas") return thread.type === "idea";
-  if (lens === "insights") return thread.type === "verification";
-  return thread.type === "follow_up" || thread.type === "gap";
-}
+import { buildMemberPushReadiness, isEntryInsideDateWindow, parsePushRouteKey, upsertWeeklyReport } from "../../utils/suggestions";
 
 export function ProjectWorkspace({
   project,
@@ -74,7 +62,6 @@ export function ProjectWorkspace({
   onCreate,
   onSave,
   onDelete,
-  onActionRunsRefresh,
   t
 }: {
   project: Project;
@@ -85,11 +72,9 @@ export function ProjectWorkspace({
   onCreate: (input: ProjectInput) => Promise<void>;
   onSave: (id: string, input: ProjectInput) => Promise<void>;
   onDelete: (project: Project) => Promise<void>;
-  onActionRunsRefresh?: () => Promise<void>;
   t: Translator;
 }) {
   const [activeTab, setActiveTab] = useState<ProjectWorkspaceTab>("overview");
-  const [topicLens, setTopicLens] = useState<TopicLens>("all");
   const [reports, setReports] = useState<WeeklyReport[]>([]);
   const [reportsLoading, setReportsLoading] = useState(false);
 
@@ -109,12 +94,14 @@ export function ProjectWorkspace({
       ),
     [project.name, projectLeadIds, threads]
   );
-  const focusFeedThreads = useMemo(
+  const topicArtifactTypes: ThreadType[] = ["badcase", "goodcase", "idea", "verification", "follow_up"];
+  const projectArtifactsByType = useMemo(
     () =>
-      projectThreads
-        .filter((thread) => threadMatchesTopicLens(thread, topicLens))
-        .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
-    [projectThreads, topicLens]
+      topicArtifactTypes.map((type) => ({
+        type,
+        items: projectThreads.filter((thread) => thread.type === type).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+      })),
+    [projectThreads]
   );
   const latestKnowledge = projectKnowledge.slice(0, 4);
   const latestReports = reports.slice(0, 4);
@@ -278,27 +265,31 @@ export function ProjectWorkspace({
           <section className="workspace-section">
             <div className="section-head-row">
               <div>
-                <span className="type-pill type-note">Focus Feed</span>
+                <span className="type-pill type-idea">Artifacts</span>
                 <h3>{projectThreads.length} topic artifacts</h3>
               </div>
-              <div className="lens-row">
-                {(["all", "follow_up", "cases", "ideas", "insights"] as TopicLens[]).map((lens) => (
-                  <button className={topicLens === lens ? "mini-button active" : "mini-button"} type="button" onClick={() => setTopicLens(lens)} key={lens}>
-                    {lens}
-                  </button>
-                ))}
-              </div>
             </div>
-            <div className="topic-feed-list">
-              {focusFeedThreads.map((thread) => (
-                <div className="topic-feed-item" key={thread.id}>
-                  <span className={`type-pill type-${thread.type === "gap" ? "follow_up" : thread.type}`}>{threadTypeLabel(thread.type)}</span>
-                  <strong>{thread.title}</strong>
-                  <time>{formatShortDate(thread.updated_at)}</time>
-                  <span>{threadPreviewText(thread)}</span>
-                </div>
+            <div className="topic-artifact-groups">
+              {projectArtifactsByType.map((group) => (
+                <section className="topic-artifact-group" key={group.type}>
+                  <div className="topic-artifact-group-head">
+                    <span className={`type-pill type-${group.type}`}>{threadTypeLabel(group.type)}</span>
+                    <strong>{group.items.length}</strong>
+                  </div>
+                  <div className="workspace-card-list">
+                    {group.items.map((thread) => (
+                      <div className="workspace-card" key={thread.id}>
+                        <div className="entry-row-top">
+                          <time>{formatShortDate(thread.updated_at)}</time>
+                        </div>
+                        <strong>{thread.title}</strong>
+                        <span>{threadPreviewText(thread)}</span>
+                      </div>
+                    ))}
+                    {group.items.length === 0 ? <div className="compact-empty">No {threadTypeLabel(group.type)} yet</div> : null}
+                  </div>
+                </section>
               ))}
-              {focusFeedThreads.length === 0 ? <div className="compact-empty">No artifacts in this lens.</div> : null}
             </div>
           </section>
         ) : null}
@@ -306,10 +297,9 @@ export function ProjectWorkspace({
         {activeTab === "reports" ? (
           <ProjectReportsPanel
             project={project}
-            threads={projectThreads}
             reports={reports}
             reportsLoading={reportsLoading}
-            onActionRunsRefresh={onActionRunsRefresh}
+            entries={projectKnowledge}
             onReportsChange={setReports}
           />
         ) : null}
@@ -368,18 +358,16 @@ function ProjectReportCard({ report }: { report: WeeklyReport }) {
 
 function ProjectReportsPanel({
   project,
-  threads,
   reports,
   reportsLoading,
-  onReportsChange,
-  onActionRunsRefresh
+  entries,
+  onReportsChange
 }: {
   project: Project;
-  threads: Thread[];
   reports: WeeklyReport[];
   reportsLoading: boolean;
+  entries: MemoryEntry[];
   onReportsChange: Dispatch<SetStateAction<WeeklyReport[]>>;
-  onActionRunsRefresh?: () => Promise<void>;
 }) {
   const [weekStart, setWeekStart] = useState(currentWeekStart());
   const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
@@ -406,33 +394,20 @@ function ProjectReportsPanel({
 
   const weekReports = useMemo(() => reports.filter((report) => report.week_start === weekStart), [reports, weekStart]);
   const selectedReport = reports.find((report) => report.id === selectedReportId);
+  const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
+  const selectedReportTemplate = templates.find((template) => template.id === selectedReport?.template_id);
+  const sourceEntries = useMemo(
+    () => entries.filter((entry) => isEntryInsideDateWindow(entry, knowledgeFrom, knowledgeTo)),
+    [entries, knowledgeFrom, knowledgeTo]
+  );
+  const pushReadiness = useMemo(
+    () => buildMemberPushReadiness(sourceEntries, weekReports, topicKeys),
+    [sourceEntries, weekReports, topicKeys]
+  );
   const portalTemplateBinding = topicKeys
     .map((key) => key.portal_topic_meta?.report_template_binding)
-    .find((binding) => Boolean(binding?.member_role_template_markdown));
-  const portalMemberTemplate = portalTemplateBinding?.member_role_template_markdown
-    ? {
-        role_key: portalTemplateBinding.member_role_template_key ?? "member",
-        label: portalTemplateBinding.member_role_template_label ?? "Portal Member",
-        markdown: portalTemplateBinding.member_role_template_markdown,
-        source:
-          portalTemplateBinding.source === "legacy_pic_output_only"
-            ? ("legacy_pic_output_only" as const)
-            : ("topic_template_family" as const)
-      }
-    : undefined;
-  const portalWeeklyTemplate = portalMemberTemplate ? portalMemberTemplateToWeeklyTemplate(portalMemberTemplate) : undefined;
-  const selectedTemplate =
-    portalWeeklyTemplate && selectedTemplateId === portalWeeklyTemplate.id
-      ? portalWeeklyTemplate
-      : templates.find((template) => template.id === selectedTemplateId);
-  const selectedReportTemplate = templates.find((template) => template.id === selectedReport?.template_id);
-  const orderedTemplates = useMemo(
-    () => {
-      const baseTemplates = portalWeeklyTemplate ? [portalWeeklyTemplate, ...templates] : templates;
-      return selectedTemplate ? [selectedTemplate, ...baseTemplates.filter((template) => template.id !== selectedTemplate.id)] : baseTemplates;
-    },
-    [portalWeeklyTemplate, selectedTemplate, templates]
-  );
+    .find((binding) => binding?.member_role_template_markdown);
+  const canGenerate = !busy && Boolean(selectedTemplateId || portalTemplateBinding?.member_role_template_markdown);
 
   useEffect(() => {
     setWeekStart(currentWeekStart());
@@ -457,14 +432,7 @@ function ProjectReportsPanel({
   useEffect(() => {
     let cancelled = false;
     void loadProjectTopicKeys(project.id).then((items) => {
-      if (cancelled) return;
-      setTopicKeys(items);
-      const binding = items
-        .map((key) => key.portal_topic_meta?.report_template_binding)
-        .find((candidate) => Boolean(candidate?.member_role_template_markdown));
-      if (binding?.member_role_template_markdown) {
-        setSelectedTemplateId((current) => current || `portal-${binding.member_role_template_key ?? "member"}`);
-      }
+      if (!cancelled) setTopicKeys(items);
     });
     return () => {
       cancelled = true;
@@ -498,18 +466,28 @@ function ProjectReportsPanel({
     setKnowledgeTo(addInputDays(nextWeekStart, 6));
   }
 
-  async function generateComposerReport(input: Parameters<typeof createWeeklyDraft>[0]) {
+  async function generateReport() {
+    if (!selectedTemplateId && !portalTemplateBinding?.member_role_template_markdown) {
+      setMessage("Select or import a topic report template first.");
+      return;
+    }
     setBusy("generate");
     setMessage("");
     try {
       const report = await createWeeklyDraft({
-        ...input,
         weekStart,
         knowledgeFrom,
         knowledgeTo,
-        projects: input.projects?.length ? input.projects : [project.name],
-        template_id: portalMemberTemplate ? undefined : input.template_id || selectedTemplateId || undefined,
-        portalMemberTemplate: input.portalMemberTemplate ?? portalMemberTemplate
+        projects: [project.name],
+        portalMemberTemplate: portalTemplateBinding?.member_role_template_markdown
+          ? {
+              role_key: portalTemplateBinding.member_role_template_key ?? "member",
+              label: portalTemplateBinding.member_role_template_label ?? "Member",
+              markdown: portalTemplateBinding.member_role_template_markdown,
+              source: portalTemplateBinding.source === "legacy_pic_output_only" ? "legacy_pic_output_only" : "topic_template_family"
+            }
+          : undefined,
+        template_id: portalTemplateBinding?.member_role_template_markdown ? undefined : selectedTemplateId
       });
       onReportsChange((current) => upsertWeeklyReport(current, report));
       setSelectedReportId(report.id);
@@ -517,7 +495,6 @@ function ProjectReportsPanel({
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Failed to generate topic report.");
     } finally {
-      await onActionRunsRefresh?.().catch(() => undefined);
       setBusy(undefined);
     }
   }
@@ -667,6 +644,10 @@ function ProjectReportsPanel({
               <Download size={15} />
               <span>Export Project MD</span>
             </button>
+            <button className="primary-button" disabled={!canGenerate} type="button" onClick={() => void generateReport()}>
+              {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
+              <span>Generate</span>
+            </button>
           </div>
         </div>
         <div className="calendar-nav-row">
@@ -694,26 +675,38 @@ function ProjectReportsPanel({
         </div>
       </div>
 
-      {message ? <div className="info-banner">{message}</div> : null}
+      <section className="push-readiness-panel" aria-label="Member Push Readiness">
+        <div className="section-head-row">
+          <div>
+            <span className="type-pill type-progress">Member Push Readiness</span>
+            <h3>{pushReadiness.title}</h3>
+          </div>
+          <span className={`readiness-badge ${pushReadiness.ready ? "ready" : "blocked"}`}>
+            {pushReadiness.ready ? "Ready for approval" : "Needs work"}
+          </span>
+        </div>
+        <div className="readiness-check-grid">
+          {pushReadiness.checks.map((check) => (
+            <article className={`readiness-check ${check.state}`} key={check.label}>
+              {check.state === "ready" ? <CheckCircle2 size={16} /> : <CircleAlert size={16} />}
+              <div>
+                <strong>{check.label}</strong>
+                <span>{check.detail}</span>
+              </div>
+            </article>
+          ))}
+        </div>
+        <div className="readiness-next-action">
+          <strong>Next action</strong>
+          <span>{pushReadiness.nextAction}</span>
+          {pushReadiness.route ? <code>{pushReadiness.route.topicGroupKey}/{pushReadiness.route.memberKey}</code> : null}
+        </div>
+        <p>
+          Readiness only means the local Project is prepared. SPA still requires an explicit future push approval before anything leaves this Mac.
+        </p>
+      </section>
 
-      <TopicReportComposer
-        project={project}
-        threads={threads}
-        reports={reports}
-        reportsLoading={reportsLoading}
-        templates={orderedTemplates}
-        disabled={Boolean(busy)}
-        onReportsChange={onReportsChange}
-        onHighlight={async (signalIds) => {
-          try {
-            const result = await highlightTopicReportSignals(project.name, { signal_ids: signalIds, previous_report_id: selectedReportId });
-            return result.run;
-          } finally {
-            await onActionRunsRefresh?.().catch(() => undefined);
-          }
-        }}
-        onGenerateDraft={generateComposerReport}
-      />
+      {message ? <div className="info-banner">{message}</div> : null}
 
       <div className="project-report-layout">
         <aside className="project-report-side">
@@ -743,9 +736,9 @@ function ProjectReportsPanel({
               <strong>{selectedTemplate?.spa_format.sections.length ?? 0} sections</strong>
               <small>{selectedTemplate?.parse_status ?? "waiting"}</small>
             </div>
-            {portalMemberTemplate ? (
+            {portalTemplateBinding?.member_role_template_markdown ? (
               <div className="info-banner">
-                Portal canonical template: {portalMemberTemplate.label}. Ask the PIC to change this structure in Merge Portal.
+                Portal canonical template: {portalTemplateBinding.member_role_template_label ?? portalTemplateBinding.member_role_template_key ?? "Member"}
               </div>
             ) : null}
           </section>
@@ -1172,43 +1165,6 @@ function RouteStatus({ route }: { route?: string }) {
       )}
     </div>
   );
-}
-
-function portalMemberTemplateToWeeklyTemplate(template: PortalMemberReportTemplateInput): WeeklyTemplate {
-  const now = new Date().toISOString();
-  const headings = template.markdown
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => /^#{1,6}\s+/.test(line))
-    .map((line) => line.replace(/^#{1,6}\s+/, "").trim())
-    .filter(Boolean);
-  const title = template.label || headings[0] || "Portal Member";
-  const sectionTitles = headings.slice(headings[0] === title ? 1 : 0);
-  const sections = (sectionTitles.length ? sectionTitles : ["Progress", "Evidence", "Risks"]).map((sectionTitle, index) => ({
-    id: `${template.role_key}-${index + 1}`,
-    title: sectionTitle,
-    kind: "custom",
-    prompt: "",
-    required: true
-  }));
-
-  return {
-    id: `portal-${template.role_key}`,
-    created_at: now,
-    updated_at: now,
-    name: template.label,
-    description: `Portal canonical member role template: ${template.role_key}`,
-    source_type: "markdown",
-    raw_content: template.markdown,
-    spa_format: {
-      format_version: 1,
-      title,
-      sections
-    },
-    parse_status: "parsed",
-    parse_notes: "",
-    status: "active"
-  };
 }
 
 function ProjectAccessPanel({ project }: { project: Project }) {

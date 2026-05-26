@@ -15,10 +15,8 @@ export type PortalEventResult = "started" | "success" | "failure" | "noop";
 export type PortalErrorCode =
   | "auth_session_corrupt"
   | "clipboard_write_failed"
-  | "forbidden"
   | "inactive_contributor"
   | "invalid_route_key"
-  | "not_found"
   | "route_key_required"
   | "unassigned_route_key";
 

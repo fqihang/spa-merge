@@ -43,7 +43,6 @@ import type {
   QQBotEventIntakeResult,
   QQBotIntegrationPatch,
   QQBotRelaySyncResult,
-  SeaTalkGroupSyncResult,
   SeaTalkLaterIntegrationPatch,
   SeaTalkLaterSyncResult,
   SeaTalkMessageIntakeResult,
@@ -63,15 +62,6 @@ import { MemoryStore, resolveDbPath } from "./db";
 import { coreLogger, errorMessage, getDiagnosticRunId, timedFields } from "./diagnostics";
 import { captureImageLead, resolveLeadImageDir } from "./lead-assets";
 import {
-  appendArtifactProposal,
-  applyArtifactProposal,
-  createArtifactProposal,
-  dismissArtifactProposal,
-  listArtifactProposals
-} from "./services/artifact-proposal-service";
-import { fetchMergePortalMetricsList } from "./merge-portal-metrics";
-import { resolveMergePortalApiBase } from "./merge-portal-config";
-import {
   assertMetricReadAccess,
   assertMetricWriteAccess,
   filterMetricSetTreeForPrincipal,
@@ -85,18 +75,12 @@ import { SeaTalkConnector } from "./seatalk";
 import { SeaTalkLaterIntegrationWorker } from "./seatalk-later";
 import { ArchiveService } from "./services/archive-service";
 import { ArtifactService } from "./services/artifact-service";
-import { ActionRunService } from "./services/action-run-service";
+import { buildBrainAgents, buildBrainRuntimes, buildBrainSkills } from "./brain-agent-registry";
 import { buildCaptureCenterSummary } from "./services/capture-center-service";
 import { CaptureIngestionService } from "./services/capture-ingestion-service";
-import { DocumentImportService } from "./services/document-import-service";
 import { PetNotificationService } from "./services/pet-notification-service";
-import { runSeaTalkGroupSyncScaffold } from "./services/seatalk-group-tracking";
 import { TaskManager } from "./services/task-manager";
 import { TelegramIntegrationWorker } from "./telegram";
-import {
-  applyTopicSignalHighlights,
-  buildLatestTopicSignals
-} from "../shared/topic-report-composer";
 import {
   actionRunStatuses,
   brainAgentProfileIds,
@@ -104,9 +88,8 @@ import {
   brainProviderTypes,
   brainVisionProviderTypes,
   archiveObjectTypes,
-  chatModes,
-  compileFeedbackEventTypes,
   captureInputModes,
+  chatModes,
   entryStatuses,
   entryTypes,
   inboundMessageStatuses,
@@ -138,14 +121,11 @@ import {
   threadTypes
 } from "../shared/types";
 import { petPersonas } from "../shared/pet";
-import { buildBrainAgents, buildBrainRuntimes, buildBrainSkills } from "./brain-agent-registry";
-import { applyHighlightResponseJson, buildHighlightFallbackRun, formatHighlightPromptInput } from "./topic-report-composer";
 
 const SEATALK_LATER_SYNC_TASK_TYPE = "seatalk.later.sync";
 const OBSIDIAN_SYNC_TASK_TYPE = "obsidian.sync";
 const TELEGRAM_SYNC_TASK_TYPE = "telegram.sync";
 const QQ_BOT_RELAY_SYNC_TASK_TYPE = "qq-bot.relay.sync";
-const SEATALK_GROUP_SYNC_TASK_TYPE = "seatalk.group.sync";
 
 class HttpError extends Error {
   constructor(
@@ -153,6 +133,20 @@ class HttpError extends Error {
     message: string
   ) {
     super(message);
+  }
+}
+
+export function isTrustedLocalSpaOrigin(origin: string | undefined): boolean {
+  if (!origin || origin === "null") return false;
+  try {
+    const url = new URL(origin);
+    if (url.protocol === "wails:" && url.hostname === "wails.localhost") return true;
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+    if (url.hostname === "localhost") return true;
+    if (url.hostname === "127.0.0.1" && ["5173", "5174", "5175"].includes(url.port)) return true;
+    return false;
+  } catch {
+    return false;
   }
 }
 
@@ -196,18 +190,6 @@ const weeklyDraftSchema = z.object({
   projects: z.array(z.string()).optional(),
   topics: z.array(z.string()).optional(),
   template_id: z.string().optional(),
-  source_thread_ids: z.array(z.string()).max(50).optional(),
-  focus_notes: z.string().optional(),
-  focus_notes_push_signal: z.boolean().optional(),
-  composer_trace: z
-    .object({
-      selected_signal_ids: z.array(z.string()).optional(),
-      focus_notes_push_signal: z.boolean().optional(),
-      ai_highlight_run_id: z.string().optional(),
-      ai_highlight_source: z.enum(["llm", "fallback"]).optional(),
-      submit_checks: z.array(z.object({ code: z.string(), level: z.enum(["warning", "blocking"]), message: z.string() })).optional()
-    })
-    .optional(),
   portalMemberTemplate: z
     .object({
       role_key: z.string(),
@@ -216,11 +198,6 @@ const weeklyDraftSchema = z.object({
       source: z.enum(["topic_template_family", "legacy_pic_output_only"])
     })
     .optional()
-});
-
-const topicReportHighlightSchema = z.object({
-  signal_ids: z.array(z.string()).max(50),
-  previous_report_id: z.string().optional()
 });
 
 const weeklyTemplateFormatSchema = z.custom<WeeklyTemplateSpaFormat>(
@@ -470,21 +447,6 @@ const createLeadSchema = z.object({
   meta: z.record(z.string(), z.unknown()).optional()
 });
 
-const documentImportDocxSchema = z.object({
-  filename: z.string().min(1),
-  content_base64: z.string().min(1)
-});
-
-const documentProposalTargetTypeSchema = z.union([z.enum(leadCompileTargetTypes), z.literal("report_source_only")]);
-
-const documentProposalPatchSchema = z.object({
-  title: z.string().min(1).optional(),
-  summary: z.string().min(1).optional(),
-  suggested_target_type: documentProposalTargetTypeSchema.optional(),
-  suggested_topic_id: z.string().optional(),
-  reason: z.string().optional()
-});
-
 const createImageLeadSchema = z
   .object({
     image_url: z.string().min(1).optional(),
@@ -539,48 +501,32 @@ const createInboundMessageSchema = z
   })
   .strict();
 
-const captureSourceRefSchema = z
-  .object({
-    provider: z.string().min(1),
-    workspace_id: z.string().optional(),
-    conversation_id: z.string().optional(),
-    conversation_name: z.string().optional(),
-    sender_id: z.string().optional(),
-    sender_name: z.string().optional(),
-    message_id: z.string().optional(),
-    timestamp: z.string().optional(),
-    url: z.string().optional(),
-    local_path: z.string().optional(),
-    raw_ids: z.record(z.string(), z.string()).optional()
-  })
-  .strict();
-
-const captureRouteSchema = z
-  .object({
-    route_mode: z.enum(inboundRouteModes).optional(),
-    project: z.string().nullable().optional(),
-    topics: z.array(z.string()).optional(),
-    requested_target_type: z.enum(leadCompileTargetTypes).optional(),
-    auto_compile: z.boolean().optional(),
-    review_policy: z.enum(["inbox_first", "auto_route", "digest_review"]).optional()
-  })
-  .strict();
-
 const captureEventSchema = z
   .object({
     source_type: z.string().min(1),
     source_id: z.string().optional(),
     input_mode: z.enum(captureInputModes).optional(),
-    source_ref: captureSourceRefSchema.optional(),
+    source_ref: z.record(z.string(), z.unknown()).optional(),
     received_at: z.string().optional(),
     sender: z.string().optional(),
     body: z.string().optional(),
     attachments: z.array(inboundAttachmentSchema).optional(),
     raw_payload: z.record(z.string(), z.unknown()).optional(),
     dedupe_key: z.string().optional(),
-    route: captureRouteSchema.optional()
+    route: z
+      .object({
+        route_mode: z.enum(inboundRouteModes).optional(),
+        project: z.string().nullable().optional(),
+        topics: z.array(z.string()).optional(),
+        requested_target_type: z.enum(leadCompileTargetTypes).optional(),
+        auto_compile: z.boolean().optional(),
+        review_policy: z.enum(["inbox_first", "auto_route", "digest_review"]).optional()
+      })
+      .strict()
+      .optional()
   })
-  .strict();
+  .strict()
+  .refine((value) => Boolean(value.body?.trim()) || Boolean(value.attachments?.length), "Provide body or at least one attachment.");
 
 const listInboundMessagesSchema = z.object({
   source_type: z.string().optional(),
@@ -702,42 +648,6 @@ const threadConversionDraftSchema = z
   .object({
     target_type: z.enum(threadTypes),
     instruction: z.string().optional()
-  })
-  .strict();
-
-const artifactActionKeys = [
-  "artifact.clarify_next_move",
-  "artifact.extract_lesson",
-  "artifact.extract_reusable_pattern",
-  "artifact.shape_validation",
-  "artifact.use_in_report"
-] as const;
-
-const createArtifactProposalSchema = z
-  .object({
-    action_key: z.enum(artifactActionKeys),
-    instruction: z.string().optional()
-  })
-  .strict();
-
-const updateArtifactProposalSchema = z
-  .object({
-    status: z.enum(["applied", "dismissed"]),
-    comment: z.string().optional()
-  })
-  .strict();
-
-const compileFeedbackEventSchema = z
-  .object({
-    object_type: z.enum(["lead", "thread"]),
-    object_id: z.string().min(1),
-    event_type: z.enum(compileFeedbackEventTypes),
-    from_type: z.enum(threadTypes).optional(),
-    to_type: z.enum(threadTypes).optional(),
-    instruction: z.string().optional(),
-    field_key: z.string().optional(),
-    before: z.string().optional(),
-    after: z.string().optional()
   })
   .strict();
 
@@ -892,6 +802,54 @@ const brainTestSchema = z
   .strict()
   .optional();
 
+const brainAgentContextScopeSchema = z
+  .object({
+    inbox: z.enum(["none", "read"]),
+    topics: z.enum(["none", "read"]),
+    metrics: z.enum(["none", "read", "read_write"]),
+    reports: z.enum(["none", "read", "read_write"]),
+    connectors: z.array(z.object({ connectorId: z.string(), mode: z.enum(["none", "read"]) }).strict()).optional().default([])
+  })
+  .strict();
+
+const brainAgentRunPolicySchema = z
+  .object({
+    approval: z.enum(["none", "before_external_action", "before_write", "always"]),
+    maxRuntimeSeconds: z.coerce.number().int().positive().max(24 * 60 * 60).optional(),
+    logging: z.enum(["minimal", "standard", "debug"])
+  })
+  .strict();
+
+const brainAgentCreateSchema = z
+  .object({
+    id: z.string().optional(),
+    name: z.string().min(1),
+    description: z.string().optional(),
+    icon: z.string().optional(),
+    runtime_id: z.string().min(1),
+    model_id: z.string().optional(),
+    soul_id: z.string().min(1),
+    instructions: z.string().default(""),
+    skill_ids: z.array(z.string()).default([]),
+    context_scope: brainAgentContextScopeSchema,
+    run_policy: brainAgentRunPolicySchema,
+    enabled: z.boolean().default(true)
+  })
+  .strict();
+
+const brainCompilePreviewSchema = z
+  .object({
+    runtimeId: z.string().optional(),
+    runtime_id: z.string().optional(),
+    modelId: z.string().optional(),
+    model_id: z.string().optional(),
+    skillIds: z.array(z.string()).optional(),
+    skill_ids: z.array(z.string()).optional(),
+    instructions: z.string().optional()
+  })
+  .strict()
+  .optional();
+
 const brainVisionTestSchema = z
   .object({
     provider: z.enum(brainVisionProviderTypes).optional(),
@@ -899,6 +857,11 @@ const brainVisionTestSchema = z
   })
   .strict()
   .optional();
+
+const brainAgentRunsQuerySchema = z.object({
+  agent_id: z.string().optional(),
+  runtime_id: z.string().optional()
+});
 
 const brainRunsQuerySchema = z.object({
   action_key: z.string().optional(),
@@ -908,6 +871,16 @@ const brainRunsQuerySchema = z.object({
   status: z.enum(actionRunStatuses).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional()
 });
+
+const brainAgentRunCreateSchema = z
+  .object({
+    agent_id: z.string().min(1),
+    runtime_id: z.string().optional(),
+    model_id: z.string().optional(),
+    skill_ids: z.array(z.string()).optional(),
+    task_job_id: z.string().optional()
+  })
+  .strict();
 
 const clipboardJudgeSchema = z
   .object({
@@ -1097,48 +1070,6 @@ const mergePortalPairSchema = z
   })
   .strict();
 
-const mergePortalMetricsListSchema = z
-  .object({
-    accesskey: z.string().optional(),
-    product_line_key: z.string().optional()
-  })
-  .strict();
-
-function assertTrustedMetricsSigningRequest(request: express.Request): void {
-  const origin = request.get("origin");
-  if (!origin) return;
-  if (isTrustedLocalSpaOrigin(origin)) return;
-  throw new HttpError(403, "Merge Portal metric signing is only available to trusted local SPA origins.");
-}
-
-export function isTrustedLocalSpaOrigin(origin: string): boolean {
-  try {
-    const parsed = new URL(origin);
-    if (parsed.protocol === "wails:" && parsed.hostname === "wails.localhost") return true;
-    if (trustedMetricsSigningOrigins().has(parsed.origin)) return true;
-  } catch {
-    return false;
-  }
-  return false;
-}
-
-function trustedMetricsSigningOrigins(): Set<string> {
-  return new Set([
-    "http://127.0.0.1:5173",
-    "http://localhost:5173",
-    "http://127.0.0.1:5175",
-    "http://localhost:5175",
-    ...splitTrustedOrigins(process.env.SPA_TRUSTED_SIGNING_ORIGINS)
-  ]);
-}
-
-function splitTrustedOrigins(value: string | undefined): string[] {
-  return (value ?? "")
-    .split(",")
-    .map((item) => item.trim())
-    .filter(Boolean);
-}
-
 const obsidianConfigPatchSchema = z
   .object({
     enabled: z.boolean().optional(),
@@ -1177,7 +1108,6 @@ export function createServer(store = new MemoryStore()) {
   const app = express();
   const artifacts = new ArtifactService(store);
   const archive = new ArchiveService(store);
-  const documentImport = new DocumentImportService(store);
   const petNotifications = new PetNotificationService(store);
   const notifyCaptureSuccess = (lead: Lead) => {
     petNotifications.enqueueCaptureSuccess({
@@ -1238,10 +1168,6 @@ export function createServer(store = new MemoryStore()) {
   tasks.register(TELEGRAM_SYNC_TASK_TYPE, async (job) => telegram.syncOnce(readTelegramSyncTaskPayload(job.payload)));
   tasks.register(QQ_BOT_RELAY_SYNC_TASK_TYPE, async () => qqBot.syncRelayOnce());
   tasks.register(SEATALK_LATER_SYNC_TASK_TYPE, async (job) => seatalkLater.syncOnce(readSeaTalkSyncTaskPayload(job.payload)));
-  tasks.register(SEATALK_GROUP_SYNC_TASK_TYPE, async (job) => {
-    const subscriptionId = typeof job.payload.subscription_id === "string" ? job.payload.subscription_id : "";
-    return runSeaTalkGroupSyncScaffold(store, subscriptionId, job.trigger_source);
-  });
   tasks.register(OBSIDIAN_SYNC_TASK_TYPE, async (job) => obsidian.syncOnce(readObsidianSyncTaskPayload(job.payload)));
 
   app.use((request, response, next) => {
@@ -1303,8 +1229,34 @@ export function createServer(store = new MemoryStore()) {
     });
   });
 
+  app.get("/brain/config", (_request, response) => {
+    response.json(store.getBrainConfig());
+  });
+
+  app.patch("/brain/config", (request, response, next) => {
+    try {
+      const input = brainConfigPatchSchema.parse(request.body);
+      response.json(store.updateBrainConfig(normalizeBrainConfigPatch(input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/brain/runtimes", (_request, response) => {
     response.json(buildBrainRuntimes(store));
+  });
+
+  app.post("/brain/runtimes/scan", (_request, response) => {
+    response.json(buildBrainRuntimes(store));
+  });
+
+  app.post("/brain/runtimes/:id/test", (request, response) => {
+    const runtime = buildBrainRuntimes(store).runtimes.find((item) => item.id === request.params.id);
+    if (!runtime) {
+      response.status(404).json({ error: "runtime_not_found" });
+      return;
+    }
+    response.json(runtime);
   });
 
   app.get("/brain/agents", (_request, response) => {
@@ -1330,19 +1282,6 @@ export function createServer(store = new MemoryStore()) {
       return;
     }
     response.json(run);
-  });
-
-  app.get("/brain/config", (_request, response) => {
-    response.json(store.getBrainConfig());
-  });
-
-  app.patch("/brain/config", (request, response, next) => {
-    try {
-      const input = brainConfigPatchSchema.parse(request.body);
-      response.json(store.updateBrainConfig(normalizeBrainConfigPatch(input)));
-    } catch (error) {
-      next(error);
-    }
   });
 
   app.patch("/brain/vision-config", (request, response, next) => {
@@ -1626,26 +1565,6 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
-  app.post("/integrations/seatalk/subscriptions/:id/sync", async (request, response, next) => {
-    try {
-      const run = await tasks.runSingleFlight<SeaTalkGroupSyncResult>(
-        {
-          type: SEATALK_GROUP_SYNC_TASK_TYPE,
-          trigger_source: "manual",
-          payload: {
-            subscription_id: request.params.id,
-            lock_key: "seatalk:reader"
-          },
-          max_attempts: 1
-        },
-        "seatalk:reader"
-      );
-      response.json(run.result ?? run.job.result ?? { ok: false, error: run.job.error ?? "seatalk_group_sync_failed" });
-    } catch (error) {
-      next(error);
-    }
-  });
-
   app.delete("/integrations/seatalk/subscriptions/:id", (request, response, next) => {
     try {
       const deleted = store.deleteSeaTalkSubscription(request.params.id);
@@ -1669,37 +1588,11 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
-  app.post("/integrations/seatalk/self-chat/messages", async (request, response, next) => {
-    try {
-      const input = seatalkMessageSchema.parse(request.body);
-      const result = await seatalk.ingestSelfChatMessage(input);
-      writeSeaTalkIntakeResponse(response, result);
-    } catch (error) {
-      next(error);
-    }
-  });
-
   app.post("/integrations/seatalk/bot/messages", async (request, response, next) => {
     try {
       const input = seatalkMessageSchema.parse(request.body);
       const result = await seatalk.ingestBotMessage(input, readSeaTalkRequestSecret(request));
       writeSeaTalkIntakeResponse(response, result);
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.get("/integrations/merge-portal/metrics_list", async (request, response, next) => {
-    try {
-      assertTrustedMetricsSigningRequest(request);
-      const input = mergePortalMetricsListSchema.parse(request.query);
-      response.json(
-        await fetchMergePortalMetricsList({
-          accesskey: input.accesskey,
-          productLineKey: input.product_line_key,
-          mergePortalOrigin: store.getProductSettings().merge_portal_origin
-        })
-      );
     } catch (error) {
       next(error);
     }
@@ -1814,14 +1707,6 @@ export function createServer(store = new MemoryStore()) {
   app.post("/tasks/:id/cancel", (request, response, next) => {
     try {
       response.json(tasks.cancel(request.params.id));
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.get("/capture/sources", (_request, response, next) => {
-    try {
-      response.json(buildCaptureCenterSummary(store));
     } catch (error) {
       next(error);
     }
@@ -2335,6 +2220,20 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.get("/capture/center", (_request, response) => {
+    response.json(buildCaptureCenterSummary(store));
+  });
+
+  app.post("/capture/events", async (request, response, next) => {
+    try {
+      const input = captureEventSchema.parse(request.body) as CaptureEventInput;
+      const result = await capture.ingestEvent(input);
+      response.status(result.created ? 201 : 200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/inbound/messages", (request, response, next) => {
     try {
       const filters = listInboundMessagesSchema.parse(request.query);
@@ -2347,25 +2246,7 @@ export function createServer(store = new MemoryStore()) {
   app.post("/inbound/messages", (request, response, next) => {
     try {
       const input = createInboundMessageSchema.parse(request.body);
-      if (isSeaTalkControlledSurface(input.source_type)) {
-        response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
-        return;
-      }
       response.status(201).json(store.createInboundMessage(input));
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.post("/capture/events", async (request, response, next) => {
-    try {
-      const input = captureEventSchema.parse(request.body) as CaptureEventInput;
-      if (isSeaTalkControlledSurface(input.source_type)) {
-        response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
-        return;
-      }
-      const result = await capture.ingestEvent(input);
-      response.status(result.created ? 201 : 200).json(result);
     } catch (error) {
       next(error);
     }
@@ -2374,11 +2255,6 @@ export function createServer(store = new MemoryStore()) {
   app.post("/inbound/messages/:id/route", async (request, response, next) => {
     try {
       const input = routeInboundMessageSchema.parse(request.body) ?? {};
-      const inbound = store.getInboundMessage(request.params.id);
-      if (inbound && isSeaTalkControlledSurface(inbound.source_type)) {
-        response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
-        return;
-      }
       response.json(await capture.routeInboundMessage(request.params.id, input));
     } catch (error) {
       next(error);
@@ -2388,10 +2264,6 @@ export function createServer(store = new MemoryStore()) {
   app.post("/integrations/office-im/messages", async (request, response, next) => {
     try {
       const input = officeImMessageIntakeSchema.parse(request.body);
-      if (isSeaTalkControlledSurface(input.provider)) {
-        response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
-        return;
-      }
       const result = await capture.ingestEvent(normalizeOfficeImMessageIntake(input));
       response.status(result.created ? 201 : 200).json(result);
     } catch (error) {
@@ -2430,59 +2302,10 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
-  app.post("/document-import/docx", async (request, response, next) => {
-    try {
-      const input = documentImportDocxSchema.parse(request.body);
-      const result = await documentImport.importDocx(input);
-      notifyCaptureSuccess(result.lead);
-      response.status(201).json(result);
-    } catch (error) {
-      next(error);
-    }
-  });
-
   app.patch("/leads/:id", (request, response, next) => {
     try {
       const patch = updateLeadSchema.parse(request.body);
       response.json(store.updateLead(request.params.id, patch));
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.post("/leads/:id/document-proposals/:proposalId/confirm-lead", (request, response, next) => {
-    try {
-      response.status(201).json({ lead: documentImport.confirmProposalAsLead(request.params.id, request.params.proposalId) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.patch("/leads/:id/document-proposals/:proposalId", (request, response, next) => {
-    try {
-      const patch = documentProposalPatchSchema.parse(request.body);
-      response.json({ lead: documentImport.updateProposal(request.params.id, request.params.proposalId, patch) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.post("/leads/:id/document-proposals/:proposalId/ignore", (request, response, next) => {
-    try {
-      response.json({ lead: documentImport.ignoreProposal(request.params.id, request.params.proposalId) });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.post("/leads/:id/document-proposals/:proposalId/compile-artifact", async (request, response, next) => {
-    try {
-      const childLead = documentImport.createProposalCompileLead(request.params.id, request.params.proposalId);
-      const result = await artifacts.processLead(childLead.id);
-      const artifactId = result.threads[0]?.id ?? result.entries[0]?.id;
-      if (!artifactId) throw new Error("document proposal did not create an artifact");
-      const parent = documentImport.markProposalMaterialized(request.params.id, request.params.proposalId, artifactId);
-      response.status(201).json({ ...result, parent });
     } catch (error) {
       next(error);
     }
@@ -2553,89 +2376,6 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = threadConversionDraftSchema.parse(request.body);
       response.json(await artifacts.buildConversionDraft(request.params.id, input.target_type, input.instruction ?? ""));
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.post("/threads/:id/artifact-proposals", (request, response, next) => {
-    try {
-      const thread = store.getThread(request.params.id);
-      if (!thread) {
-        response.status(404).json({ error: "thread_not_found" });
-        return;
-      }
-      const input = createArtifactProposalSchema.parse(request.body);
-      const proposal = createArtifactProposal(thread, input);
-      const updated = store.updateThread(thread.id, {
-        meta: appendArtifactProposal(thread.meta, proposal)
-      });
-      response.status(201).json({ thread: updated, proposal });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.patch("/threads/:id/artifact-proposals/:proposalId", (request, response, next) => {
-    try {
-      const thread = store.getThread(request.params.id);
-      if (!thread) {
-        response.status(404).json({ error: "thread_not_found" });
-        return;
-      }
-      const input = updateArtifactProposalSchema.parse(request.body);
-      const nextMeta =
-        input.status === "applied"
-          ? applyArtifactProposal(thread.meta, request.params.proposalId, { comment: input.comment })
-          : dismissArtifactProposal(thread.meta, request.params.proposalId);
-      const updated = store.updateThread(thread.id, { meta: nextMeta });
-      const proposal = listArtifactProposals(updated.meta).find((item) => item.id === request.params.proposalId);
-      response.json({ thread: updated, proposal });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  app.post("/compile-feedback", async (request, response, next) => {
-    try {
-      const input = compileFeedbackEventSchema.parse(request.body);
-      const event = {
-        id: randomUUID(),
-        created_at: new Date().toISOString(),
-        ...input,
-        source: "user" as const
-      };
-      if (input.object_type === "thread") {
-        const thread = store.getThread(input.object_id);
-        if (!thread) {
-          response.status(404).json({ error: "thread_not_found" });
-          return;
-        }
-        const existing = Array.isArray(thread.meta.compile_feedback_events) ? thread.meta.compile_feedback_events : [];
-        response.json(
-          store.updateThread(thread.id, {
-            meta: {
-              ...thread.meta,
-              compile_feedback_events: [...existing, event]
-            }
-          })
-        );
-        return;
-      }
-      const lead = store.getLead(input.object_id);
-      if (!lead) {
-        response.status(404).json({ error: "lead_not_found" });
-        return;
-      }
-      const existing = Array.isArray(lead.meta.compile_feedback_events) ? lead.meta.compile_feedback_events : [];
-      response.json(
-        store.updateLead(lead.id, {
-          meta: {
-            ...lead.meta,
-            compile_feedback_events: [...existing, event]
-          }
-        })
-      );
     } catch (error) {
       next(error);
     }
@@ -2805,78 +2545,6 @@ export function createServer(store = new MemoryStore()) {
 
   app.get("/topics", (_request, response) => {
     response.json(store.listTopics());
-  });
-
-  app.post("/topics/:name/report-highlight", async (request, response, next) => {
-    const actionRuns = new ActionRunService(store);
-    let actionRunId: string | undefined;
-    let selectedSignalCount = 0;
-    const topicName = request.params.name;
-    try {
-      const input = topicReportHighlightSchema.parse(request.body);
-      const latestSignals = buildLatestTopicSignals(store.listThreads({ limit: 500 }), topicName);
-      const selectedSignals = input.signal_ids.length
-        ? latestSignals.filter((signal) => input.signal_ids.includes(signal.id))
-        : latestSignals;
-      selectedSignalCount = selectedSignals.length;
-      const previousReport = input.previous_report_id ? store.getWeeklyReport(input.previous_report_id) : undefined;
-      const selected = selectChatProvider(store);
-      const actionRun = actionRuns.start({
-        action_key: "topic.ai_highlight",
-        target_ref: `topic:${topicName}`,
-        agent_id: "topic-report-editor-agent",
-        runtime_id: "model-api-provider",
-        skill_ids: ["topic-ai-highlight"],
-        input_summary: `Highlight ${selectedSignals.length} signal(s) for ${topicName}`
-      });
-      actionRunId = actionRun.id;
-      let run = buildHighlightFallbackRun(selectedSignals, selected.reason ?? "provider_not_configured", { provider: selected.provider });
-
-      if (selected.configured && selectedSignals.length > 0) {
-        const config = store.getBrainProviderConfig(selected.provider);
-        const prompts = store.getBrainPrompts();
-        try {
-          const result = await runOpenAICompatibleChatCompletion(
-            config,
-            [
-              { role: "system", content: prompts.prompts.weekly_draft.prompt },
-              {
-                role: "user",
-                content: formatHighlightPromptInput({
-                  topic_name: topicName,
-                  signals: selectedSignals,
-                  previous_report_markdown: previousReport?.content_markdown || previousReport?.draft_markdown
-                })
-              }
-            ],
-            { timeoutMs: 25_000 }
-          );
-          run = applyHighlightResponseJson(selectedSignals, result.content, { provider: config.provider, model: result.model });
-        } catch (error) {
-          run = buildHighlightFallbackRun(selectedSignals, error instanceof Error ? error.message : "highlight_failed", { provider: selected.provider });
-        }
-      }
-
-      actionRuns.succeed(actionRun.id, {
-        result_ref: `topic:${topicName}`,
-        compact_trace: [
-          `Selected ${selectedSignals.length} signal(s)`,
-          run.source === "llm" ? "AI highlight completed" : `Fallback highlight: ${run.reason ?? "provider unavailable"}`
-        ],
-        advanced_diagnostics: { highlight_run_id: run.run_id, source: run.source, reason: run.reason }
-      });
-      response.json({
-        run,
-        signals: applyTopicSignalHighlights(latestSignals, run)
-      });
-    } catch (error) {
-      if (actionRunId) {
-        actionRuns.fail(actionRunId, error instanceof Error ? error.message : "topic_ai_highlight_failed", {
-          compact_trace: [`Selected ${selectedSignalCount} signal(s)`, "AI highlight failed", "Fallback result returned when available"]
-        });
-      }
-      next(error);
-    }
   });
 
   app.get("/entries", (request, response, next) => {
@@ -3185,8 +2853,10 @@ function readOptionalNumber(value: unknown): number | undefined {
   return undefined;
 }
 
+const defaultMergePortalApiBase = "http://127.0.0.1:5174/api";
+
 async function previewMergePortalPair(store: MemoryStore, routeKey: string): Promise<MergePortalPairPreviewResult> {
-  const topicMeta = await fetchMergePortalTopicMeta(routeKey, store.getProductSettings().merge_portal_origin);
+  const topicMeta = await fetchMergePortalTopicMeta(routeKey);
   const existing = findMergePortalExistingPair(store, topicMeta);
   const routeAction = existing.topicKey
     ? existing.topicKey.push_route_key === topicMeta.route_key && existing.topicKey.key === topicMeta.topic_group_key
@@ -3262,8 +2932,8 @@ function findMergePortalExistingPair(
   return { project, topicKey };
 }
 
-async function fetchMergePortalTopicMeta(routeKey: string, mergePortalOrigin?: string): Promise<MergePortalTopicMeta> {
-  const baseUrl = mergePortalApiBase(mergePortalOrigin);
+async function fetchMergePortalTopicMeta(routeKey: string): Promise<MergePortalTopicMeta> {
+  const baseUrl = mergePortalApiBase();
   let response: Response;
   try {
     response = await fetch(baseUrl + "/pair/preview", {
@@ -3275,7 +2945,7 @@ async function fetchMergePortalTopicMeta(routeKey: string, mergePortalOrigin?: s
     throw new Error(
       ("Merge Portal API is unavailable at " +
         baseUrl +
-        ". Start Merge Portal dev server, update Settings > Integrations > Merge Portal, or set MERGE_PORTAL_API_BASE. " +
+        ". Start Merge Portal dev server or set MERGE_PORTAL_API_BASE. " +
         (error instanceof Error ? error.message : "")).trim()
     );
   }
@@ -3291,8 +2961,8 @@ async function fetchMergePortalTopicMeta(routeKey: string, mergePortalOrigin?: s
   return { ...payload.topic_meta, source: "portal_api" };
 }
 
-function mergePortalApiBase(mergePortalOrigin?: string): string {
-  return resolveMergePortalApiBase({ mergePortalOrigin });
+function mergePortalApiBase(): string {
+  return (process.env.MERGE_PORTAL_API_BASE?.trim() || defaultMergePortalApiBase).replace(/\/+$/, "");
 }
 
 async function readMergePortalApiError(response: Response, fallback: string): Promise<string> {
@@ -3394,22 +3064,6 @@ function normalizeOfficeImMessageIntake(input: z.infer<typeof officeImMessageInt
       raw_payload: input.raw_payload ?? {}
     }
   };
-}
-
-function isSeaTalkControlledSurface(value: string): boolean {
-  const normalized = normalizeCommunicationSurface(value);
-  return normalized === "seatalk" || normalized.startsWith("seatalk-") || normalized.startsWith("seatalk_");
-}
-
-function normalizeCommunicationSurface(value: string): string {
-  const normalized = value
-    .trim()
-    .toLocaleLowerCase()
-    .replace(/^inbound:/, "")
-    .replace(/^im:/, "")
-    .replace(/[^a-z0-9_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return normalized;
 }
 
 function normalizeOfficeImProvider(value: string): string {

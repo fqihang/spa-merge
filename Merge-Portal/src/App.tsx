@@ -21,7 +21,7 @@ import {
   Upload,
   UserCircle
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type Dispatch, type SetStateAction } from "react";
 import {
   buildGoogleOAuthAuthorizationUrl,
   clearAuthSession,
@@ -34,18 +34,7 @@ import {
   writeAuthSession,
   type AuthUser
 } from "./auth";
-import {
-  compiledReports,
-  domainKnowledgeRepos,
-  feedbacks,
-  gitSubmitTasks,
-  knowledgeDistillationSessions,
-  knowledgeDistillationPromptConfigs,
-  productLines,
-  publishedReports,
-  pushes,
-  topicGroups as seedTopicGroups
-} from "./data";
+import { compiledReports, feedbacks, productLines, publishedReports, pushes, topicGroups as seedTopicGroups } from "./data";
 import {
   createTranslator,
   getInitialLanguage,
@@ -56,26 +45,7 @@ import {
   type TFunction
 } from "./i18n";
 import { recordPortalEvent } from "./portal-events";
-import {
-  approveKnowledgeCardAsTopicMemory,
-  buildDomainMemoryPaths,
-  buildTopicCurrentMemoryPaths,
-  createGitSubmitTask,
-  createKnowledgeDistillationSession,
-  nominateKnowledgeCardToDomain,
-  shouldWarnStaleDistillation,
-  updateKnowledgeDistillationPromptConfig
-} from "./topic-knowledge";
-import {
-  canReviseContribution,
-  canUseDirectSignalEdit,
-  createContributionRevision,
-  createTopicFeedback,
-  createUsageLink,
-  resolveTopicActor,
-  type TopicActor,
-  type TopicDeskMode
-} from "./topic-workflow";
+import { buildTopicMergeContext } from "./topic-merge";
 import {
   createMetric,
   createMetricAccessKey,
@@ -89,24 +59,15 @@ import {
   saveMetricSetItems,
   updateMetric,
   updateMetricValue as updateMetricValueRecord,
-  revokeMetricAccessKey,
-  type Metric,
-  type MetricAccessKey,
-  type MetricAccessKeyScope,
-  type MetricSet,
-  type MetricSetItemInput,
-  type MetricSetTree,
-  type MetricUpdate,
-  type MetricUpdateSource,
-  type MetricValueType
+  revokeMetricAccessKey
 } from "./metrics-api";
 import {
   contributorRouteKey,
   createMemberRoleReportTemplate,
   defaultPicMergePrompt,
   getTopicReportTemplateFamily,
-  normalizeTemplateRoleKey,
   normalizeContributorKey,
+  normalizeTemplateRoleKey,
   normalizeTopicGroupKey,
   parseTopicReportTemplate,
   recalculateTopicLevels,
@@ -115,30 +76,32 @@ import {
 } from "./topic-model";
 import type {
   Feedback,
-  GitSubmitTask,
-  KnowledgeDistillationPromptConfig,
-  KnowledgeDistillationSession,
   PublishedReport,
-  ProductLine,
   Push,
   SignalKind,
   TopicCadence,
+  ProductLine,
   TopicGroup,
   TopicLifecycleStatus,
   TopicLevel,
   TopicContributor,
   TopicMemberRoleReportTemplate
 } from "./types";
+import type {
+  Metric,
+  MetricAccessKey,
+  MetricAccessKeyScope,
+  MetricSet,
+  MetricSetItemInput,
+  MetricSetTree,
+  MetricUpdate,
+  MetricUpdateSource,
+  MetricValueType
+} from "../../src/shared/types";
 
-type Surface = "desk" | "reports" | "metrics" | "docs" | "topicSetup" | "superAdmin" | "knowledgeAudit" | "account";
+type Surface = "desk" | "reports" | "metrics" | "docs" | "topicSetup" | "superAdmin" | "account";
 type InboxTab = "reports" | "signals";
 type ReportViewMode = "recent" | "topic";
-
-const TOPIC_GROUPS_STORAGE_KEY = "merge-portal.topicGroups.v1";
-const TOPIC_GROUPS_STORAGE_VERSION = 1;
-
-type TopicGroupsPersistenceResult = { ok: true } | { ok: false; error: string };
-type TopicGroupsChangeHandler = (action: SetStateAction<TopicGroup[]>) => TopicGroupsPersistenceResult;
 
 const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
   idea: "push.kind.idea",
@@ -155,7 +118,6 @@ const surfaceTitleKeys: Record<Surface, I18nKey> = {
   docs: "surface.docs.title",
   topicSetup: "surface.topicSetup.title",
   superAdmin: "surface.superAdmin.title",
-  knowledgeAudit: "surface.knowledgeAudit.title",
   account: "surface.account.title"
 };
 
@@ -164,30 +126,6 @@ const domainTaxonomyLabelKeys: Record<TopicLevel, I18nKey> = {
   L2: "superAdmin.taxonomy.topic",
   L3: "superAdmin.taxonomy.subtopic"
 };
-
-function topicActorRoleLabel(role: ReturnType<typeof resolveTopicActor>["role"], t: TFunction) {
-  if (role === "pic") return t("push.source.pic");
-  if (role === "subtopic") return t("push.source.subtopic");
-  if (role === "super_admin") return t("superAdmin.short");
-  return t("push.source.member");
-}
-
-function feedbackKindLabel(kind: Feedback["kind"], t: TFunction) {
-  if (kind === "ack") return t("feedback.kind.ack");
-  if (kind === "interesting") return t("feedback.kind.interesting");
-  if (kind === "need_more_offline_discussion") return t("feedback.kind.need_more_offline_discussion");
-  if (kind === "request_change") return t("feedback.kind.request_change");
-  if (kind === "merged_into_draft") return t("feedback.kind.merged_into_draft");
-  if (kind === "merged_up_notice") return t("feedback.kind.merged_up_notice");
-  return t("feedback.kind.comment");
-}
-
-function quickFeedbackBody(kind: Feedback["kind"], t: TFunction) {
-  if (kind === "ack") return t("feedback.quick.ack.body");
-  if (kind === "interesting") return t("feedback.quick.interesting.body");
-  if (kind === "need_more_offline_discussion") return t("feedback.quick.need_more_offline_discussion.body");
-  return t("feedback.quick.comment.body");
-}
 
 export function App() {
   const [language, setLanguage] = useState<LanguageCode>(() => getInitialLanguage());
@@ -205,26 +143,14 @@ export function App() {
     return readAuthSession();
   });
   const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(
-    () => readStoredTopicGroups(seedTopicGroups) ?? cloneTopicGroups(seedTopicGroups)
-  );
+  const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(seedTopicGroups);
   const [portalPushes, setPortalPushes] = useState<Push[]>(pushes);
   const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
-  const [portalPublishedReports] = useState<PublishedReport[]>(() => publishedReports);
-  const [portalGitSubmitTasks, setPortalGitSubmitTasks] = useState<GitSubmitTask[]>(() => gitSubmitTasks);
-  const [portalDistillationSessions, setPortalDistillationSessions] = useState<KnowledgeDistillationSession[]>(
-    () => knowledgeDistillationSessions
-  );
-  const [portalKnowledgePromptConfigs, setPortalKnowledgePromptConfigs] = useState<KnowledgeDistillationPromptConfig[]>(
-    () => knowledgeDistillationPromptConfigs
-  );
-  const [knowledgeAuditNotice, setKnowledgeAuditNotice] = useState("");
   const [selectedTopicKey, setSelectedTopicKey] = useState(
     () => productLines.find((line) => line.key === productLineKeyFromPath(window.location.pathname))?.defaultTopicKey ?? "growth.checkout"
   );
   const [adminLaunch, setAdminLaunch] = useState({ detailOpen: false, token: 0 });
   const [inboxTab, setInboxTab] = useState<InboxTab>("reports");
-  const [deskMode, setDeskMode] = useState<TopicDeskMode>("topicReview");
   const [selectedPushId, setSelectedPushId] = useState<string | null>("push-001");
   const initialReportRoute = useMemo(() => reportRouteFromPath(window.location.pathname), []);
   const [reportViewMode, setReportViewMode] = useState<ReportViewMode>(
@@ -242,10 +168,6 @@ export function App() {
   const [draftBody, setDraftBody] = useState<string>("");
   const [newComment, setNewComment] = useState("");
   const [commentVisibility, setCommentVisibility] = useState<"private" | "topic_visible">("private");
-  const currentNow = useMemo(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("now") ?? new Date().toISOString();
-  }, []);
 
   useEffect(() => { persistLanguage(language); }, [language]);
 
@@ -257,44 +179,20 @@ export function App() {
   );
   const productLinePublishedReports = useMemo(
     () =>
-      portalPublishedReports
+      publishedReports
         .filter((report) => report.productLineKey === currentProductLine.key)
         .sort((a, b) => b.outputAt.localeCompare(a.outputAt))
         .slice(0, 100),
-    [currentProductLine.key, portalPublishedReports]
-  );
-  const staleKnowledgeTopics = useMemo(
-    () =>
-      productLineTopicGroups.filter((topic) =>
-        shouldWarnStaleDistillation({
-          topic,
-          sessions: portalDistillationSessions,
-          now: currentNow,
-          staleDays: 30
-        })
-      ),
-    [currentNow, portalDistillationSessions, productLineTopicGroups]
+    [currentProductLine.key]
   );
   const selectedTopicGroup =
     productLineTopicGroups.find((g) => g.key === selectedTopicKey) ?? productLineTopicGroups[0];
-  const selectedDomainKey = selectedTopicGroup ? domainKeyForGroup(selectedTopicGroup, productLineTopicGroups) : "";
-  const selectedKnowledgePromptConfig = useMemo(
-    () =>
-      portalKnowledgePromptConfigs.find(
-        (config) => config.productLineKey === currentProductLine.key && config.domainKey === selectedDomainKey
-      ),
-    [currentProductLine.key, portalKnowledgePromptConfigs, selectedDomainKey]
-  );
   const topicBreadcrumb = selectedTopicGroup
     ? topicGroupBreadcrumb(selectedTopicGroup, productLineTopicGroups).join(" / ")
     : selectedTopicKey;
   const parentGroup = selectedTopicGroup?.parentKey
     ? productLineTopicGroups.find((g) => g.key === selectedTopicGroup.parentKey)
     : undefined;
-  const topicActor = useMemo(
-    () => resolveTopicActor(selectedTopicGroup, authUser, isCurrentProductLineSuperAdmin),
-    [authUser, isCurrentProductLineSuperAdmin, selectedTopicGroup]
-  );
   const scopedKeys = useMemo(
     () => selectedTopicKey ? topicDescendantKeys(productLineTopicGroups, selectedTopicKey) : new Set<string>(),
     [selectedTopicKey, productLineTopicGroups]
@@ -325,27 +223,6 @@ export function App() {
     setAuthUser(mockUser);
     setAuthNotice(null);
   }, [currentProductLine.superAdminEmail]);
-
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("forceFailedGitTask") !== "1") {
-      return;
-    }
-
-    setPortalGitSubmitTasks((tasks) =>
-      tasks.map((task, index) =>
-        index === 0
-          ? {
-              ...task,
-              status: "failed",
-              errorCode: "git_push_failed",
-              errorMessage: "Simulated Git push failure for UI verification.",
-              finishedAt: "2026-05-24T09:06:00.000Z"
-            }
-          : task
-      )
-    );
-  }, []);
 
   useEffect(() => {
     const targetPath = pathForSurface(currentProductLine.key, surface);
@@ -385,40 +262,26 @@ export function App() {
     setSelectedPublishedReportId(productLinePublishedReports[0]?.id ?? null);
   }, [productLinePublishedReports, selectedPublishedReportId]);
 
-  useEffect(() => {
-    setDeskMode(topicActor.defaultDeskMode);
-    setSelectedPushId(null);
-  }, [selectedTopicGroup?.key, topicActor.contributorKey, topicActor.defaultDeskMode]);
-
-  function updateProductLineTopicGroups(action: SetStateAction<TopicGroup[]>): TopicGroupsPersistenceResult {
-    const scopedGroups = topicGroups.filter((group) => group.productLineKey === currentProductLine.key);
-    const otherGroups = topicGroups.filter((group) => group.productLineKey !== currentProductLine.key);
-    const nextScopedGroups = typeof action === "function" ? action(scopedGroups) : action;
-    const nextTopicGroups = [...otherGroups, ...nextScopedGroups];
-    const persistenceResult = writeStoredTopicGroups(nextTopicGroups);
-    if (!persistenceResult.ok) return persistenceResult;
-    setTopicGroups(nextTopicGroups);
-    return persistenceResult;
+  function updateProductLineTopicGroups(action: SetStateAction<TopicGroup[]>) {
+    setTopicGroups((current) => {
+      const scopedGroups = current.filter((group) => group.productLineKey === currentProductLine.key);
+      const otherGroups = current.filter((group) => group.productLineKey !== currentProductLine.key);
+      const nextScopedGroups = typeof action === "function" ? action(scopedGroups) : action;
+      return [...otherGroups, ...nextScopedGroups];
+    });
   }
 
   const inboxPushes = useMemo(
     () => portalPushes.filter((p) => scopedKeys.has(p.topicKey)),
     [portalPushes, scopedKeys]
   );
-  const visibleInboxPushes = useMemo(
-    () =>
-      deskMode === "myWork"
-        ? inboxPushes.filter((push) => push.sourceContributorKey === topicActor.contributorKey)
-        : inboxPushes,
-    [deskMode, inboxPushes, topicActor.contributorKey]
-  );
   const reportPushes = useMemo(
-    () => visibleInboxPushes.filter((p) => p.lane === "report"),
-    [visibleInboxPushes]
+    () => inboxPushes.filter((p) => p.lane === "report"),
+    [inboxPushes]
   );
   const signalPushes = useMemo(
-    () => visibleInboxPushes.filter((p) => p.lane === "signal"),
-    [visibleInboxPushes]
+    () => inboxPushes.filter((p) => p.lane === "signal"),
+    [inboxPushes]
   );
   const tabPushes = inboxTab === "reports" ? reportPushes : signalPushes;
   const selectedPush = tabPushes.find((p) => p.id === selectedPushId) ?? null;
@@ -442,6 +305,18 @@ export function App() {
     () => compiledReports.find((r) => r.topicKey === selectedTopicKey) ?? null,
     [selectedTopicKey]
   );
+  const mergeContext = useMemo(
+    () =>
+      selectedTopicGroup
+        ? buildTopicMergeContext({
+            topicKey: selectedTopicGroup.key,
+            family: getTopicReportTemplateFamily(selectedTopicGroup),
+            contributors: selectedTopicGroup.contributors,
+            pushes: portalPushes
+          })
+        : undefined,
+    [portalPushes, selectedTopicGroup]
+  );
 
   useEffect(() => {
     setDraftBody(compiledReport?.draftBody ?? "");
@@ -455,11 +330,6 @@ export function App() {
 
   function chooseInboxTab(tab: InboxTab) {
     setInboxTab(tab);
-    setSelectedPushId(null);
-  }
-
-  function chooseDeskMode(mode: TopicDeskMode) {
-    setDeskMode(mode);
     setSelectedPushId(null);
   }
 
@@ -479,181 +349,8 @@ export function App() {
     openSurface("superAdmin");
   }
 
-  function openKnowledgeAudit() {
-    openSurface("knowledgeAudit");
-  }
-
   function openReports() {
     openSurface("reports");
-  }
-
-  function openKnowledgeDistillation(topicKey: string) {
-    const topic = topicGroups.find((candidate) => candidate.key === topicKey);
-    const existing = portalDistillationSessions.find(
-      (session) => session.topicKey === topicKey && session.status !== "completed"
-    );
-
-    if (!existing && topic) {
-      const domainKey = domainKeyForGroup(topic, topicGroups);
-      const promptConfig = portalKnowledgePromptConfigs.find(
-        (config) => config.productLineKey === topic.productLineKey && config.domainKey === domainKey
-      );
-      const session = createKnowledgeDistillationSession({
-        productLineKey: topic.productLineKey,
-        domainKey,
-        topicKey,
-        startedBy: authUser?.email ?? "mock-user@shopee.com",
-        sourceReports: portalPublishedReports.filter((report) => report.topicKey === topicKey && report.status === "published"),
-        sourceSignals: portalPushes.filter((push) => push.topicKey === topicKey),
-        sourceFeedback: portalFeedbacks.filter((feedback) => feedback.targetTopicKey === topicKey),
-        currentMemoryMarkdown: "",
-        now: currentNow,
-        promptConfig
-      });
-      setPortalDistillationSessions((sessions) => [session, ...sessions]);
-    }
-
-    setSelectedTopicKey(topicKey);
-    setSelectedReportTopicKey(topicKey);
-    setReportViewMode("topic");
-    openSurface("knowledgeAudit");
-  }
-
-  function saveKnowledgePromptConfig(
-    configId: string,
-    patch: Partial<Pick<KnowledgeDistillationPromptConfig, "systemPrompt" | "evidencePolicy" | "outputContract">>
-  ) {
-    setPortalKnowledgePromptConfigs((configs) =>
-      configs.map((config) =>
-        config.id === configId
-          ? updateKnowledgeDistillationPromptConfig(
-              config,
-              patch,
-              authUser?.email ?? currentProductLine.superAdminEmail,
-              currentNow
-            )
-          : config
-      )
-    );
-    setKnowledgeAuditNotice(t("knowledge.prompt.saved"));
-  }
-
-  function updateKnowledgeCardMarkdown(cardId: string, markdown: string) {
-    setPortalDistillationSessions((sessions) =>
-      sessions.map((session) => ({
-        ...session,
-        cards: session.cards.map((card) => (card.id === cardId ? { ...card, editedMarkdown: markdown } : card))
-      }))
-    );
-  }
-
-  function approveTopicMemoryCard(cardId: string) {
-    const sourceSession = portalDistillationSessions.find((session) =>
-      session.cards.some((card) => card.id === cardId)
-    );
-    const repo = domainKnowledgeRepos.find(
-      (candidate) =>
-        sourceSession != null &&
-        candidate.productLineKey === sourceSession.productLineKey &&
-        candidate.domainKey === sourceSession.domainKey
-    );
-
-    setPortalDistillationSessions((sessions) =>
-      sessions.map((session) => ({
-        ...session,
-        cards: session.cards.map((card) =>
-          card.id === cardId ? approveKnowledgeCardAsTopicMemory(card, card.editedMarkdown, currentNow) : card
-        )
-      }))
-    );
-
-    if (!sourceSession || !repo) {
-      return;
-    }
-
-    const task = createGitSubmitTask({
-      productLineKey: sourceSession.productLineKey,
-      domainKey: sourceSession.domainKey,
-      topicKey: sourceSession.topicKey,
-      taskType: "git_submit_topic_memory",
-      targetRepo: repo.repoUrl,
-      targetPaths: Object.values(buildTopicCurrentMemoryPaths(sourceSession.topicKey)),
-      sourceObjectType: "topic_memory",
-      sourceObjectId: cardId,
-      sourceRevisionId: sourceSession.id,
-      requestedBy: authUser?.email ?? sourceSession.startedBy,
-      now: currentNow
-    });
-    setPortalGitSubmitTasks((tasks) => [task, ...tasks]);
-  }
-
-  function nominateDomainMemoryCard(cardId: string) {
-    setPortalDistillationSessions((sessions) =>
-      sessions.map((session) => ({
-        ...session,
-        cards: session.cards.flatMap((card) =>
-          card.id === cardId ? [card, nominateKnowledgeCardToDomain(card, currentNow)] : [card]
-        )
-      }))
-    );
-  }
-
-  function approveDomainMemoryCard(cardId: string) {
-    const sourceSession = portalDistillationSessions.find((session) =>
-      session.cards.some((card) => card.id === cardId)
-    );
-    const repo = domainKnowledgeRepos.find(
-      (candidate) =>
-        sourceSession != null &&
-        candidate.productLineKey === sourceSession.productLineKey &&
-        candidate.domainKey === sourceSession.domainKey
-    );
-
-    setPortalDistillationSessions((sessions) =>
-      sessions.map((session) => ({
-        ...session,
-        cards: session.cards.map((card) =>
-          card.id === cardId ? { ...card, status: "approved_domain_memory", updatedAt: currentNow } : card
-        )
-      }))
-    );
-
-    if (!sourceSession || !repo) {
-      return;
-    }
-
-    const task = createGitSubmitTask({
-      productLineKey: sourceSession.productLineKey,
-      domainKey: sourceSession.domainKey,
-      taskType: "git_submit_domain_memory",
-      targetRepo: repo.repoUrl,
-      targetPaths: Object.values(buildDomainMemoryPaths()),
-      sourceObjectType: "domain_memory",
-      sourceObjectId: cardId,
-      sourceRevisionId: sourceSession.id,
-      requestedBy: authUser?.email ?? sourceSession.startedBy,
-      now: currentNow
-    });
-    setPortalGitSubmitTasks((tasks) => [task, ...tasks]);
-  }
-
-  function retryGitSubmitTask(taskId: string) {
-    setPortalGitSubmitTasks((tasks) =>
-      tasks.map((task) =>
-        task.id === taskId
-          ? {
-              ...task,
-              status: "queued",
-              errorCode: undefined,
-              errorMessage: undefined,
-              startedAt: undefined,
-              finishedAt: undefined,
-              requestedAt: currentNow
-            }
-          : task
-      )
-    );
-    setKnowledgeAuditNotice(t("knowledge.audit.retryQueued"));
   }
 
   function openMetrics() {
@@ -710,93 +407,31 @@ export function App() {
 
   function handleMergeUp(push: Push) {
     if (!parentGroup) return;
-    const latestRevisionId = push.revisions[push.revisions.length - 1]?.id ?? `${push.id}-initial`;
-    const usageLink = createUsageLink({
-      sourceContributionId: push.id,
-      sourceRevisionId: latestRevisionId,
-      targetArtifactId: parentGroup.key,
-      usageType: "parent_topic_push",
-      createdByContributorKey: topicActor.contributorKey
-    });
-    const feedback = {
-      ...createTopicFeedback({
-        targetContributionId: push.id,
-        targetTopicKey: push.topicKey,
-        targetRevisionId: latestRevisionId,
-        authorContributorKey: topicActor.contributorKey,
-        authorDisplayName: topicActor.displayName || topicActor.email,
-        type: "merged_up_notice",
-        body: t("feedback.mergeUp.noticeBody")
-      }),
-      propagatesToUpstream: push.sourceKind === "subtopic"
-    };
     setPortalPushes((current) =>
-      current.map((item) =>
-        item.id === push.id
-          ? { ...item, usageLinks: [...item.usageLinks, usageLink], updatedAt: usageLink.createdAt }
-          : item
-      )
+      current.map((item) => (item.id === push.id ? { ...item, status: "merged_up" } : item))
     );
-    setPortalFeedbacks((current) => [feedback, ...current]);
-  }
-
-  function handleQuickFeedback(push: Push, kind: Feedback["kind"]) {
-    const feedback = {
-      ...createTopicFeedback({
-        targetContributionId: push.id,
+    setPortalFeedbacks((current) => [
+      {
+        id: `fb-merge-${push.id}-${Date.now()}`,
+        targetPushId: push.id,
         targetTopicKey: push.topicKey,
-        targetRevisionId: push.revisions[push.revisions.length - 1]?.id,
-        authorContributorKey: topicActor.contributorKey,
-        authorDisplayName: topicActor.displayName || topicActor.email,
-        type: kind,
-        body: quickFeedbackBody(kind, t)
-      }),
-      propagatesToUpstream: push.sourceKind === "subtopic"
-    };
-    setPortalFeedbacks((current) => [feedback, ...current]);
-  }
-
-  function handleCreateRevision(push: Push, markdown: string, changeMode: "direct_edit" | "agent_rewrite", summary: string) {
-    if (!canReviseContribution(push, topicActor)) return;
-    const nextMarkdown = markdown.trim();
-    if (!nextMarkdown) return;
-    const artifact = {
-      markdown: nextMarkdown,
-      html: `<article><p>${escapeHtml(nextMarkdown).replace(/\n/g, "<br />")}</p></article>`,
-      structuredSource: {
-        editedIn: "merge_portal",
-        changeMode
-      }
-    };
-    const revision = createContributionRevision({
-      contribution: push,
-      editorContributorKey: topicActor.contributorKey,
-      sourceSystem: "merge_portal",
-      changeMode,
-      artifact,
-      summary
-    });
-    setPortalPushes((current) =>
-      current.map((item) =>
-        item.id === push.id
-          ? {
-              ...item,
-              body: nextMarkdown,
-              currentArtifact: artifact,
-              detailHtml: artifact.html,
-              detailMarkdown: artifact.markdown,
-              revisions: [...item.revisions, revision],
-              updatedAt: revision.createdAt
-            }
-          : item
-      )
-    );
+        authorMemberKey: selectedTopicGroup?.contributors.find((member) => member.role === "pic")?.key ?? "pic",
+        authorDisplayName: selectedTopicGroup?.pic ?? "PIC",
+        body: t("feedback.mergeUp.done", { target: parentGroup.key }),
+        kind: "merged_up_notice",
+        visibility: "topic_visible",
+        propagatesToUpstream: push.sourceKind === "subtopic",
+        createdAt: formatPortalTimestamp(),
+        pullStatus: "pending"
+      },
+      ...current
+    ]);
   }
 
   function handleGenerateDraft() {
     const draft =
       compiledReport?.draftBody ??
-      `## ${selectedTopicGroup?.name} Report\n\n[AI-generated draft based on ${reportPushes.length} report(s) and ${signalPushes.length} signal(s)]\n\nKey points from this period:\n${visibleInboxPushes
+      `## ${selectedTopicGroup?.name} Report\n\n[AI-generated draft based on ${reportPushes.length} report(s) and ${signalPushes.length} signal(s)]\n\nKey points from this period:\n${inboxPushes
         .slice(0, 3)
         .map((p) => `- ${p.title}: ${p.body.slice(0, 80)}...`)
         .join("\n")}`;
@@ -807,17 +442,17 @@ export function App() {
     if (!newComment.trim() || !selectedPush) return;
     setPortalFeedbacks((current) => [
       {
-        ...createTopicFeedback({
-          targetContributionId: selectedPush.id,
-          targetTopicKey: selectedPush.topicKey,
-          targetRevisionId: selectedPush.revisions[selectedPush.revisions.length - 1]?.id,
-          authorContributorKey: topicActor.contributorKey,
-          authorDisplayName: topicActor.displayName || topicActor.email,
-          type: "comment",
-          body: newComment.trim()
-        }),
+        id: `fb-local-${Date.now()}`,
+        targetPushId: selectedPush.id,
+        targetTopicKey: selectedPush.topicKey,
+        authorMemberKey: selectedTopicGroup?.contributors.find((member) => member.role === "pic")?.key ?? "pic",
+        authorDisplayName: selectedTopicGroup?.pic ?? "PIC",
+        body: newComment.trim(),
+        kind: "comment",
         visibility: commentVisibility,
         propagatesToUpstream: selectedPush.sourceKind === "subtopic",
+        createdAt: formatPortalTimestamp(),
+        pullStatus: "pending"
       },
       ...current
     ]);
@@ -890,14 +525,6 @@ export function App() {
             {t("nav.docs")}
           </button>
           <button
-            className={`knowledge-audit-entry ${surface === "knowledgeAudit" ? "active" : ""}`}
-            onClick={openKnowledgeAudit}
-            type="button"
-          >
-            <BookOpen size={16} />
-            {t("surface.knowledgeAudit.title")}
-          </button>
-          <button
             className="topic-setup-entry"
             onClick={openTopicSetup}
             type="button"
@@ -952,32 +579,15 @@ export function App() {
           productLines={productLines}
           t={t}
         />
-      ) : surface === "knowledgeAudit" ? (
-        <KnowledgeAuditSurface
-          distillationSessions={portalDistillationSessions.filter((session) => session.topicKey === selectedTopicKey)}
-          notice={knowledgeAuditNotice}
-          onApproveDomainMemoryCard={approveDomainMemoryCard}
-          onApproveTopicMemoryCard={approveTopicMemoryCard}
-          onKnowledgeCardMarkdownChange={updateKnowledgeCardMarkdown}
-          onNominateDomainMemoryCard={nominateDomainMemoryCard}
-          onPromptConfigSave={saveKnowledgePromptConfig}
-          onRetryGitSubmitTask={retryGitSubmitTask}
-          promptConfig={selectedKnowledgePromptConfig}
-          staleTopics={staleKnowledgeTopics}
-          tasks={portalGitSubmitTasks}
-          t={t}
-        />
       ) : surface === "reports" ? (
         <ReportSharingSurface
           groups={productLineTopicGroups}
           mode={reportViewMode}
           onModeChange={setReportViewMode}
           onReportSelect={selectPublishedReport}
-          onKnowledgeDistillationStart={openKnowledgeDistillation}
           onTopicSelect={selectReportTopic}
           productLine={currentProductLine}
           reports={productLinePublishedReports}
-          gitSubmitTasks={portalGitSubmitTasks}
           selectedReportId={selectedPublishedReportId}
           selectedTopicKey={selectedReportTopicKey}
           t={t}
@@ -1034,21 +644,13 @@ export function App() {
             <div className="push-list" role="tabpanel">
               {tabPushes.length === 0 ? (
                 <div className="empty-state compact" style={{ margin: 12 }}>
-                  {inboxTab === "reports"
-                    ? deskMode === "myWork"
-                      ? t("desk.myWork.empty.reports")
-                      : t("inbox.empty.reports")
-                    : deskMode === "myWork"
-                      ? t("desk.myWork.empty.signals")
-                      : t("inbox.empty.signals")}
+                  {inboxTab === "reports" ? t("inbox.empty.reports") : t("inbox.empty.signals")}
                 </div>
               ) : (
                 tabPushes.map((push) => (
                   <PushCard
                     feedbackCount={portalFeedbacks.filter((fb) => fb.targetPushId === push.id).length}
                     key={push.id}
-                    onCreateRevision={handleCreateRevision}
-                    onQuickFeedback={handleQuickFeedback}
                     onMergeUp={handleMergeUp}
                     onSelect={() => setSelectedPushId(push.id === selectedPushId ? null : push.id)}
                     onSendComment={handleSendComment}
@@ -1061,7 +663,6 @@ export function App() {
                     pushFeedbacks={portalFeedbacks.filter((fb) => fb.targetPushId === push.id)}
                     selected={push.id === selectedPushId}
                     t={t}
-                    topicActor={topicActor}
                   />
                 ))
               )}
@@ -1070,29 +671,6 @@ export function App() {
 
           <section className="topic-workbench" aria-label="Topic workbench">
             <div className="topic-workbench-context" aria-label={t("scope.aria")}>
-              <div className="desk-mode-tabs" aria-label={t("desk.mode.aria")}>
-                <button
-                  aria-pressed={deskMode === "myWork"}
-                  className={deskMode === "myWork" ? "active" : ""}
-                  onClick={() => chooseDeskMode("myWork")}
-                  type="button"
-                >
-                  {t("desk.mode.myWork")}
-                </button>
-                <button
-                  aria-pressed={deskMode === "topicReview"}
-                  className={deskMode === "topicReview" ? "active" : ""}
-                  onClick={() => chooseDeskMode("topicReview")}
-                  type="button"
-                >
-                  {t("desk.mode.topicReview")}
-                </button>
-              </div>
-              <span className="topic-actor-chip" aria-label={t("desk.actor.aria")}>
-                <UserCircle size={14} />
-                <strong>{topicActor.displayName || topicActor.email}</strong>
-                <span>{topicActorRoleLabel(topicActor.role, t)}</span>
-              </span>
               <label className="topic-scope-control desk-topic-scope-control">
                 <span>{t("scope.topic.label")}</span>
                 <select
@@ -1132,6 +710,12 @@ export function App() {
                 )}
               </div>
             </div>
+
+            {mergeContext?.warnings.length ? (
+              <div className="auth-notice warning" role="alert">
+                {mergeContext.warnings.join(" ")}
+              </div>
+            ) : null}
 
             <div className="compile-card">
               <div className="compile-card-head">
@@ -3451,11 +3035,9 @@ function DocsInlinePreview({
 }
 
 function ReportSharingSurface({
-  gitSubmitTasks,
   groups,
   mode,
   onModeChange,
-  onKnowledgeDistillationStart,
   onReportSelect,
   onTopicSelect,
   productLine,
@@ -3464,11 +3046,9 @@ function ReportSharingSurface({
   selectedTopicKey,
   t
 }: {
-  gitSubmitTasks: GitSubmitTask[];
   groups: TopicGroup[];
   mode: ReportViewMode;
   onModeChange: (mode: ReportViewMode) => void;
-  onKnowledgeDistillationStart: (topicKey: string) => void;
   onReportSelect: (reportId: string) => void;
   onTopicSelect: (topicKey: string) => void;
   productLine: ProductLine;
@@ -3535,7 +3115,6 @@ function ReportSharingSurface({
                 <span role="columnheader">{t("reports.table.topic")}</span>
                 <span role="columnheader">{t("reports.table.outputAt")}</span>
                 <span role="columnheader">{t("reports.table.period")}</span>
-                <span role="columnheader">{t("reports.table.gitSync")}</span>
                 <span role="columnheader">{t("reports.table.link")}</span>
               </div>
               {reports.length === 0 ? (
@@ -3543,7 +3122,6 @@ function ReportSharingSurface({
               ) : (
                 reports.map((report) => {
                   const topic = groups.find((group) => group.key === report.topicKey);
-                  const reportGitTask = gitSubmitTasks.find((task) => task.sourceObjectId === report.id);
                   return (
                     <div
                       className={`published-report-row ${report.id === selectedReportId ? "selected" : ""}`}
@@ -3556,14 +3134,6 @@ function ReportSharingSurface({
                       </span>
                       <span role="cell">{report.outputAt}</span>
                       <span role="cell">{report.periodLabel}</span>
-                      <span role="cell">
-                        <ReportGitSyncStatus
-                          report={report}
-                          task={reportGitTask}
-                          onKnowledgeDistillationStart={onKnowledgeDistillationStart}
-                          t={t}
-                        />
-                      </span>
                       <span role="cell">
                         <button className="report-link-button" onClick={() => onReportSelect(report.id)} type="button">
                           <ExternalLink size={14} />
@@ -3588,239 +3158,8 @@ function ReportSharingSurface({
           </section>
         )}
 
-        <ReportArtifactViewer
-          report={reportForViewer}
-          task={reportForViewer ? gitSubmitTasks.find((task) => task.sourceObjectId === reportForViewer.id) : undefined}
-          topic={reportTopic}
-          onKnowledgeDistillationStart={onKnowledgeDistillationStart}
-          t={t}
-        />
+        <ReportArtifactViewer report={reportForViewer} topic={reportTopic} t={t} />
       </section>
-    </section>
-  );
-}
-
-function ReportGitSyncStatus({
-  onKnowledgeDistillationStart,
-  report,
-  task,
-  t
-}: {
-  onKnowledgeDistillationStart: (topicKey: string) => void;
-  report: PublishedReport;
-  task?: GitSubmitTask;
-  t: TFunction;
-}) {
-  const status = task?.status ?? "queued";
-  const statusLabel =
-    status === "success"
-      ? t("knowledge.gitSync.success")
-      : status === "failed"
-        ? t("knowledge.gitSync.failed")
-        : t("knowledge.gitSync.queued");
-
-  return (
-    <div className="report-git-sync">
-      <span className={`git-sync-pill ${status}`}>{statusLabel}</span>
-      <button className="link-button" type="button" onClick={() => onKnowledgeDistillationStart(report.topicKey)}>
-        {t("knowledge.distillation.start")}
-      </button>
-    </div>
-  );
-}
-
-function KnowledgeAuditSurface({
-  distillationSessions,
-  notice,
-  onApproveDomainMemoryCard,
-  onApproveTopicMemoryCard,
-  onKnowledgeCardMarkdownChange,
-  onNominateDomainMemoryCard,
-  onPromptConfigSave,
-  onRetryGitSubmitTask,
-  promptConfig,
-  staleTopics,
-  tasks,
-  t
-}: {
-  distillationSessions: KnowledgeDistillationSession[];
-  notice: string;
-  onApproveDomainMemoryCard: (cardId: string) => void;
-  onApproveTopicMemoryCard: (cardId: string) => void;
-  onKnowledgeCardMarkdownChange: (cardId: string, markdown: string) => void;
-  onNominateDomainMemoryCard: (cardId: string) => void;
-  onPromptConfigSave: (
-    configId: string,
-    patch: Partial<Pick<KnowledgeDistillationPromptConfig, "systemPrompt" | "evidencePolicy" | "outputContract">>
-  ) => void;
-  onRetryGitSubmitTask: (taskId: string) => void;
-  promptConfig?: KnowledgeDistillationPromptConfig;
-  staleTopics: TopicGroup[];
-  tasks: GitSubmitTask[];
-  t: TFunction;
-}) {
-  const knowledgeCards = distillationSessions.flatMap((session) =>
-    session.cards.map((card) => ({ card, session }))
-  );
-  const domainCandidates = knowledgeCards.filter(({ card }) => card.status === "nominated_domain_memory");
-  const [promptDraft, setPromptDraft] = useState({
-    systemPrompt: promptConfig?.systemPrompt ?? "",
-    evidencePolicy: promptConfig?.evidencePolicy ?? "",
-    outputContract: promptConfig?.outputContract ?? ""
-  });
-
-  useEffect(() => {
-    setPromptDraft({
-      systemPrompt: promptConfig?.systemPrompt ?? "",
-      evidencePolicy: promptConfig?.evidencePolicy ?? "",
-      outputContract: promptConfig?.outputContract ?? ""
-    });
-  }, [promptConfig]);
-
-  return (
-    <section className="knowledge-audit-surface" aria-label={t("surface.knowledgeAudit.title")}>
-      <div className="knowledge-audit-header">
-        <p className="eyebrow">Domain Knowledge</p>
-        <h2>{t("surface.knowledgeAudit.title")}</h2>
-        <p>{t("knowledge.audit.subtitle")}</p>
-      </div>
-      {notice ? <div className="status-banner success">{notice}</div> : null}
-      {promptConfig ? (
-        <section className="knowledge-prompt-config" aria-label={t("knowledge.prompt.title")}>
-          <div className="knowledge-prompt-heading">
-            <div>
-              <h3>{t("knowledge.prompt.title")}</h3>
-              <p>{t("knowledge.prompt.subtitle")}</p>
-            </div>
-            <span>{t("knowledge.prompt.version", { version: promptConfig.version })}</span>
-          </div>
-          <label>
-            {t("knowledge.prompt.systemPrompt")}
-            <textarea
-              aria-label={t("knowledge.prompt.systemPrompt")}
-              value={promptDraft.systemPrompt}
-              onChange={(event) => setPromptDraft((current) => ({ ...current, systemPrompt: event.target.value }))}
-            />
-          </label>
-          <div className="knowledge-prompt-grid">
-            <label>
-              {t("knowledge.prompt.evidencePolicy")}
-              <textarea
-                aria-label={t("knowledge.prompt.evidencePolicy")}
-                value={promptDraft.evidencePolicy}
-                onChange={(event) => setPromptDraft((current) => ({ ...current, evidencePolicy: event.target.value }))}
-              />
-            </label>
-            <label>
-              {t("knowledge.prompt.outputContract")}
-              <textarea
-                aria-label={t("knowledge.prompt.outputContract")}
-                value={promptDraft.outputContract}
-                onChange={(event) => setPromptDraft((current) => ({ ...current, outputContract: event.target.value }))}
-              />
-            </label>
-          </div>
-          <button
-            className="secondary-button"
-            type="button"
-            onClick={() => onPromptConfigSave(promptConfig.id, promptDraft)}
-          >
-            {t("knowledge.prompt.save")}
-          </button>
-        </section>
-      ) : null}
-      <div className="stale-topic-list">
-        <h3>{t("knowledge.stale.title")}</h3>
-        {staleTopics.length === 0 ? (
-          <div className="empty-state compact">{t("knowledge.stale.empty")}</div>
-        ) : (
-          staleTopics.map((topic) => (
-            <div className="stale-topic-row" key={topic.key}>
-              <span aria-hidden="true">!</span>
-              <strong>{topic.name}</strong>
-              <span>{t("knowledge.stale.tip")}</span>
-            </div>
-          ))
-        )}
-      </div>
-      <div className="audit-task-table" role="table" aria-label={t("knowledge.audit.gitTasks")}>
-        <div className="audit-task-row header" role="row">
-          <span>{t("knowledge.audit.taskType")}</span>
-          <span>{t("knowledge.audit.status")}</span>
-          <span>{t("knowledge.audit.targetPaths")}</span>
-          <span>{t("knowledge.audit.action")}</span>
-        </div>
-        {tasks.map((task) => (
-          <div className="audit-task-row" role="row" key={task.id}>
-            <span>{task.taskType}</span>
-            <span>{task.status}</span>
-            <span className="audit-path-list">{task.targetPaths.join("\n")}</span>
-            <span>
-              {task.status === "failed" ? (
-                <button className="secondary-button" type="button" onClick={() => onRetryGitSubmitTask(task.id)}>
-                  {t("knowledge.audit.retry")}
-                </button>
-              ) : (
-                task.commitHash ?? "-"
-              )}
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className="knowledge-card-list">
-        <h3>{t("knowledge.cards.title")}</h3>
-        {knowledgeCards.length === 0 ? (
-          <div className="empty-state compact">{t("knowledge.cards.empty")}</div>
-        ) : (
-          knowledgeCards.map(({ card, session }) => (
-            <article className="knowledge-card" key={card.id}>
-              <p className="eyebrow">knowledge card</p>
-              <div className="knowledge-card-head">
-                <div>
-                  <h4>{card.title}</h4>
-                  <p>{card.summary}</p>
-                </div>
-                <span className={`knowledge-card-status ${card.status}`}>{card.status}</span>
-              </div>
-              <textarea
-                aria-label={t("knowledge.cards.editMarkdown")}
-                value={card.editedMarkdown}
-                onChange={(event) => onKnowledgeCardMarkdownChange(card.id, event.target.value)}
-              />
-              <div className="knowledge-card-meta">
-                <span>{card.confidence}</span>
-                <span>{t("knowledge.prompt.sessionVersion", { version: session.promptConfigVersion })}</span>
-                <code>{card.suggestedTargetPath}</code>
-              </div>
-              <div className="knowledge-card-actions">
-                <button className="secondary-button" type="button" onClick={() => onApproveTopicMemoryCard(card.id)}>
-                  {t("knowledge.cards.approveTopic")}
-                </button>
-                <button className="secondary-button" type="button" onClick={() => onNominateDomainMemoryCard(card.id)}>
-                  {t("knowledge.cards.nominateDomain")}
-                </button>
-              </div>
-            </article>
-          ))
-        )}
-      </div>
-      <div className="domain-memory-candidates">
-        <h3>{t("knowledge.domainCandidates.title")}</h3>
-        {domainCandidates.length === 0 ? (
-          <div className="empty-state compact">{t("knowledge.domainCandidates.empty")}</div>
-        ) : (
-          domainCandidates.map(({ card }) => (
-            <article className="knowledge-card" key={card.id}>
-              <p className="eyebrow">{t("knowledge.domainCandidates.pending")}</p>
-              <h4>{card.title}</h4>
-              <p>{card.reusableLesson}</p>
-              <button className="secondary-button" type="button" onClick={() => onApproveDomainMemoryCard(card.id)}>
-                {t("knowledge.domainCandidates.approve")}
-              </button>
-            </article>
-          ))
-        )}
-      </div>
     </section>
   );
 }
@@ -4003,15 +3342,11 @@ function ReportTopicTreeNode({
 }
 
 function ReportArtifactViewer({
-  onKnowledgeDistillationStart,
   report,
-  task,
   topic,
   t
 }: {
-  onKnowledgeDistillationStart: (topicKey: string) => void;
   report: PublishedReport | null;
-  task?: GitSubmitTask;
   topic?: TopicGroup;
   t: TFunction;
 }) {
@@ -4046,12 +3381,6 @@ function ReportArtifactViewer({
           {t(`reports.status.${report.status}` as I18nKey)}
         </span>
       </div>
-      <ReportGitSyncStatus
-        report={report}
-        task={task}
-        onKnowledgeDistillationStart={onKnowledgeDistillationStart}
-        t={t}
-      />
       <div
         aria-label={t("reports.viewer.aria")}
         className="report-artifact-viewer"
@@ -4066,9 +3395,7 @@ function PushCard({
   newComment,
   commentVisibility,
   onCommentChange,
-  onCreateRevision,
   onMergeUp,
-  onQuickFeedback,
   onSelect,
   onSendComment,
   onVisibilityChange,
@@ -4076,16 +3403,13 @@ function PushCard({
   push,
   pushFeedbacks,
   selected,
-  t,
-  topicActor
+  t
 }: {
   feedbackCount: number;
   newComment: string;
   commentVisibility: "private" | "topic_visible";
   onCommentChange: (v: string) => void;
-  onCreateRevision: (push: Push, markdown: string, changeMode: "direct_edit" | "agent_rewrite", summary: string) => void;
   onMergeUp: (push: Push) => void;
-  onQuickFeedback: (push: Push, kind: Feedback["kind"]) => void;
   onSelect: () => void;
   onSendComment: () => void;
   onVisibilityChange: (v: "private" | "topic_visible") => void;
@@ -4094,18 +3418,7 @@ function PushCard({
   pushFeedbacks: Feedback[];
   selected: boolean;
   t: TFunction;
-  topicActor: TopicActor;
 }) {
-  const [signalDraft, setSignalDraft] = useState(push.currentArtifact.markdown ?? push.detailMarkdown ?? push.body);
-  const [reportRevisionPrompt, setReportRevisionPrompt] = useState("");
-  const canRevise = canReviseContribution(push, topicActor);
-  const canDirectEditSignal = canUseDirectSignalEdit(push, topicActor);
-
-  useEffect(() => {
-    setSignalDraft(push.currentArtifact.markdown ?? push.detailMarkdown ?? push.body);
-    setReportRevisionPrompt("");
-  }, [push.body, push.currentArtifact.markdown, push.detailMarkdown, push.id]);
-
   return (
     <div className={`push-card ${selected ? "selected" : ""}`} aria-expanded={selected}>
       <button className="push-card-header" onClick={onSelect} type="button">
@@ -4147,13 +3460,6 @@ function PushCard({
               </span>
             </div>
           )}
-          {push.revisions.length > 0 && (
-            <div style={{ marginTop: 8 }}>
-              <span className="revision-count-chip">
-                {t("push.revisions.count", { count: push.revisions.length })}
-              </span>
-            </div>
-          )}
 
           {push.provenanceChain.length > 0 && (
             <div className="provenance-chain">
@@ -4171,72 +3477,12 @@ function PushCard({
             </div>
           )}
 
-          {canDirectEditSignal && (
-            <div className="revision-panel">
-              <label>
-                <span>{t("revision.signal.label")}</span>
-                <textarea
-                  aria-label={t("revision.signal.label")}
-                  onChange={(event) => setSignalDraft(event.target.value)}
-                  value={signalDraft}
-                />
-              </label>
-              <button
-                className="secondary-button"
-                onClick={() => onCreateRevision(push, signalDraft, "direct_edit", t("revision.signal.summary"))}
-                type="button"
-              >
-                {t("revision.save")}
-              </button>
-            </div>
-          )}
-
-          {canRevise && push.lane === "report" && (
-            <div className="revision-panel">
-              <label>
-                <span>{t("revision.report.agentPrompt")}</span>
-                <textarea
-                  aria-label={t("revision.report.agentPrompt")}
-                  onChange={(event) => setReportRevisionPrompt(event.target.value)}
-                  placeholder={t("revision.report.agentPlaceholder")}
-                  value={reportRevisionPrompt}
-                />
-              </label>
-              <button
-                className="secondary-button"
-                disabled={!reportRevisionPrompt.trim()}
-                onClick={() =>
-                  onCreateRevision(
-                    push,
-                    `${push.currentArtifact.markdown ?? push.body}\n\n${t("revision.report.requestPrefix")}: ${reportRevisionPrompt.trim()}`,
-                    "agent_rewrite",
-                    t("revision.report.summary")
-                  )
-                }
-                type="button"
-              >
-                {t("revision.report.request")}
-              </button>
-            </div>
-          )}
-
           <div className="comment-section">
             <div className="comment-section-head">
               <h3>{t("feedback.title")}</h3>
               <span style={{ color: "var(--muted)", fontSize: 11 }}>
                 {pushFeedbacks.length > 0 ? `${pushFeedbacks.length}` : ""}
               </span>
-            </div>
-            <div className="quick-feedback-actions" aria-label={t("feedback.quick.aria")}>
-              <button onClick={() => onQuickFeedback(push, "ack")} type="button">
-                {t("feedback.kind.ack")}
-              </button>
-              <button onClick={() => onQuickFeedback(push, "interesting")} type="button">
-                {t("feedback.kind.interesting")}
-              </button>
-              <button onClick={() => onQuickFeedback(push, "need_more_offline_discussion")} type="button">
-                {t("feedback.kind.need_more_offline_discussion")}
-              </button>
             </div>
 
             {pushFeedbacks.length > 0 && (
@@ -4257,11 +3503,10 @@ function PushCard({
                     </p>
                     <div className="comment-card-meta">
                       <span>
-                        {feedbackKindLabel(fb.kind, t)}
+                        {fb.kind === "merged_up_notice"
+                          ? t("feedback.kind.merged_up_notice")
+                          : t(`feedback.visibility.${fb.visibility}` as I18nKey)}
                       </span>
-                      {fb.kind === "comment" && (
-                        <span>{t(`feedback.visibility.${fb.visibility}` as I18nKey)}</span>
-                      )}
                       <span>{fb.createdAt}</span>
                       {fb.propagatesToUpstream && (
                         <span className="comment-propagates">↑ {t("feedback.propagates")}</span>
@@ -4342,6 +3587,7 @@ type TopicGroupDraft = {
   picMergePrompt: string;
   memberRoleTemplates: TopicMemberRoleReportTemplate[];
   selectedRoleTemplateId: string;
+  templateAdvancedOpen: boolean;
 };
 
 const topicLevelOrder: TopicLevel[] = ["L1", "L2", "L3"];
@@ -4362,7 +3608,7 @@ function TopicGroupAdmin({
   initialSelectedKey?: string;
   launchToken?: number;
   mode: "topicSetup" | "superAdmin";
-  onGroupsChange: TopicGroupsChangeHandler;
+  onGroupsChange: Dispatch<SetStateAction<TopicGroup[]>>;
   onSelectedKeyChange: (key: string) => void;
   openDetailOnLaunch?: boolean;
   productLine: ProductLine;
@@ -4441,28 +3687,7 @@ function TopicGroupAdmin({
       });
       return;
     }
-    const persistenceResult = onGroupsChange((current) => [...current, group]);
-    if (!persistenceResult.ok) {
-      setNotice({ key: "admin.notice.persistFailed" });
-      recordPortalEvent({
-        action: "topic_admin.domain.create",
-        actorRole: mode,
-        category: "topic_admin",
-        errorCode: "topic_setup_persist_failed",
-        level: "error",
-        message: persistenceResult.error,
-        objectId: group.id,
-        objectType: "topic_group",
-        productLineKey: productLine.key,
-        result: "failure",
-        sourceSystem: "merge_portal",
-        topicKey: group.key,
-        metadata: {
-          level: group.level
-        }
-      });
-      return;
-    }
+    onGroupsChange((current) => [...current, group]);
     setSelectedKey(group.key);
     onSelectedKeyChange(group.key);
     setExpandedKeys((current) => new Set([...current, group.key]));
@@ -4494,7 +3719,7 @@ function TopicGroupAdmin({
     const group = createTopicGroup(groups, productLine.key, selectedGroup);
     startTopicDraft(group, "admin.notice.draftTopicCreated", { level, parentKey: selectedGroup.key });
     recordPortalEvent({
-      action: "topic_admin.topic.insert_child",
+      action: "topic_admin.topic.draft_create",
       actorRole: mode,
       category: "topic_admin",
       level: "info",
@@ -4572,7 +3797,6 @@ function TopicGroupAdmin({
         name: m.name.trim() || m.key,
         email: m.email?.trim(),
         jobFunction: m.jobFunction?.trim(),
-        templateRoleKey: normalizeTemplateRoleKey(m.templateRoleKey ?? m.jobFunction ?? (m.role === "pic" ? "member" : m.role)),
         active: true
       }))
       .filter((m) => m.key || m.name || m.email || m.jobFunction || m.topicKey);
@@ -4625,7 +3849,7 @@ function TopicGroupAdmin({
       reportTemplate: savedTemplateFamily.picOutput,
       reportTemplateFamily: savedTemplateFamily
     };
-    const persistenceResult = onGroupsChange((current) => {
+    onGroupsChange((current) => {
       const renamed = isPendingCreatedGroup
         ? [...current, nextGroup]
         : current.map((g) => {
@@ -4638,28 +3862,6 @@ function TopicGroupAdmin({
           });
       return syncSubtopicContributors(recalculateTopicLevels(renamed));
     });
-    if (!persistenceResult.ok) {
-      setNotice({ key: "admin.notice.persistFailed" });
-      recordPortalEvent({
-        action: "topic_admin.topic.save",
-        actorRole: mode,
-        category: "topic_admin",
-        errorCode: "topic_setup_persist_failed",
-        level: "error",
-        message: persistenceResult.error,
-        objectId: nextGroup.id,
-        objectType: "topic_group",
-        productLineKey: productLine.key,
-        result: "failure",
-        sourceSystem: "merge_portal",
-        topicKey: nextGroup.key,
-        metadata: {
-          level: nextGroup.level,
-          oldKey
-        }
-      });
-      return;
-    }
     setPendingCreatedGroup(null);
     setSelectedKey(nextKey);
     onSelectedKeyChange(nextKey);
@@ -4759,8 +3961,8 @@ function TopicGroupAdmin({
         ...current.memberRoleTemplates,
         createMemberRoleReportTemplate({
           roleKey,
-          label: `Role ${current.memberRoleTemplates.length + 1}`,
-          rawText: `${draft.name || "Topic"} Role Update\nProgress\nEvidence\nRisks`
+          label: roleKey,
+          rawText: `${roleKey} update\nProgress\nEvidence\nRisks`
         })
       ]
     }));
@@ -4894,29 +4096,7 @@ function TopicGroupAdmin({
     if (children.length > 0) { setNotice({ key: "admin.notice.deleteChildrenFirst" }); return; }
     const remaining = groups.filter((g) => g.id !== selectedGroup.id);
     const fallback = parentGroup ?? remaining[0];
-    const persistenceResult = onGroupsChange(remaining);
-    if (!persistenceResult.ok) {
-      setNotice({ key: "admin.notice.persistFailed" });
-      recordPortalEvent({
-        action: "topic_admin.topic.delete",
-        actorRole: mode,
-        category: "topic_admin",
-        errorCode: "topic_setup_persist_failed",
-        level: "error",
-        message: persistenceResult.error,
-        objectId: selectedGroup.id,
-        objectType: "topic_group",
-        productLineKey: productLine.key,
-        result: "failure",
-        sourceSystem: "merge_portal",
-        topicKey: selectedGroup.key,
-        metadata: {
-          level: selectedGroup.level,
-          parentKey: selectedGroup.parentKey ?? null
-        }
-      });
-      return;
-    }
+    onGroupsChange(remaining);
     setSelectedKey(fallback?.key ?? "");
     if (fallback) onSelectedKeyChange(fallback.key);
     setDetailOpen(false);
@@ -5153,8 +4333,8 @@ function TopicGroupAdmin({
                     <span>{t("admin.contributors.email")}</span>
                     <span>{t("admin.contributors.memberKey")}</span>
                     <span>{t("admin.contributors.role")}</span>
-                    <span>{t("admin.contributors.templateRole")}</span>
                     <span>{t("admin.contributors.jobFunction")}</span>
+                    <span>{t("admin.contributors.templateRole")}</span>
                     <span>{t("admin.contributors.pushRoute")}</span>
                     <span>{t("admin.contributors.action")}</span>
                   </div>
@@ -5187,6 +4367,11 @@ function TopicGroupAdmin({
                           <option value="member">{t("admin.contributors.member")}</option>
                           <option value="subtopic">{t("admin.contributors.subtopic")}</option>
                         </select>
+                        <input
+                          aria-label={t("admin.memberJobFunction.aria")}
+                          value={member.jobFunction ?? ""}
+                          onChange={(e) => updateDraftMember(index, { jobFunction: e.target.value })}
+                        />
                         <select
                           aria-label={t("admin.memberTemplateRole.aria")}
                           value={member.templateRoleKey ?? member.jobFunction ?? (member.role === "pic" ? "member" : member.role)}
@@ -5198,11 +4383,6 @@ function TopicGroupAdmin({
                             </option>
                           ))}
                         </select>
-                        <input
-                          aria-label={t("admin.memberJobFunction.aria")}
-                          value={member.jobFunction ?? ""}
-                          onChange={(e) => updateDraftMember(index, { jobFunction: e.target.value })}
-                        />
                         <div className="route-key-cell">
                           {routeKey ? (
                             <code>{routeKey}</code>
@@ -5307,7 +4487,7 @@ function TopicGroupAdmin({
                   </label>
                 </div>
                 <div className="member-role-template-editor">
-                  <div className="topic-settings-card-head">
+                  <div className="member-key-head">
                     <div>
                       <h4>{t("admin.template.roleTemplates.title")}</h4>
                       <p>{t("admin.template.roleTemplates.description")}</p>
@@ -5833,7 +5013,8 @@ function toTopicGroupDraft(group: TopicGroup, groups: TopicGroup[]): TopicGroupD
     templatePrompt: family.picOutput.prompt,
     picMergePrompt: family.picMergePrompt,
     memberRoleTemplates: family.memberRoleTemplates.map((template) => ({ ...template })),
-    selectedRoleTemplateId: family.memberRoleTemplates[0]?.id ?? ""
+    selectedRoleTemplateId: family.memberRoleTemplates[0]?.id ?? "",
+    templateAdvancedOpen: false
   };
 }
 
@@ -5856,15 +5037,20 @@ function emptyTopicGroupDraft(): TopicGroupDraft {
     templatePrompt: "",
     picMergePrompt: "",
     memberRoleTemplates: [],
-    selectedRoleTemplateId: ""
+    selectedRoleTemplateId: "",
+    templateAdvancedOpen: false
   };
 }
 
 function nextRoleTemplateKey(templates: TopicMemberRoleReportTemplate[]): string {
   let index = templates.length + 1;
+  let key = `role-${index}`;
   const existing = new Set(templates.map((template) => template.roleKey));
-  while (existing.has(`role-${index}`)) index += 1;
-  return `role-${index}`;
+  while (existing.has(key)) {
+    index += 1;
+    key = `role-${index}`;
+  }
+  return key;
 }
 
 function createDomainGroup(groups: TopicGroup[], productLineKey: string): TopicGroup {
@@ -5937,20 +5123,14 @@ function surfaceFromPath(pathname: string): Surface {
   const [, surfaceSegment] = pathname.split("/").filter(Boolean);
   if (surfaceSegment === "account") return "account";
   if (surfaceSegment === "docs") return "docs";
-  if (surfaceSegment === "knowledge-audit") return "knowledgeAudit";
   if (surfaceSegment === "metrics") return "metrics";
-  if (surfaceSegment === "super-admin") return "superAdmin";
-  if (surfaceSegment === "topic-setup") return "topicSetup";
   return surfaceSegment === "reports" ? "reports" : "desk";
 }
 
 function pathForSurface(productLineKey: string, surface: Surface): string {
   if (surface === "account") return `/${productLineKey}/account`;
   if (surface === "docs") return `/${productLineKey}/docs`;
-  if (surface === "knowledgeAudit") return `/${productLineKey}/knowledge-audit`;
   if (surface === "metrics") return `/${productLineKey}/metrics`;
-  if (surface === "superAdmin") return `/${productLineKey}/super-admin`;
-  if (surface === "topicSetup") return `/${productLineKey}/topic-setup`;
   return surface === "reports" ? `/${productLineKey}/reports` : `/${productLineKey}`;
 }
 
@@ -5988,78 +5168,6 @@ function latestPublishedReportForTopic(reports: PublishedReport[], topicKey: str
     .sort((a, b) => b.outputAt.localeCompare(a.outputAt))[0] ?? null;
 }
 
-function cloneTopicGroup(group: TopicGroup): TopicGroup {
-  return {
-    ...group,
-    metrics: [...group.metrics],
-    contributors: group.contributors.map((contributor) => ({ ...contributor })),
-    reportTemplate: group.reportTemplate ? { ...group.reportTemplate } : undefined,
-    inboxStatus: { ...group.inboxStatus }
-  };
-}
-
-function cloneTopicGroups(groups: TopicGroup[]): TopicGroup[] {
-  return groups.map(cloneTopicGroup);
-}
-
-function readStoredTopicGroups(seedGroups: TopicGroup[]): TopicGroup[] | undefined {
-  try {
-    const raw = window.localStorage.getItem(TOPIC_GROUPS_STORAGE_KEY);
-    if (!raw) return undefined;
-    const parsed = JSON.parse(raw);
-    const storedGroups = parseStoredTopicGroupsPayload(parsed);
-    if (!storedGroups) return undefined;
-    return mergeStoredTopicGroups(seedGroups, storedGroups);
-  } catch {
-    return undefined;
-  }
-}
-
-function parseStoredTopicGroupsPayload(parsed: unknown): TopicGroup[] | undefined {
-  if (Array.isArray(parsed)) return parsed as TopicGroup[];
-  if (!parsed || typeof parsed !== "object") return undefined;
-  const payload = parsed as { groups?: unknown; schemaVersion?: unknown };
-  if (payload.schemaVersion !== TOPIC_GROUPS_STORAGE_VERSION || !Array.isArray(payload.groups)) {
-    return undefined;
-  }
-  return payload.groups as TopicGroup[];
-}
-
-function mergeStoredTopicGroups(seedGroups: TopicGroup[], storedGroups: TopicGroup[]): TopicGroup[] {
-  const mergedGroups = cloneTopicGroups(seedGroups);
-  for (const storedGroup of cloneTopicGroups(storedGroups)) {
-    const existingIndex = mergedGroups.findIndex(
-      (seedGroup) =>
-        seedGroup.id === storedGroup.id ||
-        (seedGroup.productLineKey === storedGroup.productLineKey && seedGroup.key === storedGroup.key)
-    );
-    if (existingIndex >= 0) {
-      mergedGroups[existingIndex] = { ...mergedGroups[existingIndex], ...storedGroup };
-      continue;
-    }
-    mergedGroups.push(storedGroup);
-  }
-  return syncSubtopicContributors(recalculateTopicLevels(mergedGroups));
-}
-
-function writeStoredTopicGroups(groups: TopicGroup[]): TopicGroupsPersistenceResult {
-  try {
-    window.localStorage.setItem(
-      TOPIC_GROUPS_STORAGE_KEY,
-      JSON.stringify({
-        schemaVersion: TOPIC_GROUPS_STORAGE_VERSION,
-        groups
-      })
-    );
-    return { ok: true };
-  } catch (error) {
-    return {
-      ok: false,
-      error: error instanceof Error ? error.message : "Failed to persist Topic setup."
-    };
-  }
-}
-
 function reportScopeMatches(group: TopicGroup, groups: TopicGroup[], scope: TopicLifecycleStatus): boolean {
   const lifecycle = group.lifecycleStatus ?? "ongoing";
   if (lifecycle === scope) return true;
@@ -6089,15 +5197,6 @@ function topicAncestorKeys(group: TopicGroup, groups: TopicGroup[]): string[] {
 function formatPortalTimestamp(date = new Date()): string {
   const pad = (value: number) => value.toString().padStart(2, "0");
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
 }
 
 function topicGroupBreadcrumb(group: TopicGroup, groups: TopicGroup[]): string[] {

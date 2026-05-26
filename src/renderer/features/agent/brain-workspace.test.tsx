@@ -109,7 +109,16 @@ function mockBrainApi() {
   api.loadBrainPrompts.mockResolvedValue({
     lead_triage: { key: "lead_triage", label: "Lead triage", prompt: "triage", default_prompt: "triage", updated_at: "2026-05-26T00:00:00.000Z" }
   });
-  api.loadProductSettings.mockResolvedValue({ auto_compile_new_leads: false, archive_vault_path: "" });
+  api.loadProductSettings.mockResolvedValue({
+    auto_compile_new_leads: false,
+    archive_vault_path: "",
+    merge_portal_origin: "http://127.0.0.1:5174",
+    pet_enabled: false,
+    pet_persona: "assistant_boy",
+    pet_capture_bubble_auto_dismiss_ms: 4000,
+    pet_future_reminders_enabled: true,
+    pet_future_reminder_frequency: "daily"
+  });
 }
 
 describe("BrainWorkspace", () => {

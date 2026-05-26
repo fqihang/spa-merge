@@ -10,12 +10,16 @@ function makeStore(): { dir: string; store: MemoryStore } {
   return { dir, store: new MemoryStore(path.join(dir, "spa.sqlite")) };
 }
 
-function openAIResponse(content: unknown): Response {
+function openAIResponse(
+  content: unknown,
+  options: { finishReason?: string; usage?: Record<string, unknown>; rawContent?: string } = {}
+): Response {
   return new Response(
     JSON.stringify({
       id: "chatcmpl-test",
       model: "vision-test",
-      choices: [{ message: { content: JSON.stringify(content) } }]
+      choices: [{ message: { content: options.rawContent ?? JSON.stringify(content) }, finish_reason: options.finishReason ?? "stop" }],
+      usage: options.usage
     }),
     {
       status: 200,

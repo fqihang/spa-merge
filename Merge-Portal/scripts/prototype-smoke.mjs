@@ -71,7 +71,6 @@ const requiredDataTerms = [
   "feedbacks",
   "compiledReports",
   "publishedReports",
-  "knowledgeDistillationPromptConfigs",
   "syncSubtopicContributors"
 ];
 
@@ -107,11 +106,6 @@ const requiredUiTranslations = [
   "Pending pull",
   "No reports in this Topic yet",
   "No signals in this Topic yet",
-  "My Work",
-  "Topic Review",
-  "Proposal",
-  "Interesting",
-  "Save revision",
   "Import file"
 ];
 
@@ -132,14 +126,7 @@ const requiredAppTerms = [
   "inboxTab",
   "compiledReport",
   "provenanceChain",
-  "pushFeedbacks",
-  "deskMode",
-  "topicActor",
-  "onQuickFeedback",
-  "onCreateRevision",
-  "createUsageLink",
-  "saveKnowledgePromptConfig",
-  "promptConfigVersion"
+  "pushFeedbacks"
 ];
 
 const requiredI18nTerms = [
@@ -157,22 +144,14 @@ const requiredI18nTerms = [
   '"inbox.tab.reports"',
   '"inbox.tab.signals"',
   '"push.status.open"',
-  '"push.status.proposal"',
   '"push.status.merged_up"',
-  '"desk.mode.myWork"',
-  '"desk.mode.topicReview"',
-  '"feedback.kind.interesting"',
-  '"revision.signal.label"',
   '"feedback.title"',
   '"feedback.mergeUp.button"',
   '"compile.section.title"',
   '"compile.generate"',
   '"compile.attachedSignals"',
   '"admin.contributors.pushRoute"',
-  '"admin.template.prompt"',
-  '"knowledge.prompt.title"',
-  '"knowledge.prompt.version"',
-  '"knowledge.prompt.systemPrompt"'
+  '"admin.template.prompt"'
 ];
 
 const requiredDecisionTerms = [];
@@ -244,30 +223,6 @@ for (const term of prohibitedI18nTerms) {
 }
 
 check(
-  "report publish shows queued async Git submit",
-  i18n.includes("Git sync queued") || i18n.includes("Git 提交已入队"),
-  "Report publish surface must show queued async Git submit state"
-);
-
-check(
-  "report publish exposes knowledge distillation",
-  i18n.includes("Start knowledge distillation") || i18n.includes("启动知识沉淀"),
-  "Report publish surface must expose manual knowledge distillation entry"
-);
-
-check(
-  "prototype excludes Memory Index API",
-  !app.includes("Memory Index API") && !api.includes("Memory Index API") && !i18n.includes("Memory Index API"),
-  "V0 must not expose a Memory Index API in the prototype"
-);
-
-check(
-  "prototype excludes raw signal Git export feature",
-  !app.includes("raw signals to Git") && !i18n.includes("raw signals to Git"),
-  "V0 must not present raw signal export to Git as a feature"
-);
-
-check(
   "docs state two primary input lanes",
   docs.includes("Member weekly report pushes") &&
     docs.includes("Default-shared badcase and idea signals"),
@@ -278,28 +233,26 @@ check(
   "docs state Topic Group routing and layered merge",
   docs.includes("Topic Group keys") &&
     docs.includes("maximum depth L3") &&
-    docs.includes("source contribution stays a `proposal`") &&
-    docs.includes("usage/provenance links"),
-  "Product brief must state Topic Group key routing and proposal-based layered merge"
+    docs.includes("Accepted material can merge upward"),
+  "Product brief must state Topic Group key routing and layered merge"
 );
 
 check(
   "docs state signal-native feedback behavior",
   docs.includes("Signal-Native Feedback") &&
     docs.includes("Pull feedback events") &&
-    docs.includes("peer members can comment directly") &&
     docs.includes("Re-pushing a compiled output requires explicit member approval"),
   "Product brief must state signal-native feedback and bounded SPA pull/compile behavior"
 );
 
 check(
-  "docs state Topic Desk IA",
-  docs.includes("Topic Desk") &&
-    docs.includes("My Work") &&
-    docs.includes("Topic Review") &&
-    docs.includes("reports and signals") &&
-    docs.includes("feedback events, usage links, and provenance links"),
-  "Product brief must state the current Topic Desk IA"
+  "docs state PIC Synthesis Desk IA",
+  docs.includes("PIC Synthesis Desk") &&
+    docs.includes("Signals") &&
+    docs.includes("source lane") &&
+    docs.includes("Feedback") &&
+    docs.includes("tracking lens"),
+  "Product brief must state the user-story-led PIC Synthesis Desk IA"
 );
 
 check(

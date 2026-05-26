@@ -3,14 +3,12 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AUTH_SESSION_STORAGE_KEY } from "./auth";
-import { feedbacks, pushes, topicGroups } from "./data";
 import { LANGUAGE_STORAGE_KEY } from "./i18n";
-import type { Push, TopicContributor } from "./types";
 
 const originalClipboard = navigator.clipboard;
 
-function renderPortal(path = "/shopeepay?mock=email", options: { preserveStorage?: boolean } = {}) {
-  if (!options.preserveStorage) window.localStorage.clear();
+function renderPortal(path = "/shopeepay?mock=email") {
+  window.localStorage.clear();
   window.history.replaceState(null, "", path);
   return {
     user: userEvent.setup(),
@@ -58,96 +56,14 @@ function getDocsEntryButton() {
   return button as HTMLElement;
 }
 
-function getKnowledgeAuditEntryButton() {
-  const button = screen
-    .getAllByRole("button", { name: /Knowledge Audit/ })
-    .find((candidate: HTMLElement) => candidate.classList.contains("knowledge-audit-entry"));
-  expect(button).toBeDefined();
-  return button as HTMLElement;
-}
-
 function getDocsPreviewLink(expectedHref: string) {
   const link = screen.getAllByRole("link").find((candidate) => candidate.getAttribute("href") === expectedHref);
   expect(link).toBeDefined();
   return link as HTMLAnchorElement;
 }
 
-function makePortalPush(overrides: Partial<Push>): Push {
-  const sourceContributorKey = overrides.sourceContributorKey ?? "jenson";
-  const sourceDisplayName = overrides.sourceDisplayName ?? "Jenson";
-  const id = overrides.id ?? `push-${sourceContributorKey}`;
-  const now = "2026-05-25T10:00:00.000Z";
-  return {
-    id,
-    topicKey: "payment-processing",
-    sourceKind: "member",
-    sourceContributorKey,
-    sourceMemberKey: sourceContributorKey,
-    sourceDisplayName,
-    routeKey: `merge-t-payment-processing-${sourceContributorKey}`,
-    lane: "report",
-    title: `${sourceDisplayName} report`,
-    body: `${sourceDisplayName} report body`,
-    currentArtifact: {
-      markdown: `${sourceDisplayName} report body`,
-      html: `<section><h2>${sourceDisplayName} report</h2></section>`
-    },
-    revisions: [],
-    usageLinks: [],
-    provenanceChain: [],
-    createdAt: now,
-    updatedAt: now,
-    status: "proposal",
-    detailHtml: `<section><h2>${sourceDisplayName} report</h2></section>`,
-    ...overrides
-  };
-}
-
-function addPaymentProcessingContributor(contributor: TopicContributor) {
-  const paymentDomain = topicGroups.find((group) => group.key === "payment-processing");
-  expect(paymentDomain).toBeDefined();
-  paymentDomain?.contributors.push(contributor);
-}
-
-function addRefundsTopic() {
-  topicGroups.push({
-    id: "topic-payment-processing-refunds",
-    productLineKey: "shopeepay",
-    key: "payment-processing.refunds",
-    name: "Refunds",
-    level: "L2",
-    parentKey: "payment-processing",
-    theme: "Refund reliability",
-    metrics: [],
-    pic: "Jenson",
-    memberCount: 1,
-    contributors: [
-      {
-        id: "pic-payment-processing-refunds-jenson",
-        key: "jenson",
-        name: "Jenson",
-        email: "Jenson@shopee.com",
-        role: "pic",
-        active: true
-      }
-    ],
-    description: "Refund handling and customer recovery.",
-    cadence: "weekly",
-    lifecycleStatus: "ongoing",
-    inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
-  });
-}
-
 describe("Merge Portal App", () => {
   afterEach(() => {
-    pushes.splice(0, pushes.length);
-    feedbacks.splice(0, feedbacks.length);
-    const paymentDomain = topicGroups.find((group) => group.key === "payment-processing");
-    if (paymentDomain) {
-      paymentDomain.contributors = paymentDomain.contributors.filter((contributor) => contributor.id !== "member-payment-processing-tara");
-    }
-    const refundsIndex = topicGroups.findIndex((group) => group.id === "topic-payment-processing-refunds");
-    if (refundsIndex >= 0) topicGroups.splice(refundsIndex, 1);
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
     Object.defineProperty(navigator, "clipboard", {
@@ -198,206 +114,6 @@ describe("Merge Portal App", () => {
     expect(screen.getAllByText("Payment Processing").length).toBeGreaterThan(0);
     expect(screen.getByText("No reports in this Topic yet")).toBeInTheDocument();
     expect(screen.getByLabelText("Compiled Report Draft")).toHaveValue("");
-  });
-
-  it("opens Super Admin directly from the product-line deep link", async () => {
-    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com");
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Super Admin" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Product line admin context")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New Domain" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { level: 1, name: "Topic Desk" })).not.toBeInTheDocument();
-    expect(window.location.pathname).toBe("/shopeepay/super-admin");
-  });
-
-  it("opens Topic Setup directly from the product-line deep link", async () => {
-    renderPortal("/shopeepay/topic-setup?mock=qihang.feng@shopee.com");
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Topic Setup" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 2, name: "Topic Group" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "New Topic" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { level: 1, name: "Topic Desk" })).not.toBeInTheDocument();
-    expect(window.location.pathname).toBe("/shopeepay/topic-setup");
-  });
-
-  it("persists a newly-created Domain across a reload", async () => {
-    const { user, unmount } = renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com");
-
-    await user.click(screen.getByRole("button", { name: "New Domain" }));
-    expect(await screen.findByRole("heading", { level: 2, name: "New Domain" })).toBeInTheDocument();
-    unmount();
-
-    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com", { preserveStorage: true });
-
-    expect((await screen.findAllByText("New Domain")).length).toBeGreaterThan(1);
-    expect(window.location.pathname).toBe("/shopeepay/super-admin");
-  });
-
-  it("falls back to seeded Topic groups when persisted setup cache is invalid", async () => {
-    window.localStorage.setItem("merge-portal.topicGroups.v1", "{not valid json");
-
-    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com", { preserveStorage: true });
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Super Admin" })).toBeInTheDocument();
-    expect(screen.getAllByText("Payment Processing").length).toBeGreaterThan(0);
-    expect(screen.queryByText("{not valid json")).not.toBeInTheDocument();
-  });
-
-  it("merges stored Topic setup overrides with newer seeded Domains", async () => {
-    const storedPaymentProcessing = {
-      ...topicGroups.find((group) => group.key === "payment-processing"),
-      name: "Payment Processing Local Override"
-    };
-    window.localStorage.setItem("merge-portal.topicGroups.v1", JSON.stringify([storedPaymentProcessing]));
-
-    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com", { preserveStorage: true });
-
-    expect(await screen.findByText("Payment Processing Local Override")).toBeInTheDocument();
-    expect(screen.getByText("Acquire Services")).toBeInTheDocument();
-  });
-
-  it("does not claim Topic setup was saved when browser persistence fails", async () => {
-    const originalSetItem = Storage.prototype.setItem;
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function setItem(this: Storage, key: string, value: string) {
-      if (key === "merge-portal.topicGroups.v1") {
-        throw new DOMException("Quota exceeded", "QuotaExceededError");
-      }
-      return originalSetItem.call(this, key, value);
-    });
-    const { user } = renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com");
-
-    await user.click(getTopicSelectButton(/Payment Processing/));
-    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
-    await user.clear(getAdminTextInput("Name"));
-    await user.type(getAdminTextInput("Name"), "Payment Processing Risk Ops");
-    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
-
-    expect(screen.getByText("Couldn't save Topic setup locally. Free browser storage or disable private browsing, then try again.")).toBeInTheDocument();
-    expect(screen.queryByText("Saved Topic Group settings")).not.toBeInTheDocument();
-  });
-
-  it("defaults Product line super admin to Topic Review and can narrow to My Work", async () => {
-    pushes.push(
-      makePortalPush({ id: "push-jenson", sourceContributorKey: "jenson", sourceDisplayName: "Jenson" }),
-      makePortalPush({ id: "push-ivy", sourceContributorKey: "ivy", sourceDisplayName: "Ivy" })
-    );
-    const { user } = renderPortal();
-
-    expect(screen.getByRole("button", { name: "Topic Review" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Jenson report")).toBeInTheDocument();
-    expect(screen.getByText("Ivy report")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "My Work" }));
-
-    expect(screen.queryByText("Jenson report")).not.toBeInTheDocument();
-    expect(screen.queryByText("Ivy report")).not.toBeInTheDocument();
-    expect(screen.getByText("No reports in My Work yet")).toBeInTheDocument();
-  });
-
-  it("defaults a Topic member to My Work and lets them open Topic Review", async () => {
-    addPaymentProcessingContributor({
-      id: "member-payment-processing-tara",
-      key: "tara",
-      name: "Tara",
-      email: "tara@shopee.com",
-      role: "member",
-      active: true
-    });
-    pushes.push(
-      makePortalPush({ id: "push-tara", sourceContributorKey: "tara", sourceDisplayName: "Tara" }),
-      makePortalPush({ id: "push-jenson", sourceContributorKey: "jenson", sourceDisplayName: "Jenson" })
-    );
-    const { user } = renderPortal("/shopeepay?mock=tara@shopee.com");
-
-    expect(screen.getByRole("button", { name: "My Work" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByText("Tara report")).toBeInTheDocument();
-    expect(screen.queryByText("Jenson report")).not.toBeInTheDocument();
-    expect(screen.getByText("Tara")).toBeInTheDocument();
-    expect(screen.getByText("Member")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Topic Review" }));
-
-    expect(screen.getByText("Tara report")).toBeInTheDocument();
-    expect(screen.getByText("Jenson report")).toBeInTheDocument();
-  });
-
-  it("records Merge Up as usage feedback while keeping the contribution as proposal", async () => {
-    addRefundsTopic();
-    pushes.push(
-      makePortalPush({
-        id: "push-refunds-report",
-        topicKey: "payment-processing.refunds",
-        title: "Refunds weekly report",
-        sourceContributorKey: "jenson",
-        sourceDisplayName: "Jenson"
-      })
-    );
-    const { user } = renderPortal();
-
-    await user.selectOptions(getTopicScopeSelect(), "payment-processing.refunds");
-    await user.click(screen.getByRole("button", { name: /Refunds weekly report/ }));
-
-    expect(screen.getByText("Proposal")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Merge Up" }));
-
-    expect(screen.getByText("Proposal")).toBeInTheDocument();
-    expect(screen.getByText("Merged upward to parent Topic.")).toBeInTheDocument();
-  });
-
-  it("lets the source contributor directly revise their own signal text", async () => {
-    addPaymentProcessingContributor({
-      id: "member-payment-processing-tara",
-      key: "tara",
-      name: "Tara",
-      email: "tara@shopee.com",
-      role: "member",
-      active: true
-    });
-    pushes.push(
-      makePortalPush({
-        id: "push-tara-signal",
-        sourceContributorKey: "tara",
-        sourceDisplayName: "Tara",
-        lane: "signal",
-        signalKind: "idea",
-        title: "Tara signal",
-        body: "Original signal body",
-        currentArtifact: { markdown: "Original signal body", html: "<article>Original signal body</article>" },
-        detailHtml: "<article>Original signal body</article>"
-      })
-    );
-    const { user } = renderPortal("/shopeepay?mock=tara@shopee.com");
-
-    await user.click(screen.getByRole("tab", { name: /Signals/ }));
-    await user.click(screen.getByRole("button", { name: /Tara signal/ }));
-    const editor = screen.getByLabelText("Edit signal text");
-    await user.clear(editor);
-    await user.type(editor, "Updated signal body");
-    await user.click(screen.getByRole("button", { name: "Save revision" }));
-
-    expect(screen.getAllByText("Updated signal body").length).toBeGreaterThan(0);
-    expect(screen.getByText("1 revision")).toBeInTheDocument();
-  });
-
-  it("lets a member leave quick feedback on a peer contribution", async () => {
-    addPaymentProcessingContributor({
-      id: "member-payment-processing-tara",
-      key: "tara",
-      name: "Tara",
-      email: "tara@shopee.com",
-      role: "member",
-      active: true
-    });
-    pushes.push(makePortalPush({ id: "push-jenson-peer", sourceContributorKey: "jenson", sourceDisplayName: "Jenson" }));
-    const { user } = renderPortal("/shopeepay?mock=tara@shopee.com");
-
-    await user.click(screen.getByRole("button", { name: "Topic Review" }));
-    await user.click(screen.getByRole("button", { name: /Jenson report/ }));
-    await user.click(screen.getByRole("button", { name: "Interesting" }));
-
-    expect(screen.getAllByText("Interesting").length).toBeGreaterThan(1);
-    expect(screen.getByText("Marked as interesting.")).toBeInTheDocument();
   });
 
   it("derives the DP product-line space from the URL path", async () => {
@@ -484,7 +200,7 @@ describe("Merge Portal App", () => {
     expect(screen.queryByText("acquire-services.new-topic")).not.toBeInTheDocument();
   });
 
-  it("opens Reports as a top-level product-line reader surface with published report knowledge status", async () => {
+  it("opens Reports as a top-level product-line reader surface with no published reports yet", async () => {
     const { user } = renderPortal();
 
     await user.click(getReportsEntryButton());
@@ -493,117 +209,8 @@ describe("Merge Portal App", () => {
     expect(window.location.pathname).toBe("/shopeepay/reports");
     expect(screen.getByRole("table", { name: "Recent 100 reports" })).toBeInTheDocument();
     expect(screen.getByText("Topic directory")).toBeInTheDocument();
-    expect(screen.getByText("Payment Processing Weekly Report")).toBeInTheDocument();
-    expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("button", { name: "Start knowledge distillation" }).length).toBeGreaterThan(0);
-  });
-
-  it("lets a Topic PIC see a weekly report with async Git submit queued", async () => {
-    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com");
-
-    await user.click(getReportsEntryButton());
-
-    expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
-    expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
-    expect(screen.getAllByRole("button", { name: "Start knowledge distillation" }).length).toBeGreaterThan(0);
-  });
-
-  it("keeps published report visible while Git submit is only queued", async () => {
-    renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
-
-    expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
-    expect(screen.getAllByText("Git sync queued").length).toBeGreaterThan(0);
-    expect(screen.queryByText(/Git commit required|需要 Git commit 成功/i)).not.toBeInTheDocument();
-  });
-
-  it("shows Git submit tasks in the Domain Knowledge Audit page", async () => {
-    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com");
-
-    await user.click(getKnowledgeAuditEntryButton());
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Knowledge Audit" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "Knowledge distillation prompt config" })).toBeInTheDocument();
-    expect(screen.getByText("Prompt version v1")).toBeInTheDocument();
-    expect((screen.getByLabelText("Distillation prompt") as HTMLTextAreaElement).value).toContain("manual PIC action");
-    expect(screen.getByText("git_submit_report")).toBeInTheDocument();
-    expect(screen.getByText(/topics\/payment-processing\/history\/2026-W21\/report\.md/)).toBeInTheDocument();
-  });
-
-  it("saves distillation prompt config and uses the new version for later sessions", async () => {
-    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com");
-
-    await user.click(getKnowledgeAuditEntryButton());
-    const promptInput = await screen.findByLabelText("Distillation prompt");
-    await user.clear(promptInput);
-    await user.type(promptInput, "Manual scan prompt for payment incidents.");
-    await user.click(screen.getByRole("button", { name: "Save prompt config" }));
-
-    expect(screen.getByText("Prompt config saved")).toBeInTheDocument();
-    expect(screen.getByText("Prompt version v2")).toBeInTheDocument();
-
-    await user.click(getReportsEntryButton());
-    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
-    await user.click(startButtons[0]);
-
-    expect(await screen.findByText("Used prompt v2")).toBeInTheDocument();
-  });
-
-  it("lets Domain PIC retry a failed Git submit task without unpublishing the report", async () => {
-    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com&forceFailedGitTask=1");
-
-    await user.click(getKnowledgeAuditEntryButton());
-    await user.click(await screen.findByRole("button", { name: "Retry Git submit" }));
-
-    expect(screen.getByText("Git submit re-queued")).toBeInTheDocument();
-    await user.click(getReportsEntryButton());
-    expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
-  });
-
-  it("starts manual Topic knowledge distillation from the report prompt", async () => {
-    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
-
-    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
-    await user.click(startButtons[0]);
-
-    expect(await screen.findByRole("heading", { level: 1, name: "Knowledge Audit" })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "Knowledge experience cards" })).toBeInTheDocument();
-    expect(screen.getAllByText(/Payment Processing Weekly Report knowledge card/i).length).toBeGreaterThan(0);
-    expect(screen.getByRole("button", { name: "Approve as Topic memory" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Nominate to Domain memory" })).toBeInTheDocument();
-  });
-
-  it("enqueues Topic memory Git submit only after PIC approval", async () => {
-    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
-
-    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
-    await user.click(startButtons[0]);
-    await user.click(await screen.findByRole("button", { name: "Approve as Topic memory" }));
-
-    expect(screen.getByText("git_submit_topic_memory")).toBeInTheDocument();
-    expect(screen.getAllByText(/current\/memory\.md/).length).toBeGreaterThan(0);
-  });
-
-  it("keeps nominated Domain memory pending until Domain PIC approves it", async () => {
-    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
-
-    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
-    await user.click(startButtons[0]);
-    await user.click(await screen.findByRole("button", { name: "Nominate to Domain memory" }));
-
-    expect(screen.getByText("Pending Domain memory candidate")).toBeInTheDocument();
-    expect(screen.queryByText("git_submit_domain_memory")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Approve Domain memory" }));
-
-    expect(screen.getByText("git_submit_domain_memory")).toBeInTheDocument();
-    expect(screen.getAllByText(/domain-memory\/current\.md/).length).toBeGreaterThan(0);
-  });
-
-  it("shows Domain PIC a warning for ongoing Topics without distillation for more than 30 days", async () => {
-    renderPortal("/shopeepay/knowledge-audit?mock=Jenson@shopee.com&now=2026-06-30T00:00:00.000Z");
-
-    expect((await screen.findAllByText("No knowledge distillation in 30 days")).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Payment Processing").length).toBeGreaterThan(0);
+    expect(screen.getByText("No published reports yet")).toBeInTheDocument();
+    expect(screen.getByText("No published report for this Topic yet")).toBeInTheDocument();
   });
 
   it("opens Docs as a product-line documentation directory with skill creation blueprints", async () => {
@@ -730,6 +337,7 @@ describe("Merge Portal App", () => {
     await waitFor(() => expect(screen.getByText("Metric value updated.")).toBeInTheDocument());
 
     await user.click(screen.getByRole("tab", { name: "Audit Log" }));
+
     expect(screen.getByRole("heading", { level: 3, name: "Audit Log" })).toBeInTheDocument();
     expect(screen.getAllByText("MAU").length).toBeGreaterThan(0);
     expect(screen.getByText("Metric value updated")).toBeInTheDocument();
@@ -821,55 +429,6 @@ describe("Merge Portal App", () => {
 
     expect(screen.getByText("Saved Topic Group settings")).toBeInTheDocument();
     expect(screen.getAllByDisplayValue("Data").length).toBeGreaterThan(0);
-  });
-
-  it("persists saved Topic setup, contributor route key, and report template across a reload", async () => {
-    const { user, unmount } = renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com");
-
-    await user.click(getTopicSelectButton(/Payment Processing/));
-    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
-    await user.clear(getAdminTextInput("Topic ID key"));
-    await user.type(getAdminTextInput("Topic ID key"), "payment-processing.risk-ops");
-    await user.clear(getAdminTextInput("Name"));
-    await user.type(getAdminTextInput("Name"), "Payment Processing Risk Ops");
-    await user.click(screen.getByRole("button", { name: "Add contributor" }));
-    await user.type(screen.getByLabelText("Member name"), "Risk Ops PIC");
-    await user.selectOptions(screen.getByLabelText("Member role"), "pic");
-
-    const uploadInput = screen.getByLabelText("Import PIC output template file") as HTMLInputElement;
-    const templateFile = new File(["Risk Ops Weekly\nSignals:\nDecisions:"], "risk-ops-template.md", {
-      type: "text/markdown"
-    });
-    await user.upload(uploadInput, templateFile);
-    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
-
-    expect(screen.getByText("Saved Topic Group settings")).toBeInTheDocument();
-    expect(screen.getByText("merge-t-payment-processing-risk-ops-risk-ops-pic")).toBeInTheDocument();
-    unmount();
-
-    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com", { preserveStorage: true });
-
-    expect(await screen.findByText("Payment Processing Risk Ops")).toBeInTheDocument();
-    await userEvent.click(getTopicSelectButton(/Payment Processing Risk Ops/));
-    expect(getAdminTextInput("Topic ID key")).toHaveValue("payment-processing.risk-ops");
-    expect(getAdminTextInput("Name")).toHaveValue("Payment Processing Risk Ops");
-    expect(screen.getByLabelText("Member name")).toHaveValue("Risk Ops PIC");
-    expect(screen.getByText("merge-t-payment-processing-risk-ops-risk-ops-pic")).toBeInTheDocument();
-    expect(screen.getByLabelText("PIC Output Template document text")).toHaveValue("Risk Ops Weekly\nSignals:\nDecisions:");
-    expect(screen.getByLabelText("PIC Output Template Markdown")).toHaveValue("# Risk Ops Weekly\n## Signals\n## Decisions");
-  });
-
-  it("keeps approved Topic memory Git task visible after returning to Knowledge Audit", async () => {
-    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
-
-    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
-    await user.click(startButtons[0]);
-    await user.click(await screen.findByRole("button", { name: "Approve as Topic memory" }));
-    await user.click(getReportsEntryButton());
-    await user.click(getKnowledgeAuditEntryButton());
-
-    expect(await screen.findByText("git_submit_topic_memory")).toBeInTheDocument();
-    expect(screen.getAllByText(/current\/memory\.md/).length).toBeGreaterThan(0);
   });
 
   it("switches languages while preserving Topic as an untranslated product term", async () => {

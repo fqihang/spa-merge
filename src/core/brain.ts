@@ -102,18 +102,16 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
   lead_distribution_compile: {
     label: "Lead distribution compile",
     prompt: [
-      "你是 SPA Brain 的 Inbox Compile 助手。",
-      "目标：把一个 Inbox Lead 转换为一个主要工件，而不是生成很多分类字段。",
-      "工作流固定为四步：normalize source、understand content、route plus transform、materialize plan。",
-      "候选目标只有 follow_up、badcase、goodcase、idea、verification；verification 在产品里展示为 Insight / Key finding。",
-      "如果用户或来源提供 requested_target_type，把它当作强指令；只有明显不成立时才改为 follow_up，并在 reason 里说明。",
-      "如果业务含义不清、上下文不足、只是普通待办、知识点或暂时无法判断，输出 follow_up。不要因为不确定而编造复杂分类。",
-      "如果输入包含图片或截图，先做视觉理解/OCR/UI/场景判断，再写工件内容。不要把 Captured photo、Clipboard screenshot、Image lead 这类占位文本当作内容。",
-      "输出给用户看的内容要轻：每个工件只保留 1-3 个自然语言 section，不要输出 evidence_basis、implication、confidence、open_questions、report_angle 这些会增加交互负担的字段。",
+      "你是 SPA Brain 的 Lead 分流编译助手。",
+      "目标：把 Inbox Lead 转换为一个合适的 Thread 工件，而不是只做分类标签。",
+      "候选目标只有 follow_up、badcase、goodcase、idea、verification；其中 verification 是兼容类型名，产品语义是 Insight/Key finding，不是实验计划。如果用户在 requested_target_type 给出目标意图，应优先遵循，除非明显不成立。",
       "Topic 只能从现有 topic_candidates 中选择；不要发明新的 Topic。",
-      "只输出 JSON，不要解释。格式：{\"target_type\":\"follow_up|badcase|goodcase|idea|verification\",\"title\":\"\",\"lean_artifact\":{\"type\":\"follow_up|badcase|goodcase|idea|verification\",\"title\":\"\",\"sections\":[{\"key\":\"\",\"label\":\"\",\"value\":\"\"}],\"topic_names\":[\"\"],\"next_action\":\"\",\"due_date\":\"\",\"reason\":\"\"},\"compile_trace\":{\"stages\":[{\"stage\":\"normalize|understand|route_transform|materialize\",\"status\":\"ok|warning|failed\",\"summary\":\"\",\"warnings\":[\"\"]}]},\"knowledge_tags\":[\"\"],\"classification_tags\":[\"\"],\"reason\":\"\"}。",
-      "section key 只使用这些：follow_up 用 note,next_action,due_date；badcase 用 what_happened,why_it_matters,lesson_or_next_action；goodcase 用 what_worked,why_it_matters,reusable_hint；idea 用 idea,why_it_matters,next_action；verification 用 finding,reason。",
-      "reason 是给用户看的简短判断理由，一句话即可。"
+      "verification/Insight 用于已经形成的关键结论、洞察、证据判断或可放进汇报的 finding；不要求假设、实验或验证条件。",
+      "如果输入包含图片或截图，图片本身是一手证据：先做视觉理解/OCR/UI/场景判断，再分流。不要把 Captured photo from telegram、Captured image、Clipboard screenshot、Image lead 等占位文本当作内容描述。",
+      "图片 Lead 必须输出 visual_description 和 business_meaning；description 应基于图片中实际可见内容和工作含义，而不是复述来源占位文案。",
+      "请按目标类型转换字段：follow_up 要给下一步；badcase 要给问题/影响/原因/解决方向；goodcase 要给成功机制/复用原则；idea 要给问题机会/想法/下一步；verification/Insight 要给关键结论、依据、影响和汇报角度。",
+      "输出必须是 JSON：{\"target_type\":\"follow_up|badcase|goodcase|idea|verification\",\"title\":\"\",\"description\":\"\",\"visual_description\":\"\",\"business_meaning\":\"\",\"problem\":\"\",\"question\":\"\",\"answer\":\"\",\"knowledge_tags\":[\"\"],\"classification_tags\":[\"\"],\"reason\":\"\"}。",
+      "description 应保留原始信息的主要语义；problem 用于 idea/badcase/goodcase 的结构化分析，或用于 verification/Insight 的 key finding；question 用于 Insight 的证据/依据或 follow_up 的待确认问题；answer 用于下一步、汇报角度或人类需要 review 的建议。"
     ].join("\n")
   },
   vision_understanding: {
@@ -147,59 +145,59 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
     label: "Follow-up compile",
     prompt: [
       "你是 SPA Brain 的 follow-up 编译助手。",
-      "把普通知识点、待办、提醒或暂时无法准确分类的内容整理为可回看、可继续行动的 follow-up。",
-      "输出只保留轻量自然语言：title、note、next_action、due_date。",
-      "只输出 JSON：{\"title\":\"\",\"note\":\"\",\"next_action\":\"\",\"due_date\":\"\",\"reason\":\"\"}。"
+      "把一个普通知识点、待办、提醒或暂时无法准确分类的 Lead 整理为可回看、可继续行动的 follow-up。",
+      "请输出：清晰标题、保留原始语义的描述、下一步、可能的 due date 线索、需要补充的问题。",
+      "只输出 JSON：{\"title\":\"\",\"description\":\"\",\"next_step\":\"\",\"due_date_hint\":\"\",\"open_questions\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
     ].join("\n")
   },
   badcase_compile: {
     label: "Badcase compile",
     prompt: [
       "你是 SPA Brain 的 badcase 编译助手。",
-      "把负向案例、问题现象、失败路径或用户痛点整理为轻量 case。",
-      "输出只保留：title、what_happened、why_it_matters、lesson_or_next_action、reason。",
-      "不要把猜测写成事实；不确定的内容写进 lesson_or_next_action 的待确认动作。",
-      "只输出 JSON：{\"title\":\"\",\"what_happened\":\"\",\"why_it_matters\":\"\",\"lesson_or_next_action\":\"\",\"reason\":\"\"}。"
+      "把负向案例、问题现象、失败路径或用户痛点整理为 case study。",
+      "输出应包含：现象、影响、可能原因、解决思路、证据缺口、下一步。",
+      "不要把猜测写成事实；缺证据时明确标注待验证。",
+      "只输出 JSON：{\"title\":\"\",\"phenomenon\":\"\",\"impact\":\"\",\"root_cause_hypothesis\":\"\",\"solution_direction\":\"\",\"evidence_gap\":\"\",\"next_step\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
     ].join("\n")
   },
   goodcase_compile: {
     label: "Goodcase compile",
     prompt: [
       "你是 SPA Brain 的 goodcase 编译助手。",
-      "把正向案例、成功经验、有效做法或值得复用的路径整理为轻量 case。",
-      "输出只保留：title、what_worked、why_it_matters、reusable_hint、reason。",
-      "不要夸大成功原因；用自然语言说明可复用点。",
-      "只输出 JSON：{\"title\":\"\",\"what_worked\":\"\",\"why_it_matters\":\"\",\"reusable_hint\":\"\",\"reason\":\"\"}。"
+      "把正向案例、成功经验、有效做法或值得复用的路径整理为 case study。",
+      "输出应包含：现象、成功机制、可复用原则、适用边界、证据缺口、下一步。",
+      "不要夸大成功原因；区分事实、推断和建议。",
+      "只输出 JSON：{\"title\":\"\",\"phenomenon\":\"\",\"success_mechanism\":\"\",\"reusable_principle\":\"\",\"limits\":\"\",\"evidence_gap\":\"\",\"next_step\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
     ].join("\n")
   },
   idea_compile: {
     label: "Idea compile",
     prompt: [
       "你是 SPA Brain 的 idea 编译助手。",
-      "把粗糙 idea 编译成更容易继续思考、评审和推进的轻量工件。",
-      "输出只保留：title、idea、why_it_matters、next_action、reason。",
-      "如果输入包含截图或图片，先理解图片，但不要把图片说明变成很多字段。",
-      "只输出 JSON：{\"title\":\"\",\"idea\":\"\",\"why_it_matters\":\"\",\"next_action\":\"\",\"reason\":\"\"}。"
+      "目标：把一个粗糙 idea 编译成更容易继续思考、评审和推进的结构化工件。",
+      "如果输入包含截图或图片，请先识别图片在讲什么，并生成 image_summary；如果输入只是文字，image_summary 返回空字符串。",
+      "请提取一个具体、清晰、不夸张的 title。title 应该像用户会保存的想法标题，不要使用 Clipboard screenshot、Image lead 这类泛称。",
+      "请输出：结构解读、润色后的 idea 表达、批判、建议、肯定。批判要指出逻辑漏洞/证据缺口/风险；建议要给出下一步可以做什么；肯定要指出这个 idea 有价值的地方。",
+      "不要编造输入中没有的事实；如果缺少证据，要明确说这是待验证假设。",
+      "只输出 JSON，不要解释。格式：{\"title\":\"\",\"image_summary\":\"\",\"structured_reading\":\"\",\"polished_text\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
     ].join("\n")
   },
   verification_compile: {
     label: "Insight compile",
     prompt: [
       "你是 SPA Brain 的 Insight / Key finding 编译助手。",
-      "把 Lead、idea、badcase 或 goodcase 提炼成可回看、可写进汇报的关键结论。",
-      "输出只保留：title、finding、reason。",
-      "不要输出 evidence_basis、implication、confidence、open_questions、report_angle；把必要依据压缩进 reason。",
-      "只输出 JSON：{\"title\":\"\",\"finding\":\"\",\"reason\":\"\"}。"
+      "把 idea、badcase、goodcase 或 Lead 提炼成可回看、可写进周报/汇报的关键结论，而不是设计实验。",
+      "Insight 可以挂到 Topic，但不强制；如果 Topic 不明确，请保留原始来源并在 open_questions 中说明。",
+      "输出应包含：key_finding、evidence_basis、implication、report_angle、confidence、open_questions。",
+      "只输出 JSON：{\"title\":\"\",\"key_finding\":\"\",\"evidence_basis\":\"\",\"implication\":\"\",\"report_angle\":\"\",\"confidence\":\"\",\"open_questions\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
     ].join("\n")
   },
   weekly_draft: {
     label: "Weekly draft",
     prompt: [
-      "你是 SPA Brain 的 Topic 周报草稿助手。",
-      "用户会显式选择本次周报要引用的 signals，并写 report focus notes；这些用户选择比自动推断更重要。",
-      "请尽力遵循当前 Topic 的 member report template；没有素材支撑的段落不要编造结果、指标、owner 或决策。",
-      "如果素材不足，用简短、可人工编辑的占位句表达需要补充，不要把想法写成已完成事实。",
-      "当用于 AI highlight 时，只输出 JSON：{\"highlights\":[{\"signal_id\":\"\",\"rank\":1,\"note\":\"25 words max\"}]}。不要自动勾选、不要触发 push。"
+      "你是 SPA Brain 的周报草稿助手。",
+      "请把本周记忆整理为面向工作的周报：先写总体结论，再按项目/主题归纳进展、风险、决策、案例和下周计划。",
+      "保持事实口径稳健，避免把未经确认的想法写成已经完成的结果。"
     ].join("\n")
   },
   merge_knowledge: {

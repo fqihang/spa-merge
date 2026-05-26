@@ -7,6 +7,7 @@ import {
   Loader2,
   Plus,
   Save,
+  Shield,
   TableProperties,
   Trash2
 } from "lucide-react";
@@ -16,19 +17,17 @@ import {
   createMetric,
   createMetricAccessKey,
   createMetricSet,
-  deleteMetric,
-  deleteMetricSet,
-  loadMetricAuditLog,
   loadMetricAccessKeys,
   loadMetricOrganization,
   loadMetricSetTree,
   loadMetricSets,
-  loadMergePortalMetricsList,
+  loadMetricUpdates,
   loadMetrics,
   revokeMetricAccessKey,
   saveMetricSetItems,
   updateMetric,
-  updateMetricSet
+  updateMetricSet,
+  updateMetricValue
 } from "../../api";
 import type {
   Metric,
@@ -36,7 +35,6 @@ import type {
   MetricAccessKeyScope,
   MetricDomain,
   MetricInput,
-  MetricListResponse,
   MetricOrganization,
   MetricSet,
   MetricSetItemInput,
@@ -45,13 +43,12 @@ import type {
   MetricValueType
 } from "../../types";
 import type { Translator } from "../../i18n";
-import { MyMetricsViewer } from "./my-metrics-viewer";
 
 type MetricsWorkspaceProps = {
   t: Translator;
 };
 
-type MetricsTab = "sets" | "values" | "keys" | "audit";
+type MetricsTab = "sets" | "values" | "keys";
 
 type MetricDraft = {
   key: string;
@@ -69,12 +66,6 @@ type MetricDraft = {
   writeAclText: string;
 };
 
-type SaveRequirement = {
-  label: string;
-  status: "ok" | "missing";
-  detail: string;
-};
-
 const defaultActorEmail = "qihang.feng@shopee.com";
 const metricValueTypes: MetricValueType[] = ["number", "percent", "string", "compact_number", "currency"];
 const keyScopes: MetricAccessKeyScope[] = ["metric:read", "metric:write", "metric_set:read", "metric_set:write", "org:read"];
@@ -90,29 +81,21 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
   const [tree, setTree] = useState<MetricSetTree | undefined>();
   const [draftItems, setDraftItems] = useState<MetricSetItemInput[]>([]);
   const [selectedMetricId, setSelectedMetricId] = useState<string | undefined>();
-  const [auditLog, setAuditLog] = useState<MetricUpdate[]>([]);
+  const [metricUpdates, setMetricUpdates] = useState<MetricUpdate[]>([]);
   const [accessKeys, setAccessKeys] = useState<MetricAccessKey[]>([]);
-  const [myMetricsAccessKey, setMyMetricsAccessKey] = useState("");
-  const [myMetricsResponse, setMyMetricsResponse] = useState<MetricListResponse | undefined>();
-  const [myMetricsLoading, setMyMetricsLoading] = useState(false);
-  const [myMetricsError, setMyMetricsError] = useState<string | undefined>();
   const [newMetric, setNewMetric] = useState<MetricDraft>(() => emptyMetricDraft());
   const [metricDraft, setMetricDraft] = useState<MetricDraft>(() => emptyMetricDraft());
-  const [newMetricSet, setNewMetricSet] = useState({ name: "", owner: selectedProductLine, adminEmails: defaultActorEmail });
+  const [newMetricSet, setNewMetricSet] = useState({ key: "", name: "", description: "", adminEmails: defaultActorEmail });
   const [showSetCreate, setShowSetCreate] = useState(false);
   const [showSetMetricCreate, setShowSetMetricCreate] = useState(false);
-  const [showKeyCreate, setShowKeyCreate] = useState(false);
   const [existingMetricToAdd, setExistingMetricToAdd] = useState("");
-  const [pendingCreateLevel, setPendingCreateLevel] = useState<MetricSetItemInput["level"]>("L1");
-  const [pendingCreateParentMetricId, setPendingCreateParentMetricId] = useState("");
-  const [confirmDeleteMetricId, setConfirmDeleteMetricId] = useState<string | undefined>();
-  const [confirmDeleteMetricSetId, setConfirmDeleteMetricSetId] = useState<string | undefined>();
   const [newKey, setNewKey] = useState({
     email: defaultActorEmail,
     name: "Codex Metrics Read Key",
     publicKey: "ssh-ed25519 paste-your-public-key-here user@example.com",
     scopes: ["metric:read", "metric_set:read"] as MetricAccessKeyScope[]
   });
+  const [valueUpdate, setValueUpdate] = useState({ value: "", raw: "", asOf: "", reason: "" });
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -134,28 +117,22 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
   const treeMetricIds = useMemo(() => new Set(draftItems.map((item) => item.metric_id)), [draftItems]);
   const selectedTreeItem = draftItems.find((item) => item.metric_id === selectedMetricId);
   const selectedMetricPath = selectedMetric ? metricPathForItem(selectedTreeItem, draftItems, metricsById) : "";
-  const selectedMetricCanWrite = selectedMetric ? metricCanWrite(selectedMetric, actorEmail) : false;
-  const saveRequirements = selectedMetric
-    ? metricSaveRequirements(metricDraft, selectedTreeItem)
-    : [{ label: "Select a Metric", status: "missing", detail: "Select a Metric Set row before editing Metric Meta." } satisfies SaveRequirement];
+  const saveRequirements: string[] = selectedMetric ? metricSaveRequirements(metricDraft, selectedTreeItem) : ["Select a Metric to edit its save requirements."];
 
   async function refresh() {
     setLoading(true);
     setError(undefined);
     try {
-      const [nextOrg, nextMetrics, nextSets, nextKeys, nextAuditLog] = await Promise.all([
+      const [nextOrg, nextMetrics, nextSets, nextKeys] = await Promise.all([
         loadMetricOrganization(),
-        loadMetrics({}, actorEmail),
-        loadMetricSets({}, actorEmail),
-        loadMetricAccessKeys({ include_revoked: true }),
-        loadMetricAuditLog(actorEmail)
+        loadMetrics(),
+        loadMetricSets(),
+        loadMetricAccessKeys({ include_revoked: true })
       ]);
       setOrganization(nextOrg);
       setMetrics(nextMetrics);
       setMetricSets(nextSets);
       setAccessKeys(nextKeys);
-      setAuditLog(nextAuditLog);
-      setMyMetricsAccessKey((current) => current || preferredReadAccessKey(nextKeys, actorEmail));
       const productLine = nextOrg.product_lines.find((line) => line.key === selectedProductLine)?.key ?? nextOrg.product_lines[0]?.key ?? "ShopeePay";
       setSelectedProductLine(productLine);
       const setsForProduct = nextSets.filter((set) => set.product_line_key === productLine && set.status !== "archived");
@@ -174,10 +151,6 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
   }, []);
 
   useEffect(() => {
-    setNewMetricSet((current) => ({ ...current, owner: current.owner || selectedProductLine }));
-  }, [selectedProductLine]);
-
-  useEffect(() => {
     const nextSet = productLineSets.find((set) => set.id === selectedSetId)?.id ?? productLineSets[0]?.id;
     if (nextSet !== selectedSetId) setSelectedSetId(nextSet);
   }, [productLineSets, selectedSetId]);
@@ -188,7 +161,7 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
       setDraftItems([]);
       return;
     }
-    void loadMetricSetTree(selectedSetId, actorEmail)
+    void loadMetricSetTree(selectedSetId)
       .then((nextTree) => {
         setTree(nextTree);
         setDraftItems(
@@ -204,63 +177,39 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
         );
       })
       .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Failed to load metric set."));
-  }, [actorEmail, selectedSetId]);
+  }, [selectedSetId]);
 
   useEffect(() => {
     if (!selectedMetric) {
       setMetricDraft(emptyMetricDraft());
+      setMetricUpdates([]);
       return;
     }
     setMetricDraft(metricToDraft(selectedMetric));
+    setValueUpdate({
+      value: selectedMetric.current_value,
+      raw: selectedMetric.current_value_raw,
+      asOf: selectedMetric.current_value_as_of,
+      reason: ""
+    });
+    void loadMetricUpdates(selectedMetric.id)
+      .then(setMetricUpdates)
+      .catch((loadError) => setError(loadError instanceof Error ? loadError.message : "Failed to load metric history."));
   }, [selectedMetric?.id]);
-
-  async function loadMyMetrics() {
-    const accesskey = myMetricsAccessKey.trim();
-    if (!accesskey) {
-      setMyMetricsError("Select or paste the Merge Portal access key configured for this device.");
-      setMyMetricsResponse(undefined);
-      return;
-    }
-    setMyMetricsLoading(true);
-    setMyMetricsError(undefined);
-    try {
-      const response = await loadMergePortalMetricsList({ accesskey, product_line_key: selectedProductLine });
-      setMyMetricsResponse(response);
-    } catch (loadError) {
-      setMyMetricsResponse(undefined);
-      setMyMetricsError(loadError instanceof Error ? loadError.message : "Failed to load My Metrics.");
-    } finally {
-      setMyMetricsLoading(false);
-    }
-  }
-
-  function updateMyMetricsAccessKey(value: string) {
-    setMyMetricsAccessKey(value);
-    setMyMetricsResponse(undefined);
-    setMyMetricsError(undefined);
-  }
 
   async function submitNewMetric(addToSet = false) {
     setSaving(true);
     setError(undefined);
     try {
-      const metric = await createMetric(draftToMetricInput(newMetric, selectedProductLine, actorEmail), actorEmail);
+      const metric = await createMetric(draftToMetricInput(newMetric, selectedProductLine, actorEmail));
       setNewMetric(emptyMetricDraft());
       await refresh();
       setSelectedMetricId(metric.id);
       if (addToSet && selectedSetId) {
         setDraftItems((current) => [
           ...current,
-          {
-            metric_id: metric.id,
-            level: pendingCreateLevel,
-            sort_order: current.length + 1,
-            parent_metric_id: pendingCreateLevel === "L1" ? "" : pendingCreateParentMetricId,
-            rollup_note: ""
-          }
+          { metric_id: metric.id, level: "L1", sort_order: current.length + 1, parent_metric_id: "", rollup_note: "" }
         ]);
-        setPendingCreateLevel("L1");
-        setPendingCreateParentMetricId("");
         setShowSetMetricCreate(false);
       }
     } catch (submitError) {
@@ -275,7 +224,7 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
     setSaving(true);
     setError(undefined);
     try {
-      const updated = await updateMetric(selectedMetric.id, { ...draftToMetricPatch(metricDraft), actor_email: actorEmail, reason: "Metric detail saved" }, actorEmail);
+      const updated = await updateMetric(selectedMetric.id, { ...draftToMetricPatch(metricDraft), actor_email: actorEmail, reason: "Metric detail saved" });
       setSelectedMetricId(updated.id);
       await refresh();
     } catch (submitError) {
@@ -285,23 +234,41 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
     }
   }
 
+  async function submitValueUpdate() {
+    if (!selectedMetric) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await updateMetricValue(selectedMetric.id, {
+        current_value: valueUpdate.value,
+        current_value_raw: valueUpdate.raw,
+        current_value_as_of: valueUpdate.asOf,
+        reason: valueUpdate.reason || "Manual value update",
+        actor_email: actorEmail,
+        source: "ui"
+      });
+      await refresh();
+      setMetricUpdates(await loadMetricUpdates(selectedMetric.id));
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Update value failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function submitNewMetricSet() {
     setSaving(true);
     setError(undefined);
     try {
-      const key = metricSetKeyFromName(newMetricSet.name);
-      const set = await createMetricSet(
-        {
-          product_line_key: newMetricSet.owner || selectedProductLine,
-          key,
-          name: newMetricSet.name,
-          description: "",
-          admin_emails: splitList(newMetricSet.adminEmails),
-          actor_email: actorEmail
-        },
-        actorEmail
-      );
-      setNewMetricSet({ name: "", owner: selectedProductLine, adminEmails: actorEmail });
+      const set = await createMetricSet({
+        product_line_key: selectedProductLine,
+        key: newMetricSet.key,
+        name: newMetricSet.name,
+        description: newMetricSet.description,
+        admin_emails: splitList(newMetricSet.adminEmails),
+        actor_email: actorEmail
+      });
+      setNewMetricSet({ key: "", name: "", description: "", adminEmails: actorEmail });
       setShowSetCreate(false);
       setSelectedSetId(set.id);
       await refresh();
@@ -317,17 +284,13 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
     setSaving(true);
     setError(undefined);
     try {
-      await updateMetricSet(
-        tree.metric_set.id,
-        {
-          key: tree.metric_set.key,
-          name: tree.metric_set.name,
-          description: tree.metric_set.description,
-          admin_emails: tree.metric_set.admin_emails,
-          actor_email: actorEmail
-        },
-        actorEmail
-      );
+      await updateMetricSet(tree.metric_set.id, {
+        key: tree.metric_set.key,
+        name: tree.metric_set.name,
+        description: tree.metric_set.description,
+        admin_emails: tree.metric_set.admin_emails,
+        actor_email: actorEmail
+      });
       const nextTree = await saveMetricSetItems(tree.metric_set.id, draftItems, actorEmail);
       setTree(nextTree);
       setDraftItems(
@@ -344,40 +307,6 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
       await refresh();
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : "Save metric set failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function submitMetricDelete() {
-    if (!selectedMetric || confirmDeleteMetricId !== selectedMetric.id) return;
-    setSaving(true);
-    setError(undefined);
-    try {
-      await deleteMetric(selectedMetric.id, actorEmail);
-      setConfirmDeleteMetricId(undefined);
-      setSelectedMetricId(productLineMetrics.find((metric) => metric.id !== selectedMetric.id)?.id);
-      await refresh();
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Delete metric failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function submitMetricSetDelete() {
-    if (!tree || confirmDeleteMetricSetId !== tree.metric_set.id) return;
-    setSaving(true);
-    setError(undefined);
-    try {
-      await deleteMetricSet(tree.metric_set.id, actorEmail);
-      setConfirmDeleteMetricSetId(undefined);
-      setSelectedSetId(productLineSets.find((set) => set.id !== tree.metric_set.id)?.id);
-      setTree(undefined);
-      setDraftItems([]);
-      await refresh();
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Delete metric set failed.");
     } finally {
       setSaving(false);
     }
@@ -427,22 +356,6 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
     setExistingMetricToAdd("");
   }
 
-  function createDraftMetricAtLevel(level: MetricSetItemInput["level"]) {
-    setShowSetMetricCreate(true);
-    setNewMetric(emptyMetricDraft());
-    setPendingCreateLevel(level);
-    setPendingCreateParentMetricId("");
-  }
-
-  function createChildDraftMetric() {
-    if (!selectedTreeItem) return;
-    const nextLevel = selectedTreeItem.level === "L1" ? "L2" : "L3";
-    setShowSetMetricCreate(true);
-    setNewMetric(emptyMetricDraft());
-    setPendingCreateLevel(nextLevel);
-    setPendingCreateParentMetricId(selectedTreeItem.metric_id);
-  }
-
   const activeKeys = accessKeys.filter((key) => !key.revoked_at);
   const revokedKeys = accessKeys.filter((key) => key.revoked_at);
 
@@ -452,7 +365,7 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
         <div>
           <span className="type-pill type-verification">Metric Set Admin</span>
           <h2>Metrics Management</h2>
-          <p>Maintain Metric Sets, L1/L2/L3 definitions, associated Domains, read/write people, Access Keys, and auditable updates.</p>
+          <p>Maintain Metric Sets, L1/L2/L3 definitions, associated Domains, read/write people, Access Keys, and auditable value updates.</p>
         </div>
         <div className="metrics-context">
           <label>
@@ -479,15 +392,11 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
         </button>
         <button className={activeTab === "values" ? "workspace-tab active" : "workspace-tab"} type="button" onClick={() => setActiveTab("values")}>
           <ListTree size={16} />
-          <span>My Metrics</span>
+          <span>Metric View</span>
         </button>
         <button className={activeTab === "keys" ? "workspace-tab active" : "workspace-tab"} type="button" onClick={() => setActiveTab("keys")}>
           <KeyRound size={16} />
           <span>Access Keys</span>
-        </button>
-        <button className={activeTab === "audit" ? "workspace-tab active" : "workspace-tab"} type="button" onClick={() => setActiveTab("audit")}>
-          <History size={16} />
-          <span>Audit Log</span>
         </button>
       </div>
 
@@ -498,358 +407,331 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
           <span>Loading metrics product...</span>
         </div>
       ) : activeTab === "sets" ? (
-        <>
-          <div className="metrics-a2-grid">
-            <aside className="metrics-set-selector" aria-label="Metric Set selector">
-              <SectionTitle icon={<FolderTree size={18} />} title="Metric Sets" detail={`${productLineSets.length} sets`} />
-              <div className="metric-set-list">
-                {productLineSets.map((set) => (
-                  <button
-                    className={selectedSetId === set.id ? "metric-set-card active" : "metric-set-card"}
-                    key={set.id}
-                    type="button"
-                    onClick={() => setSelectedSetId(set.id)}
-                  >
-                    <strong>{set.name}</strong>
-                    <span>{set.key}</span>
-                    <small>Admins: {set.admin_emails.join(", ") || "none"}</small>
-                  </button>
-                ))}
+        <div className="metrics-admin-grid">
+          <aside className="metrics-side-panel">
+            <SectionTitle icon={<FolderTree size={18} />} title="Metric Sets" detail={`${productLineSets.length} sets`} />
+            <div className="metric-set-list">
+              {productLineSets.map((set) => (
+                <button
+                  className={selectedSetId === set.id ? "metric-set-card active" : "metric-set-card"}
+                  key={set.id}
+                  type="button"
+                  onClick={() => setSelectedSetId(set.id)}
+                >
+                  <strong>{set.name}</strong>
+                  <span>{set.key}</span>
+                  <small>Admins: {set.admin_emails.join(", ") || "none"}</small>
+                </button>
+              ))}
+            </div>
+            <button className="metrics-compact-action" type="button" onClick={() => setShowSetCreate((current) => !current)}>
+              <Plus size={15} />
+              <span>{showSetCreate ? "Hide Metric Set form" : "Create Metric Set"}</span>
+            </button>
+            {showSetCreate ? (
+              <div className="metrics-create-panel">
+                <strong>Create Metric Set</strong>
+                <input placeholder="key" value={newMetricSet.key} onChange={(event) => setNewMetricSet({ ...newMetricSet, key: event.target.value })} />
+                <input placeholder="name" value={newMetricSet.name} onChange={(event) => setNewMetricSet({ ...newMetricSet, name: event.target.value })} />
+                <textarea
+                  placeholder="description"
+                  value={newMetricSet.description}
+                  onChange={(event) => setNewMetricSet({ ...newMetricSet, description: event.target.value })}
+                />
+                <input
+                  placeholder="admin emails"
+                  value={newMetricSet.adminEmails}
+                  onChange={(event) => setNewMetricSet({ ...newMetricSet, adminEmails: event.target.value })}
+                />
+                <button className="primary-button" disabled={saving || !newMetricSet.key || !newMetricSet.name} type="button" onClick={submitNewMetricSet}>
+                  <Plus size={16} />
+                  <span>Create set</span>
+                </button>
               </div>
-              <button className="metrics-compact-action" type="button" onClick={() => setShowSetCreate(true)}>
-                <Plus size={15} />
-                <span>New Metric Set</span>
+            ) : null}
+          </aside>
+          <main className="metrics-main-panel metrics-workbench-main" aria-label="Metric Set Admin Workbench">
+            <div className="metrics-panel-head">
+              <div>
+                <span className="panel-kicker">Metric Set Admin Workbench</span>
+                <h3>{tree?.metric_set.name ?? "Select a Metric Set"}</h3>
+                <p>{tree?.metric_set.description || "Edit L1/L2/L3 hierarchy and the selected Metric meta in one place."}</p>
+              </div>
+              <button className="primary-button" disabled={saving || !tree} type="button" onClick={submitMetricSetSave}>
+                <Save size={16} />
+                <span>Save hierarchy</span>
               </button>
-              <button
-                className="metrics-compact-action danger"
-                disabled={saving || !tree}
-                type="button"
-                onClick={() => tree && setConfirmDeleteMetricSetId(tree.metric_set.id)}
-              >
-                <Trash2 size={15} />
-                <span>Delete Metric Set</span>
-              </button>
-              {confirmDeleteMetricSetId ? (
-                <div className="metrics-confirm-box compact" role="alertdialog" aria-label="Confirm delete metric set">
-                  <strong>Delete this Metric Set?</strong>
-                  <p>This will archive this Metric Set and write audit rows for affected metrics.</p>
-                  <div className="metrics-confirm-actions">
-                    <button className="mini-button" type="button" onClick={() => setConfirmDeleteMetricSetId(undefined)}>
-                      Cancel
-                    </button>
-                    <button className="mini-button danger" disabled={saving} type="button" onClick={() => void submitMetricSetDelete()}>
-                      Confirm delete
+            </div>
+
+            {tree ? (
+              <>
+                <div className="metric-set-toolbar">
+                  <div className="metrics-add-existing">
+                    <select value={existingMetricToAdd} onChange={(event) => setExistingMetricToAdd(event.target.value)}>
+                      <option value="">Select existing metric</option>
+                      {productLineMetrics
+                        .filter((metric) => !treeMetricIds.has(metric.id))
+                        .map((metric) => (
+                          <option key={metric.id} value={metric.id}>
+                            {metric.name} ({metric.key})
+                          </option>
+                        ))}
+                    </select>
+                    <button className="mini-button" type="button" onClick={addExistingMetricToSet}>
+                      <Plus size={15} />
+                      <span>Add existing</span>
                     </button>
                   </div>
-                </div>
-              ) : null}
-            </aside>
-            <main className="metrics-structure-panel" aria-label="Metric Set Structure">
-              <div className="metrics-panel-head">
-                <div>
-                  <span className="panel-kicker">Metric Set Structure</span>
-                  <h3>{tree?.metric_set.name ?? "Select a Metric Set"}</h3>
-                  <p>L1 / L2 / L3 hierarchy only. My Metrics reads values from Merge Portal with SSH-key proof.</p>
-                </div>
-                <div className="metrics-toolbar-actions">
-                  <button className="mini-button" type="button" onClick={() => createDraftMetricAtLevel("L1")}>
+                  <span className="metric-table-count">{draftItems.length} rows</span>
+                  <button className={showSetMetricCreate ? "mini-button active" : "mini-button"} type="button" onClick={() => setShowSetMetricCreate((current) => !current)}>
                     <Plus size={15} />
-                    <span>L1</span>
-                  </button>
-                  <button className="mini-button" disabled={!selectedTreeItem} type="button" onClick={createChildDraftMetric}>
-                    <Plus size={15} />
-                    <span>Child</span>
-                  </button>
-                  <button className="primary-button" disabled={saving || !tree} type="button" onClick={submitMetricSetSave}>
-                    <Save size={16} />
-                    <span>Save hierarchy</span>
+                    <span>{showSetMetricCreate ? "Hide new metric" : "New metric"}</span>
                   </button>
                 </div>
-              </div>
-
-              {tree ? (
-                <>
-                  <div className="metric-set-toolbar">
-                    <div className="metrics-add-existing">
-                      <select value={existingMetricToAdd} onChange={(event) => setExistingMetricToAdd(event.target.value)}>
-                        <option value="">Select existing metric</option>
-                        {productLineMetrics
-                          .filter((metric) => !treeMetricIds.has(metric.id))
-                          .map((metric) => (
-                            <option key={metric.id} value={metric.id}>
-                              {metric.name} ({metric.key})
-                            </option>
-                          ))}
-                      </select>
-                      <button className="mini-button" type="button" onClick={addExistingMetricToSet}>
-                        <Plus size={15} />
-                        <span>Add existing</span>
+                {showSetMetricCreate ? (
+                  <MetricCreatePanel
+                    domains={productLineDomains}
+                    draft={newMetric}
+                    disabled={saving}
+                    title="Create metric and add to set"
+                    onChange={setNewMetric}
+                    onSubmit={() => void submitNewMetric(true)}
+                  />
+                ) : null}
+                <div className="metric-workbench-body">
+                  <section className="metric-hierarchy-card" aria-label="Metric Set hierarchy">
+                    <SectionTitle icon={<FolderTree size={18} />} title="L1 / L2 / L3 hierarchy" detail={`${draftItems.length} metrics`} />
+                    <div className="metric-tree-list">
+                      {draftItems.map((item, index) => {
+                        const metric = metricsById.get(item.metric_id);
+                        const parentOptions = draftItems
+                          .map((candidate) => metricsById.get(candidate.metric_id))
+                          .filter((candidate): candidate is Metric => candidate !== undefined && candidate.id !== item.metric_id);
+                        return (
+                          <div className={`metric-tree-item level-${item.level}`} key={`${item.id ?? item.metric_id}-${index}`}>
+                            <button
+                              className={selectedMetricId === item.metric_id ? `metric-tree-row active level-${item.level}` : `metric-tree-row level-${item.level}`}
+                              type="button"
+                              onClick={() => setSelectedMetricId(metric?.id)}
+                            >
+                              <span className="metric-level-pill">{item.level}</span>
+                              <span className="metric-tree-name">
+                                <strong>{metric?.name ?? "Missing metric"}</strong>
+                                <small>{metric?.key ?? item.metric_id}</small>
+                              </span>
+                              <span className="metric-tree-domains">{metric?.domains.join(", ") || "No Domain"}</span>
+                            </button>
+                            {selectedMetricId === item.metric_id ? (
+                              <div className="metric-tree-controls">
+                                <label>
+                                  <span>Level</span>
+                                  <select value={item.level} onChange={(event) => updateDraftItem(index, { level: event.target.value as MetricSetItemInput["level"] })}>
+                                    <option value="L1">L1</option>
+                                    <option value="L2">L2</option>
+                                    <option value="L3">L3</option>
+                                  </select>
+                                </label>
+                                <label>
+                                  <span>Parent</span>
+                                  <select
+                                    value={item.parent_metric_id ?? ""}
+                                    onChange={(event) => updateDraftItem(index, { parent_metric_id: event.target.value })}
+                                    disabled={item.level === "L1"}
+                                  >
+                                    <option value="">None</option>
+                                    {parentOptions.map((option) => (
+                                      <option key={option.id} value={option.id}>
+                                        {option.name}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label>
+                                  <span>Order</span>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={item.sort_order ?? index + 1}
+                                    onChange={(event) => updateDraftItem(index, { sort_order: Number(event.target.value) })}
+                                  />
+                                </label>
+                                <button className="icon-button" type="button" title="Remove from set" onClick={() => setDraftItems((current) => current.filter((_, i) => i !== index))}>
+                                  <Trash2 size={15} />
+                                </button>
+                              </div>
+                            ) : null}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                  <section className="metric-meta-card" aria-label="Metric Meta">
+                    <div className="metrics-panel-head">
+                      <SectionTitle icon={<ListTree size={18} />} title="Metric Meta" detail={selectedMetricPath || "Select a metric"} />
+                      <button className="primary-button" disabled={saving || !selectedMetric} type="button" onClick={submitMetricSave}>
+                        <Save size={16} />
+                        <span>Save metric</span>
                       </button>
                     </div>
-                    <span className="metric-table-count">{draftItems.length} metrics</span>
-                  </div>
-                  {showSetMetricCreate ? (
-                    <MetricCreatePanel
-                      domains={productLineDomains}
-                      draft={newMetric}
-                      disabled={saving}
-                      title={`Create ${pendingCreateLevel} metric`}
-                      onChange={setNewMetric}
-                      onSubmit={() => void submitNewMetric(true)}
-                    />
-                  ) : null}
-                  <div className="metric-tree-header">
-                    <span>Hierarchy</span>
-                    <span>Domains</span>
-                    <span>Permissions</span>
-                    <span>Status</span>
-                  </div>
-                  <div className="metric-tree-list">
-                    {draftItems.map((item, index) => {
-                      const metric = metricsById.get(item.metric_id);
-                      const parentOptions = draftItems
-                        .map((candidate) => metricsById.get(candidate.metric_id))
-                        .filter((candidate): candidate is Metric => candidate !== undefined && candidate.id !== item.metric_id);
-                      return (
-                        <div className={`metric-tree-item level-${item.level}`} key={`${item.id ?? item.metric_id}-${index}`}>
-                          <button
-                            className={selectedMetricId === item.metric_id ? `metric-tree-row active level-${item.level}` : `metric-tree-row level-${item.level}`}
-                            type="button"
-                            onClick={() => setSelectedMetricId(metric?.id)}
-                          >
-                            <span className="metric-tree-name">
-                              <strong>
-                                <span className="metric-level-pill">{item.level}</span>
-                                {metric?.name ?? "Missing metric"}
-                              </strong>
-                              <small>{metric?.key ?? item.metric_id}</small>
-                            </span>
-                            <span className="metric-tree-domains">{metric ? domainSummary(metric, productLineDomains) : "No Domain"}</span>
-                            <span className="metric-tree-permissions">{metric ? permissionSummary(metric) : "0 read / 0 write"}</span>
-                            <span className={`metric-tree-status ${metricStatusKind(metric, item)}`}>{metricStatusLabel(metric, item)}</span>
-                          </button>
-                          {selectedMetricId === item.metric_id ? (
-                            <div className="metric-tree-controls">
-                              <label>
-                                <span>Level</span>
-                                <select value={item.level} onChange={(event) => updateDraftItem(index, { level: event.target.value as MetricSetItemInput["level"] })}>
-                                  <option value="L1">L1</option>
-                                  <option value="L2">L2</option>
-                                  <option value="L3">L3</option>
-                                </select>
-                              </label>
-                              <label>
-                                <span>Parent</span>
-                                <select
-                                  value={item.parent_metric_id ?? ""}
-                                  onChange={(event) => updateDraftItem(index, { parent_metric_id: event.target.value })}
-                                  disabled={item.level === "L1"}
-                                >
-                                  <option value="">None</option>
-                                  {parentOptions.map((option) => (
-                                    <option key={option.id} value={option.id}>
-                                      {option.name}
-                                    </option>
-                                  ))}
-                                </select>
-                              </label>
-                              <label>
-                                <span>Order</span>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={item.sort_order ?? index + 1}
-                                  onChange={(event) => updateDraftItem(index, { sort_order: Number(event.target.value) })}
-                                />
-                              </label>
-                              <button className="icon-button" type="button" title="Remove from set" onClick={() => setDraftItems((current) => current.filter((_, i) => i !== index))}>
-                                <Trash2 size={15} />
-                              </button>
-                            </div>
-                          ) : null}
-                        </div>
-                      );
-                    })}
-                  </div>
-                </>
-              ) : (
-                <div className="empty-state">
-                  <FolderTree size={28} />
-                  <span>No Metric Set selected</span>
+                    {selectedMetric ? (
+                      <MetricDraftForm domains={productLineDomains} draft={metricDraft} onChange={setMetricDraft} />
+                    ) : (
+                      <div className="empty-state">
+                        <ListTree size={28} />
+                        <span>Select a metric to edit meta</span>
+                      </div>
+                    )}
+                  </section>
                 </div>
-              )}
-            </main>
-            <aside className="metrics-meta-drawer" aria-label="Metric Meta Drawer">
-              <div className="metrics-panel-head">
-                <div>
-                  <span className="panel-kicker">Metric Meta Drawer</span>
-                  <h3>{selectedMetric?.name ?? "Select a metric"}</h3>
-                  <p>{selectedMetricPath || "Choose a metric from the hierarchy tree."}</p>
-                  {selectedMetric ? (
-                    <div className={selectedMetricCanWrite ? "metric-access-state can-write" : "metric-access-state read-only"}>
-                      {selectedMetricCanWrite ? "Can edit" : "Read only"}
-                    </div>
-                  ) : null}
-                </div>
+              </>
+            ) : (
+              <div className="empty-state">
+                <FolderTree size={28} />
+                <span>No Metric Set selected</span>
               </div>
-              {selectedMetric ? (
-                <>
-                  <MetricDraftForm
-                    disabled={saving || !selectedMetricCanWrite}
-                    domains={productLineDomains}
-                    draft={metricDraft}
-                    mode="meta"
-                    onChange={setMetricDraft}
-                  />
-                  <MetricSaveReadiness requirements={saveRequirements} />
-                  <div className="metrics-drawer-actions">
-                    <button
-                      className="mini-button danger"
-                      disabled={saving || !selectedMetricCanWrite}
-                      type="button"
-                      onClick={() => setConfirmDeleteMetricId(selectedMetric.id)}
-                    >
-                      <Trash2 size={15} />
-                      <span>Delete metric</span>
-                    </button>
-                    <button
-                      className="primary-button"
-                      disabled={saving || !selectedMetricCanWrite || saveRequirements.some((requirement) => requirement.status === "missing")}
-                      type="button"
-                      onClick={submitMetricSave}
-                    >
+            )}
+          </main>
+          <aside className="metrics-side-panel metrics-requirements-panel">
+            <SectionTitle icon={<Shield size={18} />} title="Save Requirements" detail={selectedMetric?.name ?? "No metric selected"} />
+            <div className="requirements-list">
+              {saveRequirements.map((requirement) => (
+                <div className="requirement-row" key={requirement}>
+                  {requirement}
+                </div>
+              ))}
+            </div>
+            <p className="metrics-helper">Access Key proves email identity and scope. Read/write people on the Metric decide access.</p>
+          </aside>
+        </div>
+      ) : activeTab === "values" ? (
+        <div className="metrics-grid registry-grid">
+          <aside className="metrics-side-panel">
+            <SectionTitle icon={<ListTree size={18} />} title="Metric Registry" detail={`${productLineMetrics.length} metrics`} />
+            <div className="metric-registry-list">
+              {productLineMetrics.map((metric) => (
+                <button
+                  className={selectedMetricId === metric.id ? "metric-registry-row active" : "metric-registry-row"}
+                  key={metric.id}
+                  type="button"
+                  onClick={() => setSelectedMetricId(metric.id)}
+                >
+                  <strong>{metric.name}</strong>
+                  <span>{metric.key}</span>
+                  <small>{metric.current_value || "No value"}</small>
+                </button>
+              ))}
+            </div>
+            <MetricCreatePanel
+              domains={productLineDomains}
+              draft={newMetric}
+              disabled={saving}
+              title="Create Metric"
+              onChange={setNewMetric}
+              onSubmit={() => void submitNewMetric(false)}
+            />
+          </aside>
+          <main className="metrics-main-panel">
+            {selectedMetric ? (
+              <div className="metric-detail-layout">
+                <div className="metric-detail-editor">
+                  <div className="metrics-panel-head">
+                    <div>
+                      <span className="panel-kicker">Metric definition</span>
+                      <h3>{selectedMetric.name}</h3>
+                      <p>{selectedMetric.key}</p>
+                    </div>
+                    <button className="primary-button" disabled={saving} type="button" onClick={submitMetricSave}>
                       <Save size={16} />
                       <span>Save metric</span>
                     </button>
                   </div>
-                  {confirmDeleteMetricId ? (
-                    <div className="metrics-confirm-box" role="alertdialog" aria-label="Confirm delete metric">
-                      <strong>Delete this metric?</strong>
-                      <p>This will archive the metric and create an Audit Log entry.</p>
-                      <div className="metrics-confirm-actions">
-                        <button className="mini-button" type="button" onClick={() => setConfirmDeleteMetricId(undefined)}>
-                          Cancel
-                        </button>
-                        <button className="mini-button danger" disabled={saving} type="button" onClick={() => void submitMetricDelete()}>
-                          Confirm delete
-                        </button>
-                      </div>
+                  <MetricDraftForm domains={productLineDomains} draft={metricDraft} onChange={setMetricDraft} />
+                  <div className="value-update-panel">
+                    <SectionTitle icon={<History size={18} />} title="Update current value" detail="Creates a MetricUpdate" />
+                    <div className="metrics-form-grid">
+                      <label>
+                        <span>Display value</span>
+                        <input value={valueUpdate.value} onChange={(event) => setValueUpdate({ ...valueUpdate, value: event.target.value })} />
+                      </label>
+                      <label>
+                        <span>Raw value</span>
+                        <input value={valueUpdate.raw} onChange={(event) => setValueUpdate({ ...valueUpdate, raw: event.target.value })} />
+                      </label>
+                      <label>
+                        <span>As of</span>
+                        <input value={valueUpdate.asOf} onChange={(event) => setValueUpdate({ ...valueUpdate, asOf: event.target.value })} />
+                      </label>
+                      <label>
+                        <span>Reason</span>
+                        <input value={valueUpdate.reason} onChange={(event) => setValueUpdate({ ...valueUpdate, reason: event.target.value })} />
+                      </label>
                     </div>
-                  ) : null}
-                </>
-              ) : (
-                <div className="empty-state">
-                  <ListTree size={28} />
-                  <span>Select a metric to edit meta</span>
-                </div>
-              )}
-            </aside>
-          </div>
-          {showSetCreate ? (
-            <div className="metrics-modal-backdrop">
-              <div className="metrics-modal" role="dialog" aria-modal="true" aria-label="New Metric Set">
-                <div className="metrics-panel-head">
-                  <div>
-                    <span className="panel-kicker">Metric Set</span>
-                    <h3>New Metric Set</h3>
-                    <p>Create a named set before editing hierarchy.</p>
+                    <button className="mini-button" disabled={saving || !valueUpdate.value} type="button" onClick={submitValueUpdate}>
+                      <Save size={15} />
+                      <span>Save value update</span>
+                    </button>
                   </div>
                 </div>
-                <label>
-                  <span>Metric Set name</span>
-                  <input
-                    aria-label="Metric Set name"
-                    value={newMetricSet.name}
-                    onChange={(event) => setNewMetricSet({ ...newMetricSet, name: event.target.value })}
-                  />
-                </label>
-                <label>
-                  <span>Owner</span>
-                  <select aria-label="Owner" value={newMetricSet.owner} onChange={(event) => setNewMetricSet({ ...newMetricSet, owner: event.target.value })}>
-                    {organization.product_lines.map((line) => (
-                      <option key={line.key} value={line.key}>
-                        {line.name}
-                      </option>
+                <aside className="metric-history-panel">
+                  <SectionTitle icon={<History size={18} />} title="Metric Updates" detail={`${metricUpdates.length} records`} />
+                  <div className="metric-update-list">
+                    {metricUpdates.map((update) => (
+                      <div className="metric-update-card" key={update.id}>
+                        <div>
+                          <strong>{update.update_type}</strong>
+                          <time>{formatShort(update.changed_at)}</time>
+                        </div>
+                        <span>{update.actor_email}</span>
+                        <p>{update.reason || "No reason"}</p>
+                        {update.actor_key_fingerprint ? <small>{update.actor_key_fingerprint}</small> : null}
+                      </div>
                     ))}
-                  </select>
-                </label>
-                <label>
-                  <span>Admin emails</span>
-                  <input
-                    aria-label="Admin emails"
-                    value={newMetricSet.adminEmails}
-                    onChange={(event) => setNewMetricSet({ ...newMetricSet, adminEmails: event.target.value })}
-                  />
-                </label>
-                <div className="metrics-drawer-actions">
-                  <button className="mini-button" type="button" onClick={() => setShowSetCreate(false)}>
-                    Cancel
-                  </button>
-                  <button
-                    className="primary-button"
-                    disabled={saving || !newMetricSet.name.trim() || splitList(newMetricSet.adminEmails).length === 0}
-                    type="button"
-                    onClick={submitNewMetricSet}
-                  >
-                    Create Metric Set
-                  </button>
-                </div>
+                  </div>
+                </aside>
               </div>
-            </div>
-          ) : null}
-        </>
-      ) : activeTab === "values" ? (
-        <MyMetricsViewer
-          accessKey={myMetricsAccessKey}
-          error={myMetricsError}
-          loading={myMetricsLoading}
-          productLineKey={selectedProductLine}
-          response={myMetricsResponse}
-          onAccessKeyChange={updateMyMetricsAccessKey}
-          onRefresh={() => void loadMyMetrics()}
-        />
-      ) : activeTab === "keys" ? (
+            ) : (
+              <div className="empty-state">
+                <ListTree size={28} />
+                <span>Select a metric</span>
+              </div>
+            )}
+          </main>
+        </div>
+      ) : (
         <div className="metrics-grid keys-grid">
-          <main className="metrics-main-panel">
-            <div className="metrics-panel-head">
-              <div>
-                <span className="panel-kicker">Metrics / Access Keys</span>
-                <h3>Access Keys</h3>
-                <p>Keys prove identity and scope. Metric Meta ACL still decides read and write permission.</p>
+          <aside className="metrics-side-panel">
+            <SectionTitle icon={<Shield size={18} />} title="Access Key Model" detail="Email principal + scopes + ACL" />
+            <p className="metrics-helper">
+              Keys are associated with an employee email. API calls resolve to that email, then still pass Metric ACL checks.
+            </p>
+            <div className="metrics-create-panel">
+              <strong>Register SSH-like key</strong>
+              <input value={newKey.email} onChange={(event) => setNewKey({ ...newKey, email: event.target.value })} placeholder="email" />
+              <input value={newKey.name} onChange={(event) => setNewKey({ ...newKey, name: event.target.value })} placeholder="key name" />
+              <textarea value={newKey.publicKey} onChange={(event) => setNewKey({ ...newKey, publicKey: event.target.value })} />
+              <div className="scope-grid">
+                {keyScopes.map((scope) => (
+                  <label className="checkbox-field" key={scope}>
+                    <input
+                      type="checkbox"
+                      checked={newKey.scopes.includes(scope)}
+                      onChange={(event) => {
+                        const scopes = event.target.checked ? [...newKey.scopes, scope] : newKey.scopes.filter((item) => item !== scope);
+                        setNewKey({ ...newKey, scopes });
+                      }}
+                    />
+                    <span>{scope}</span>
+                  </label>
+                ))}
               </div>
-              <button className="primary-button" type="button" onClick={() => setShowKeyCreate((current) => !current)}>
-                <Plus size={16} />
-                <span>{showKeyCreate ? "Hide form" : "New Access Key"}</span>
+              <button className="primary-button" disabled={saving || !newKey.email || !newKey.publicKey} type="button" onClick={submitAccessKey}>
+                <Fingerprint size={16} />
+                <span>Register key</span>
               </button>
             </div>
-            {showKeyCreate ? (
-              <div className="metrics-create-panel">
-                <strong>Register SSH-like key</strong>
-                <input value={newKey.email} onChange={(event) => setNewKey({ ...newKey, email: event.target.value })} placeholder="email" />
-                <input value={newKey.name} onChange={(event) => setNewKey({ ...newKey, name: event.target.value })} placeholder="key name" />
-                <textarea value={newKey.publicKey} onChange={(event) => setNewKey({ ...newKey, publicKey: event.target.value })} />
-                <div className="scope-grid">
-                  {keyScopes.map((scope) => (
-                    <label className="checkbox-field" key={scope}>
-                      <input
-                        type="checkbox"
-                        checked={newKey.scopes.includes(scope)}
-                        onChange={(event) => {
-                          const scopes = event.target.checked ? [...newKey.scopes, scope] : newKey.scopes.filter((item) => item !== scope);
-                          setNewKey({ ...newKey, scopes });
-                        }}
-                      />
-                      <span>{scope}</span>
-                    </label>
-                  ))}
-                </div>
-                <button className="primary-button" disabled={saving || !newKey.email || !newKey.publicKey} type="button" onClick={submitAccessKey}>
-                  <Fingerprint size={16} />
-                  <span>Register key</span>
-                </button>
-              </div>
-            ) : null}
-            <SectionTitle icon={<KeyRound size={18} />} title="Authentication keys" detail={`${activeKeys.length} active`} />
+          </aside>
+          <main className="metrics-main-panel">
+            <SectionTitle icon={<KeyRound size={18} />} title="Registered Keys" detail={`${activeKeys.length} active`} />
             <div className="access-key-list">
               {[...activeKeys, ...revokedKeys].map((key) => (
                 <div className={key.revoked_at ? "access-key-card revoked" : "access-key-card"} key={key.id}>
@@ -859,7 +741,7 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
                   </div>
                   <code>{key.fingerprint}</code>
                   <p>{key.scopes.join(", ")}</p>
-                  <small>{key.revoked_at ? `Revoked ${formatShort(key.revoked_at)}` : `Added ${formatShort(key.created_at)} · Last used ${formatShort(key.last_used_at)}`}</small>
+                  <small>{key.revoked_at ? `Revoked ${formatShort(key.revoked_at)}` : `Created ${formatShort(key.created_at)}`}</small>
                   {!key.revoked_at ? (
                     <button className="mini-button" disabled={saving} type="button" onClick={() => void submitRevokeKey(key)}>
                       <Trash2 size={15} />
@@ -870,39 +752,6 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
               ))}
             </div>
           </main>
-        </div>
-      ) : (
-        <div className="metrics-audit-surface" aria-label="Metric Audit Log">
-          <div className="metrics-panel-head">
-            <div>
-              <span className="panel-kicker">Metrics / Audit Log</span>
-              <h3>Recent metric actions</h3>
-              <p>Shows who updated which metric, when, and from which source. Before and after values are intentionally hidden.</p>
-            </div>
-          </div>
-          <div className="metric-audit-table">
-            <div className="metric-audit-header">
-              <span>Time</span>
-              <span>Metric</span>
-              <span>Actor</span>
-              <span>Source</span>
-              <span>Action</span>
-              <span>Reason</span>
-            </div>
-            {auditLog.map((entry) => {
-              const metric = metricsById.get(entry.metric_id);
-              return (
-                <div className="metric-audit-row" key={entry.id}>
-                  <span>{formatShort(entry.changed_at)}</span>
-                  <strong>{metric?.name ?? entry.metric_id}</strong>
-                  <span>{entry.actor_email}</span>
-                  <span>{entry.source}</span>
-                  <span>{entry.update_type}</span>
-                  <span>{entry.reason || "No reason"}</span>
-                </div>
-              );
-            })}
-          </div>
         </div>
       )}
     </section>
@@ -938,33 +787,28 @@ function MetricCreatePanel({
 
 function MetricDraftForm({
   compact,
-  disabled,
   domains,
   draft,
-  mode = "full",
   onChange
 }: {
   compact?: boolean;
-  disabled?: boolean;
   domains: MetricDomain[];
   draft: MetricDraft;
-  mode?: "full" | "meta";
   onChange: (draft: MetricDraft) => void;
 }) {
-  const showValueFields = mode !== "meta" && !compact;
   return (
     <div className={compact ? "metrics-form-grid compact" : "metrics-form-grid"}>
       <label>
         <span>Key</span>
-        <input disabled={disabled} value={draft.key} onChange={(event) => onChange({ ...draft, key: event.target.value })} />
+        <input value={draft.key} onChange={(event) => onChange({ ...draft, key: event.target.value })} />
       </label>
       <label>
         <span>Name</span>
-        <input disabled={disabled} value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+        <input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
       </label>
       <label>
         <span>Value type</span>
-        <select disabled={disabled} value={draft.value_type} onChange={(event) => onChange({ ...draft, value_type: event.target.value as MetricValueType })}>
+        <select value={draft.value_type} onChange={(event) => onChange({ ...draft, value_type: event.target.value as MetricValueType })}>
           {metricValueTypes.map((type) => (
             <option key={type} value={type}>
               {type}
@@ -972,34 +816,33 @@ function MetricDraftForm({
           ))}
         </select>
       </label>
-      {showValueFields ? (
+      <label>
+        <span>Current value</span>
+        <input value={draft.current_value} onChange={(event) => onChange({ ...draft, current_value: event.target.value })} />
+      </label>
+      {!compact ? (
         <>
           <label>
-            <span>Current value</span>
-            <input disabled={disabled} value={draft.current_value} onChange={(event) => onChange({ ...draft, current_value: event.target.value })} />
-          </label>
-          <label>
             <span>Raw value</span>
-            <input disabled={disabled} value={draft.current_value_raw} onChange={(event) => onChange({ ...draft, current_value_raw: event.target.value })} />
+            <input value={draft.current_value_raw} onChange={(event) => onChange({ ...draft, current_value_raw: event.target.value })} />
           </label>
           <label>
             <span>As of</span>
-            <input disabled={disabled} value={draft.current_value_as_of} onChange={(event) => onChange({ ...draft, current_value_as_of: event.target.value })} />
+            <input value={draft.current_value_as_of} onChange={(event) => onChange({ ...draft, current_value_as_of: event.target.value })} />
           </label>
           <label>
             <span>Unit</span>
-            <input disabled={disabled} value={draft.unit} onChange={(event) => onChange({ ...draft, unit: event.target.value })} />
+            <input value={draft.unit} onChange={(event) => onChange({ ...draft, unit: event.target.value })} />
           </label>
           <label>
             <span>Currency</span>
-            <input disabled={disabled} value={draft.currency_code} onChange={(event) => onChange({ ...draft, currency_code: event.target.value })} />
+            <input value={draft.currency_code} onChange={(event) => onChange({ ...draft, currency_code: event.target.value })} />
           </label>
         </>
       ) : null}
       <label className="wide-field">
-        <span>Associated Domains</span>
+        <span>Domains</span>
         <input
-          disabled={disabled}
           list="metric-domain-options"
           placeholder={domains.map((domain) => domain.key).join(", ")}
           value={draft.domainsText}
@@ -1014,40 +857,24 @@ function MetricDraftForm({
       {!compact ? (
         <>
           <label className="wide-field">
-            <span>Read-only people</span>
-            <input disabled={disabled} value={draft.readAclText} onChange={(event) => onChange({ ...draft, readAclText: event.target.value })} />
+            <span>Read ACL</span>
+            <input value={draft.readAclText} onChange={(event) => onChange({ ...draft, readAclText: event.target.value })} />
           </label>
           <label className="wide-field">
-            <span>Read-write people</span>
-            <input disabled={disabled} value={draft.writeAclText} onChange={(event) => onChange({ ...draft, writeAclText: event.target.value })} />
+            <span>Write ACL</span>
+            <input value={draft.writeAclText} onChange={(event) => onChange({ ...draft, writeAclText: event.target.value })} />
           </label>
           <label className="wide-field">
             <span>Natural-language definition</span>
-            <textarea disabled={disabled} value={draft.definition_text} onChange={(event) => onChange({ ...draft, definition_text: event.target.value })} />
+            <textarea value={draft.definition_text} onChange={(event) => onChange({ ...draft, definition_text: event.target.value })} />
           </label>
           <label className="wide-field">
             <span>SQL definition</span>
-            <textarea disabled={disabled} value={draft.definition_sql} onChange={(event) => onChange({ ...draft, definition_sql: event.target.value })} />
+            <textarea value={draft.definition_sql} onChange={(event) => onChange({ ...draft, definition_sql: event.target.value })} />
           </label>
         </>
       ) : null}
     </div>
-  );
-}
-
-function MetricSaveReadiness({ requirements }: { requirements: SaveRequirement[] }) {
-  return (
-    <section className="metric-save-readiness" aria-label="Save readiness">
-      <strong>Save readiness</strong>
-      <div className="requirements-list">
-        {requirements.map((requirement) => (
-          <div className={`requirement-row ${requirement.status}`} key={requirement.label}>
-            <strong>{requirement.label}</strong>
-            <span>{requirement.detail}</span>
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }
 
@@ -1139,113 +966,34 @@ function draftToMetricPatch(draft: MetricDraft) {
 }
 
 function metricPathForItem(item: MetricSetItemInput | undefined, items: MetricSetItemInput[], metricsById: Map<string, Metric>): string {
-  if (!item) return "";
-  const names = [metricsById.get(item.metric_id)?.name ?? item.metric_id];
-  let parentId = item.parent_metric_id;
-  while (parentId) {
-    const parentItem = items.find((candidate) => candidate.metric_id === parentId);
-    if (!parentItem) break;
-    names.unshift(metricsById.get(parentItem.metric_id)?.name ?? parentItem.metric_id);
-    parentId = parentItem.parent_metric_id;
+  if (!item) return "Not in selected Metric Set";
+  const path: string[] = [];
+  const itemByMetricId = new Map(items.map((candidate) => [candidate.metric_id, candidate]));
+  const seen = new Set<string>();
+  let cursor: MetricSetItemInput | undefined = item;
+
+  while (cursor && !seen.has(cursor.metric_id)) {
+    seen.add(cursor.metric_id);
+    const metric = metricsById.get(cursor.metric_id);
+    path.unshift(cursor.display_name_override?.trim() || metric?.name || cursor.metric_id);
+    cursor = cursor.parent_metric_id ? itemByMetricId.get(cursor.parent_metric_id) : undefined;
   }
-  return names.join(" / ");
+
+  return path.join(" / ");
 }
 
-function domainSummary(metric: Metric, domains: MetricDomain[]): string {
-  if (metric.domains.length === 0) return "No Domain";
-  const names = new Map(domains.map((domain) => [domain.key, domain.name]));
-  return metric.domains.map((domainKey) => names.get(domainKey) ?? domainKey).join(", ");
-}
+function metricSaveRequirements(draft: MetricDraft, item: MetricSetItemInput | undefined): string[] {
+  const requirements: string[] = [];
 
-function permissionSummary(metric: Metric): string {
-  return `${metric.read_acl.length} read / ${metric.write_acl.length} write`;
-}
+  if (!draft.key.trim()) requirements.push("Metric key is required.");
+  if (!draft.name.trim()) requirements.push("Metric name is required.");
+  if (!splitList(draft.domainsText).length) requirements.push("At least one Domain is required.");
+  if (!splitList(draft.readAclText).length) requirements.push("At least one read ACL email or group is required.");
+  if (!splitList(draft.writeAclText).length) requirements.push("At least one write ACL email or group is required.");
+  if (item?.level && item.level !== "L1" && !item.parent_metric_id) requirements.push(`${item.level} metrics need a parent in the selected Metric Set.`);
+  if (!draft.definition_text.trim() && !draft.definition_sql.trim()) requirements.push("Add a natural-language or SQL definition before saving.");
 
-function preferredReadAccessKey(keys: MetricAccessKey[], actorEmail: string): string {
-  const now = Date.now();
-  const activeReadKeys = keys.filter(
-    (key) => !key.revoked_at && key.scopes.includes("metric:read") && (!key.expires_at || Date.parse(key.expires_at) > now)
-  );
-  return (
-    activeReadKeys.find((key) => key.email.trim().toLowerCase() === actorEmail.trim().toLowerCase())?.fingerprint ??
-    activeReadKeys[0]?.fingerprint ??
-    ""
-  );
-}
-
-function metricStatusKind(metric: Metric | undefined, item: MetricSetItemInput): "ready" | "warning" | "invalid" {
-  if (!metric) return "invalid";
-  if (metric.write_acl.length === 0) return "invalid";
-  if (metric.domains.length === 0) return "warning";
-  if (item.level !== "L1" && !item.parent_metric_id) return "invalid";
-  return "ready";
-}
-
-function metricStatusLabel(metric: Metric | undefined, item: MetricSetItemInput): string {
-  const kind = metricStatusKind(metric, item);
-  if (kind === "ready") return "Ready";
-  if (!metric) return "Missing";
-  if (metric.write_acl.length === 0) return "Invalid ACL";
-  if (metric.domains.length === 0) return "Needs Domain";
-  return "Invalid hierarchy";
-}
-
-function metricCanWrite(metric: Metric, actorEmail: string): boolean {
-  const normalized = actorEmail.trim().toLowerCase();
-  return metric.write_acl.map((email) => email.trim().toLowerCase()).includes(normalized);
-}
-
-function metricSetKeyFromName(name: string): string {
-  return name
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 80);
-}
-
-function metricSaveRequirements(draft: MetricDraft, item: MetricSetItemInput | undefined): SaveRequirement[] {
-  const requirements: SaveRequirement[] = [
-    {
-      label: "Metric name",
-      status: draft.name.trim() ? "ok" : "missing",
-      detail: draft.name.trim() ? "Name is set." : "Metric name is required."
-    },
-    {
-      label: "Associated Domain",
-      status: splitList(draft.domainsText).length > 0 ? "ok" : "missing",
-      detail: splitList(draft.domainsText).length > 0 ? "At least one configured Domain is selected." : "Choose at least one configured Domain."
-    },
-    {
-      label: "Read-write people",
-      status: splitList(draft.writeAclText).length > 0 ? "ok" : "missing",
-      detail: splitList(draft.writeAclText).length > 0 ? "At least one writable email is set." : "Add at least one email with write permission."
-    }
-  ];
-  if (!item) {
-    return [...requirements, { label: "Hierarchy placement", status: "missing", detail: "Select a Metric Set row." }];
-  }
-  if (item.level === "L1") {
-    return [...requirements, { label: "Hierarchy placement", status: "ok", detail: "Valid L1 row." }];
-  }
-  if (item.level === "L2") {
-    return [
-      ...requirements,
-      {
-        label: "Hierarchy placement",
-        status: item.parent_metric_id ? "ok" : "missing",
-        detail: item.parent_metric_id ? "Valid L2 row under L1." : "L2 requires a parent L1."
-      }
-    ];
-  }
-  return [
-    ...requirements,
-    {
-      label: "Hierarchy placement",
-      status: item.parent_metric_id ? "ok" : "missing",
-      detail: item.parent_metric_id ? "Valid L3 row under L2." : "L3 requires a parent L2."
-    }
-  ];
+  return requirements.length ? requirements : ["Ready to save."];
 }
 
 function splitList(value: string): string[] {

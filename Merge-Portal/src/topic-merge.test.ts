@@ -27,19 +27,14 @@ const pushes: Push[] = [
     id: "push-data",
     topicKey: "payment",
     sourceKind: "member",
-    sourceContributorKey: "data",
     sourceMemberKey: "data",
     sourceDisplayName: "Data",
     routeKey: "merge-t-payment-payment-data",
     lane: "report",
     title: "Data report",
     body: "Payment success rate recovered.",
-    currentArtifact: { markdown: "Payment success rate recovered." },
-    revisions: [],
-    usageLinks: [],
     provenanceChain: [],
     createdAt: "2026-05-26T00:00:00.000Z",
-    updatedAt: "2026-05-26T00:00:00.000Z",
     status: "open"
   }
 ];

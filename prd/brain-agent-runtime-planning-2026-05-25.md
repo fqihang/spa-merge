@@ -29,7 +29,7 @@ Runtime discovery
 ## Success Metrics
 
 - A user can open Brain AI and see detected runtimes with health, capability, and workload status.
-- In V0, a user can inspect built-in agents and understand their runtime, model, Soul, instructions, and selected skills without editing raw JSON.
+- A user can create an agent by selecting runtime, model, Soul, instruction, and one or more skills without editing raw JSON.
 - SPA can explain why a skill is unavailable for a selected runtime, such as missing vision, tool-use, MCP, filesystem, browser, or coding capability.
 - The default SPA agent can be represented by the same Agent model used for custom agents.
 - Each agent run records the selected runtime, model, skill set, prompt pack versions, assembled prompt fingerprint, source context, and logs.
@@ -39,17 +39,7 @@ Runtime discovery
 
 ### Runtime
 
-A runtime is an execution environment that can run one or more AI agents. User-facing examples include local/desktop coding agents such as Codex CLI and Claude Code CLI, configured model API providers, MCP-capable runtimes, and future remote team runtimes.
-
-`Local SPA Core` is not a primary user-facing runtime. It is SPA's internal orchestration layer for local persistence, TaskManager jobs, ActionRun state, logs, connector execution, and API boundaries. It can appear in diagnostics/system health, but Brain should not market it as a selectable runtime or foreground implementation details such as DB ownership.
-
-Brain V0 default runtime selection order is:
-
-```txt
-Codex CLI -> Claude Code CLI -> Model API Provider
-```
-
-Codex CLI is the recommended default when safely detected and paired. Claude Code CLI is an explicit local-agent alternative. Model API Provider is a fallback/simple-model path for lighter inline actions or when local agent CLIs are unavailable.
+A runtime is an execution environment that can run one or more AI agents. Examples include configured OpenAI-compatible providers, local/desktop coding agents, Claude/Codex/Cursor-style environments, Wails-backed local SPA runtime, MCP-capable runtimes, and future remote team runtimes.
 
 A runtime record should include:
 
@@ -116,37 +106,33 @@ The compiler should expose a readable preview for advanced users and store a fin
 
 Brain AI gets a `Runtimes` surface similar to the reference screenshot:
 
-- Left side: user-understandable agent execution choices, with Codex CLI first, Claude Code CLI second, and Model API Provider as fallback.
-- Model API providers remain available as fallback/simple-model runtimes and should be named that way in UI, not as "Active Brain Provider".
-- Main table/detail: runtime name, health, assigned agents, workload, version, capabilities, logs, restart, stop, and menu actions where supported.
-- Detection actions: scan local CLI runtimes, add configured model provider, pair remote/team runtime, test selected runtime.
+- Left side: runtime host list, search, status filters, local/remote grouping.
+- Main table: runtime name, health, assigned agents, workload, version, capabilities, logs, restart, stop, and menu actions.
+- Detection actions: scan local runtimes, add configured provider, pair remote/team runtime, test selected runtime.
 - Each runtime detail shows detected capabilities, available models, auth state, logs, recent runs, and safety warnings.
 
-### Agent Profiles
+### Agent Builder
 
-V0 should make built-in agents inspectable rather than exposing a full custom Agent Studio:
+Creating or editing an agent should feel like assembling visible parts:
 
-- Built-in profiles: SPA Default Agent, Inbox Compile Agent, and Topic Report Editor Agent.
-- Runtime/model visibility and lightweight selection where product-safe.
-- Soul/instruction summary, not a large hidden prompt blob.
-- Selected Skill Set, required capabilities, permissions, and output contracts.
-- Context and memory scope such as local knowledge, Topics, Metrics, connector scopes, or no-memory mode.
-- Trigger/run policy summary: manual, capture event, scheduled task, connector event, API/MCP call, or chat command.
-- Advanced details entry points for compiled prompt preview, skill versions, prompt fragments, and related local files. These details should be secondary; the default Agent Profile should remain a readable settings/explanation card rather than a prompt compiler workbench.
-- Local-file editing actions such as Open with... and Reveal in Finder for related Skill folders/files. SPA should not build a large in-app prompt editor in V0.
-
-Arbitrary custom Agent creation, drag-and-drop workflows, free-form orchestration, and complex Agent Studio behavior are out of V0 scope.
+- Basic profile: icon, name, description, visibility.
+- Runtime selector: choose a runtime host first.
+- Model selector: choose one of the runtime's compatible models or provider default.
+- Soul editor: choose built-in Soul or custom Soul.
+- Instruction editor: write the agent's role/task guidance.
+- Skill installer: select installed skills, see required capabilities, permissions, and output contracts.
+- Context and memory: choose allowed local knowledge, Topics, Metrics, connector scopes, or no-memory mode.
+- Run policy: approvals, budgets, schedule/trigger, and logging.
+- Compile preview: show assembled prompt layers, capability warnings, and dry-run eligibility before saving.
 
 ### Skill Library
 
 Skills should be visible and composable:
 
 - Installed skills, built-in skills, and optional workspace skills.
-- Each skill card shows what it does, required runtime capabilities, tools/connectors used, permissions, and output contract.
+- Each skill card shows what it does, required runtime capabilities, tools/connectors used, permissions, prompt fragments, and output contract.
 - Skills can be attached to one or more agents.
-- Skill Detail should support local-file editing actions such as Open with... and Reveal in Finder. SPA should not build a heavy prompt editor in V0.
-- Skill storage should use a folder with `manifest.json`, `SKILL.md`, and optional `examples/` and `tests/`.
-- AI Compile prompt functions should migrate from current prompt-like rows toward manifest-backed Skills.
+- AI Compile prompt functions should appear as skill-like rows, matching the existing Brain direction.
 
 ## Functional Requirements
 
@@ -154,28 +140,23 @@ Skills should be visible and composable:
 - Runtime detection must be repeatable and must record what source produced each finding.
 - Runtime detection must degrade gracefully: unknown or unsupported runtimes can appear as "detected, not configured" instead of failing the Brain page.
 - Runtime capability checks must drive UI enablement. For example, an image-understanding skill should require a vision-capable runtime.
-- Agent Profile display/configuration must validate that runtime, model, Soul, and selected skills are compatible.
+- Agent save must validate that required fields, runtime, model, Soul, and selected skills are compatible.
 - Agent run records must include runtime id, model id, agent id, skill ids, prompt versions, and provenance.
-- SPA owns Skill storage and versioning. External runtimes, including local CLIs, receive compiled run packets and must not become the durable Skill store.
-- Runtime execution should be wrapped by SPA so run records capture exit code, duration, output references, schema/materialization validation, warnings, and failures without depending on private runtime internals.
-- Skill quality should be aggregated from SPA-observed run data, validation results, failure diagnostics, and human corrections. Runtime health and Skill quality are separate views.
-- Built-in SPA agents must be represented in the Agent registry.
+- A built-in SPA agent must be represented in the same agent registry as custom agents.
 - Capture can be modeled as either a trigger into SPA's built-in agent or as specialized capture agents, depending on the configured workflow.
 - Workspace agents should be assignable only when visibility and permissions allow it.
 - User-customized Souls, skills, prompts, and runtime choices must not be overwritten by Admin default pulls without explicit action.
 
 ## V0 Scope
 
-- Runtime registry data model and read-only detection for safe local agent CLIs such as Codex CLI / Claude Code CLI where possible, plus the configured model API provider as fallback.
+- Runtime registry data model and read-only detection for configured Brain provider plus local SPA runtime.
 - Manual "scan runtimes" action and health display.
-- Agent registry with built-in Agent Profiles only: SPA Default Agent, Inbox Compile Agent, and Topic Report Editor Agent.
-- Runtime/model visibility and lightweight selection where product-safe.
-- Soul, instruction, and selected Skill Set visibility.
+- Agent registry with the default SPA agent plus custom agent creation.
+- Runtime/model selector in Agent Builder.
+- Soul, instruction, and skill attachment fields.
 - Built-in skills for AI Compile, capture, Topic preparation, Metrics, and report drafting as manifest-backed entries.
-- Local-file Skill editing via Open with... / Reveal in Finder plus validation, local override detection, and restore default.
-- Prompt Compiler preview and run fingerprint as advanced/diagnostic details, not as the default Agent Profile layout.
+- Prompt Compiler preview and run fingerprint.
 - TaskManager-backed run history and basic logs.
-- Brain Runs V0 as AI action history and failure recovery, not a generic TaskManager/connector job center. Run detail keeps user-facing recovery copy visible and advanced diagnostics collapsed by default.
 
 ## Out Of Scope For V0
 
@@ -185,8 +166,6 @@ Skills should be visible and composable:
 - Autonomous installation of external runtimes.
 - Fine-grained billing/cost optimization beyond basic metadata display.
 - Replacing existing connector setup screens in the first slice.
-- Arbitrary custom Agent creation, complex Agent Studio, drag-and-drop workflows, and free-form multi-agent orchestration.
-- Built-in prompt editing workbench for Skills. Users edit Skill files in their chosen local editor.
 
 ## Technical Direction
 
@@ -207,16 +186,14 @@ Skills should be visible and composable:
 
 ### Phase 1: Runtime Registry V0
 
-- Detect safe local agent CLIs such as Codex CLI and Claude Code CLI where possible, plus the configured model API provider as fallback.
-- Keep Local SPA Core in diagnostics/system health rather than the main user-facing runtime list.
+- Detect configured Brain provider and local SPA runtime.
 - Show runtime health, model options, capability tags, and logs/test action.
 - Store detection runs and errors.
 
-### Phase 2: Agent Profiles V0
+### Phase 2: Agent Builder V0
 
 - Represent the built-in SPA agent in the registry.
-- Represent Inbox Compile Agent and Topic Report Editor Agent in the registry.
-- Add lightweight runtime/model/Soul/instruction/skill visibility and product-safe configuration.
+- Add custom agent creation with runtime/model/Soul/instruction/skill fields.
 - Add compatibility validation and prompt compile preview.
 
 ### Phase 3: Skills As Product Surface
@@ -231,18 +208,10 @@ Skills should be visible and composable:
 - Add workload and assigned-agent display.
 - Connect run history and diagnostics to TaskManager and Admin device health.
 
-### Phase 5: Runs And ActionRun UX
-
-- Add the Brain `Runs` surface for AI action history.
-- Show recent AI runs with filters for Agent, Skill, Runtime, Status, Time, and Trigger.
-- Provide run detail with user-facing status, target, selected Agent/Runtime/Skills, compact trace, failure reason, retry/recovery actions, and collapsed advanced diagnostics.
-- Keep connector sync jobs in Capture/Integrations/Task diagnostics unless they trigger actual AI processing.
-- Ensure retry creates a new ActionRun and preserves the failed run for audit and skill-quality learning.
-
 ## Risks
 
 - Detection can become brittle if it depends on private app internals. Mitigation: use explicit manifests, configured providers, CLI/API health checks, and user pairing only.
-- Agent configuration can become too complex. Mitigation: V0 ships built-in Agent Profiles only, uses progressive disclosure, and avoids arbitrary custom Agent creation until Skill contracts and Runs are stable.
+- Agent configuration can become too complex. Mitigation: ship with useful built-in presets, progressive disclosure, and a strong default SPA agent.
 - Skills can become hidden prompt blobs again. Mitigation: every skill must expose requirements, permissions, prompt fragments, and output contracts.
 - Runtime choice can create inconsistent behavior. Mitigation: capability validation, model defaults, and prompt compile fingerprints.
 
@@ -250,5 +219,5 @@ Skills should be visible and composable:
 
 - Should `Soul` be versioned independently from agent records or embedded in agent revisions?
 - Should workspace-visible agents require Admin Portal identity in V0, or can local workspace visibility be a product placeholder first?
-- Which external runtimes should be explicitly detected first after Codex CLI and Claude Code CLI?
+- Which external runtimes should be explicitly detected first after the configured provider and local SPA runtime?
 - Should capture agents be separate agent records by default, or should they be trigger configurations on the built-in SPA agent?

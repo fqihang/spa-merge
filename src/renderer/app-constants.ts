@@ -64,8 +64,8 @@ export const leadStatusLabelKeys: Record<Lead["status"], TranslationKey> = {
   inbox: "status.inbox",
   triaged: "status.triaged",
   threaded: "status.threaded",
+  materialized: "status.merged",
   merged: "status.merged",
-  materialized: "status.materialized",
   archived: "status.archived"
 };
 
@@ -159,7 +159,6 @@ export const agentMainTabs: Array<{ key: AgentWorkspaceTab; labelKey: Translatio
 export const agentSettingsTabs: Array<{ key: AgentWorkspaceTab; labelKey: TranslationKey; icon: typeof MessageSquare }> = [
   { key: "brain", labelKey: "nav.brain", icon: BrainCircuit },
   { key: "rules", labelKey: "nav.rules", icon: ClipboardList },
-  { key: "capture", labelKey: "nav.capture", icon: Inbox },
   { key: "integrations", labelKey: "nav.integrations", icon: Plug },
   { key: "agent-api", labelKey: "nav.agentApi", icon: KeyRound }
 ];

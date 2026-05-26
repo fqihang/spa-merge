@@ -86,45 +86,6 @@ describe("TaskManager", () => {
       error: "task_interrupted_by_restart"
     });
   });
-
-  it("skips a scheduled task when the same lock key is already running", async () => {
-    const store = makeStore();
-    const tasks = new TaskManager(store);
-
-    const running = tasks.enqueue({
-      type: "seatalk.group.sync",
-      trigger_source: "manual",
-      payload: { lock_key: "seatalk:reader", group_id: "group-1" }
-    });
-    store.updateTaskJob(running.id, {
-      status: "running",
-      started_at: new Date().toISOString(),
-      progress: { stage: "running" }
-    });
-
-    const run = await tasks.runSingleFlight(
-      {
-        type: "seatalk.group.sync",
-        trigger_source: "schedule",
-        payload: { lock_key: "seatalk:reader", group_id: "group-1" },
-        max_attempts: 1
-      },
-      "seatalk:reader",
-      () => ({ ok: true })
-    );
-
-    expect(run.job).toMatchObject({
-      status: "failed",
-      error: "task_conflict_active:seatalk:reader",
-      result: {
-        ok: false,
-        skipped: true,
-        conflict: true,
-        active_job_id: running.id,
-        error: "task_conflict_active:seatalk:reader"
-      }
-    });
-  });
 });
 
 describe("CaptureIngestionService", () => {
@@ -157,45 +118,5 @@ describe("CaptureIngestionService", () => {
     expect(routed.lead?.status).toBe("inbox");
     expect(store.listLeads()).toHaveLength(1);
     expect(routed.lead?.meta.capture_route_request).toMatchObject({ requested_target_type: "follow_up" });
-  });
-
-  it("preserves capture input mode and source refs in inbound raw payload", async () => {
-    const store = makeStore();
-    const capture = new CaptureIngestionService(store);
-
-    const result = await capture.ingestEvent({
-      source_type: "agent:codex",
-      source_id: "codex-session-1",
-      input_mode: "push_api",
-      sender: "Codex",
-      body: "Turn this agent finding into a follow-up.",
-      dedupe_key: "codex:session-1:item-1",
-      source_ref: {
-        provider: "codex",
-        conversation_id: "session-1",
-        message_id: "item-1",
-        timestamp: "2026-05-25T12:00:00.000Z"
-      },
-      route: {
-        route_mode: "capture",
-        requested_target_type: "follow_up",
-        review_policy: "inbox_first"
-      }
-    });
-
-    expect(result).toMatchObject({ created: true, routed: false });
-    expect(result.inbound.raw_payload).toMatchObject({
-      capture_protocol_version: "capture-v1",
-      capture_input_mode: "push_api",
-      capture_source_ref: {
-        provider: "codex",
-        conversation_id: "session-1",
-        message_id: "item-1"
-      },
-      capture_route_request: {
-        requested_target_type: "follow_up",
-        review_policy: "inbox_first"
-      }
-    });
   });
 });

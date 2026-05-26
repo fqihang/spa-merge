@@ -1,13 +1,8 @@
 import { feedbacks, pushes, topicGroups } from "./data";
 import { createPortalRequestId, PortalApiError, recordPortalEvent, type PortalErrorCode } from "./portal-events";
 import { createMergePortalRouteKey, isMergePortalRouteKey } from "./route-key";
-import { resolveContributorReportTemplateBinding } from "./topic-model";
-import {
-  createContributionRevision,
-  createTopicFeedback,
-  createUsageLink
-} from "./topic-workflow";
-import type { ContributionArtifact, Feedback, Push, SignalKind, TopicGroup, TopicContributor, UsageLink } from "./types";
+import { getTopicReportTemplateFamily, resolveContributorReportTemplateBinding } from "./topic-model";
+import type { Feedback, Push, SignalKind, TopicGroup, TopicContributor } from "./types";
 import type { MergePortalTopicMeta } from "../../src/shared/types";
 
 type RouteBinding = {
@@ -112,50 +107,21 @@ export function createMergeRequest(input: MergeRequestInput): MergeRequestRespon
       return { merge_request_id: existing.id, push: existing, route: routeResponse(binding) };
     }
 
-    const markdown = input.body || input.summary || "";
-    const artifact: ContributionArtifact = {
-      markdown,
-      html: markdown ? `<article>${escapeHtml(markdown).replace(/\n/g, "<br />")}</article>` : undefined,
-      structuredSource: {
-        provenance: input.provenance ?? {},
-        redactionState: input.redaction_state ?? null,
-        targetLocalSignalId: input.target_local_signal_id
-      }
-    };
     const push: Push = {
       id: `push-${input.idempotency_key}`,
       topicKey: binding.topic.key,
-      sourceKind: binding.contributor.role === "subtopic" ? "subtopic" : binding.contributor.role === "pic" ? "pic" : "member",
-      sourceContributorKey: binding.contributor.key,
+      sourceKind: binding.contributor.role === "subtopic" ? "subtopic" : "member",
       sourceMemberKey: binding.contributor.key,
       sourceDisplayName: binding.contributor.name,
       routeKey: binding.routeKey,
       lane,
-      signalKindKey: lane === "signal" ? sourceTypeToSignalKindKey(input.source_type) : undefined,
       signalKind: lane === "signal" ? sourceTypeToSignalKind(input.source_type) : undefined,
       title: input.title,
-      body: markdown,
-      currentArtifact: artifact,
-      revisions: [],
-      usageLinks: [],
+      body: input.body || input.summary || "",
       provenanceChain: [],
       createdAt: now,
-      updatedAt: now,
-      status: "proposal",
-      detailHtml: artifact.html,
-      detailMarkdown: artifact.markdown
+      status: "open"
     };
-    push.revisions = [
-      createContributionRevision({
-        contribution: push,
-        editorContributorKey: binding.contributor.key,
-        sourceSystem: "spa",
-        changeMode: "repush",
-        artifact,
-        summary: `Pushed ${input.source_type} from SPA`,
-        now
-      })
-    ];
     pushes.unshift(push);
     recordPortalEvent({
       action: "merge_request.create",
@@ -188,120 +154,6 @@ export function createMergeRequest(input: MergeRequestInput): MergeRequestRespon
     });
     throw error;
   }
-}
-
-export function createContributionRevisionFromPortal(input: {
-  contributionId: string;
-  editorContributorKey: string;
-  changeMode: "direct_edit" | "agent_rewrite";
-  artifact: ContributionArtifact;
-  summary: string;
-}): Push {
-  const index = pushes.findIndex((push) => push.id === input.contributionId);
-  if (index < 0) throw new PortalApiError("Contribution not found.", "not_found");
-  const existing = pushes[index];
-  if (existing.sourceContributorKey !== input.editorContributorKey) {
-    throw new PortalApiError("Only the source contributor can revise this contribution.", "forbidden", { status: 403 });
-  }
-  const now = new Date().toISOString();
-  const revision = createContributionRevision({
-    contribution: existing,
-    editorContributorKey: input.editorContributorKey,
-    sourceSystem: "merge_portal",
-    changeMode: input.changeMode,
-    artifact: input.artifact,
-    summary: input.summary,
-    now
-  });
-  const updated: Push = {
-    ...existing,
-    currentArtifact: input.artifact,
-    revisions: [...existing.revisions, revision],
-    updatedAt: now,
-    body: input.artifact.markdown ?? existing.body,
-    detailHtml: input.artifact.html ?? existing.detailHtml,
-    detailMarkdown: input.artifact.markdown ?? existing.detailMarkdown
-  };
-  pushes[index] = updated;
-  recordPortalEvent({
-    action: "contribution.revision.create",
-    category: "api",
-    level: "info",
-    objectId: updated.id,
-    objectType: "topic_contribution",
-    result: "success",
-    sourceSystem: "merge_portal",
-    topicKey: updated.topicKey,
-    metadata: { changeMode: input.changeMode, revisionId: revision.id }
-  });
-  return updated;
-}
-
-export function createContributionFeedback(input: {
-  contributionId: string;
-  authorContributorKey: string;
-  authorDisplayName: string;
-  kind: Feedback["kind"];
-  body: string;
-  targetRevisionId?: string;
-}): Feedback {
-  const contribution = pushes.find((push) => push.id === input.contributionId);
-  if (!contribution) throw new PortalApiError("Contribution not found.", "not_found");
-  const feedback = {
-    ...createTopicFeedback({
-      targetContributionId: contribution.id,
-      targetTopicKey: contribution.topicKey,
-      targetRevisionId: input.targetRevisionId,
-      authorContributorKey: input.authorContributorKey,
-      authorDisplayName: input.authorDisplayName,
-      type: input.kind,
-      body: input.body
-    }),
-    propagatesToUpstream: contribution.sourceKind === "subtopic"
-  };
-  feedbacks.unshift(feedback);
-  recordPortalEvent({
-    action: "feedback.create",
-    category: "feedback",
-    level: "info",
-    objectId: feedback.id,
-    objectType: "feedback",
-    result: "success",
-    sourceSystem: "merge_portal",
-    topicKey: contribution.topicKey,
-    metadata: { kind: input.kind, targetContributionId: contribution.id }
-  });
-  return feedback;
-}
-
-export function createTopicUsageLink(input: {
-  contributionId: string;
-  targetArtifactId: string;
-  usageType: UsageLink["usageType"];
-  createdByContributorKey: string;
-}): Push {
-  const index = pushes.findIndex((push) => push.id === input.contributionId);
-  if (index < 0) throw new PortalApiError("Contribution not found.", "not_found");
-  const existing = pushes[index];
-  const sourceRevisionId = existing.revisions[existing.revisions.length - 1]?.id ?? `${existing.id}-initial`;
-  const usageLink = createUsageLink({
-    sourceContributionId: existing.id,
-    sourceRevisionId,
-    targetArtifactId: input.targetArtifactId,
-    usageType: input.usageType,
-    createdByContributorKey: input.createdByContributorKey
-  });
-  const updated = { ...existing, usageLinks: [...existing.usageLinks, usageLink], updatedAt: usageLink.createdAt };
-  pushes[index] = updated;
-  createContributionFeedback({
-    contributionId: existing.id,
-    authorContributorKey: input.createdByContributorKey,
-    authorDisplayName: input.createdByContributorKey,
-    kind: input.usageType === "parent_topic_push" ? "merged_up_notice" : "merged_into_draft",
-    body: input.usageType === "parent_topic_push" ? "Merged upward to parent Topic." : "Merged into Topic report draft.",
-    targetRevisionId: sourceRevisionId
-  });
-  return updated;
 }
 
 export function pullFeedbacks(pushRouteKey: string, sinceCursor?: string): FeedbackPullResponse {
@@ -396,6 +248,8 @@ function listRouteBindings(): RouteBinding[] {
 }
 
 function buildTopicMeta(binding: RouteBinding): MergePortalTopicMeta {
+  const templateFamily = getTopicReportTemplateFamily(binding.topic);
+  const templateBinding = resolveContributorReportTemplateBinding(templateFamily, binding.contributor);
   return {
     route_key: binding.routeKey,
     topic_group_key: binding.topic.key,
@@ -417,7 +271,17 @@ function buildTopicMeta(binding: RouteBinding): MergePortalTopicMeta {
     contributor_count: binding.topic.memberCount,
     cadence: binding.topic.cadence,
     description: binding.topic.description,
-    report_template_binding: resolveContributorReportTemplateBinding(binding.topic, binding.contributor),
+    report_template_binding: {
+      source: templateBinding.source,
+      family_updated_at: templateBinding.familyUpdatedAt,
+      ai_merge_skill_id: templateBinding.aiMergeSkillId,
+      pic_output_template_markdown: templateBinding.picOutputTemplateMarkdown,
+      pic_merge_prompt: templateBinding.picMergePrompt,
+      member_role_template_key: templateBinding.memberRoleTemplateKey,
+      member_role_template_label: templateBinding.memberRoleTemplateLabel,
+      member_role_template_markdown: templateBinding.memberRoleTemplateMarkdown,
+      warnings: templateBinding.warnings
+    },
     source: "portal_api"
   };
 }
@@ -436,21 +300,6 @@ function sourceTypeToSignalKind(sourceType: MergeRequestInput["source_type"]): S
   if (sourceType === "idea") return "idea";
   if (sourceType === "gap") return "gap";
   return "note";
-}
-
-function sourceTypeToSignalKindKey(sourceType: MergeRequestInput["source_type"]): string | undefined {
-  if (sourceType === "weekly_report") return undefined;
-  if (sourceType === "verification") return "goodcase";
-  return sourceType;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
 }
 
 function throwRouteError(

@@ -30,7 +30,7 @@
 **Files:**
 - Create: `src/renderer/features/metrics/metrics-workspace.test.tsx`
 
-- [x] **Step 1: Write the failing test**
+- [ ] **Step 1: Write the failing test**
 
 Create `src/renderer/features/metrics/metrics-workspace.test.tsx`:
 
@@ -198,7 +198,7 @@ describe("MetricsWorkspace admin workbench", () => {
 });
 ```
 
-- [x] **Step 2: Run test to verify it fails**
+- [ ] **Step 2: Run test to verify it fails**
 
 Run:
 
@@ -213,7 +213,7 @@ Expected: FAIL because `Metric Set Admin Workbench`, `Save Requirements`, and th
 **Files:**
 - Modify: `src/renderer/features/metrics/metrics-workspace.tsx`
 
-- [x] **Step 1: Replace tab model and add workbench helpers**
+- [ ] **Step 1: Replace tab model and add workbench helpers**
 
 Change:
 
@@ -237,7 +237,7 @@ const saveRequirements = selectedMetric
   : ["Select a Metric to edit its save requirements."];
 ```
 
-- [x] **Step 2: Make header and tabs match the admin workflow**
+- [ ] **Step 2: Make header and tabs match the admin workflow**
 
 Change the header title/body to:
 
@@ -257,7 +257,7 @@ Change tabs to:
 
 The `Metric View` tab uses `activeTab === "values"`.
 
-- [x] **Step 3: Replace the sets tab with a three-zone workbench**
+- [ ] **Step 3: Replace the sets tab with a three-zone workbench**
 
 In the `activeTab === "sets"` branch, render:
 
@@ -278,7 +278,7 @@ The center panel header must include:
 
 The hierarchy list renders L1/L2/L3 rows with no `Business direction` column and no current value.
 
-- [x] **Step 4: Add selected Metric Meta editor inside the workbench**
+- [ ] **Step 4: Add selected Metric Meta editor inside the workbench**
 
 Render a section with `aria-label="Metric Meta"` containing `MetricDraftForm` with `mode="meta"`.
 
@@ -290,7 +290,7 @@ It must show:
 
 It must not show current value fields or Access Key content.
 
-- [x] **Step 5: Add Save Requirements panel**
+- [ ] **Step 5: Add Save Requirements panel**
 
 Render `Save Requirements` in the right panel and list `saveRequirements`. Each item is displayed as a requirement row. Include a short authorization rule:
 
@@ -305,7 +305,7 @@ Do not include an API/MCP preview drawer.
 **Files:**
 - Modify: `src/renderer/features/metrics/metrics-workspace.tsx`
 
-- [x] **Step 1: Move value update UI to the values tab**
+- [ ] **Step 1: Move value update UI to the values tab**
 
 The `activeTab === "values"` branch should show:
 
@@ -315,7 +315,7 @@ The `activeTab === "values"` branch should show:
 
 Metric cards list readable metrics and show current value. Selecting a metric opens value update fields.
 
-- [x] **Step 2: Keep Access Keys independent**
+- [ ] **Step 2: Keep Access Keys independent**
 
 The `activeTab === "keys"` branch should keep key creation/list/revoke only. Rename title to `Authentication keys`.
 
@@ -324,7 +324,7 @@ The `activeTab === "keys"` branch should keep key creation/list/revoke only. Ren
 **Files:**
 - Modify: `src/renderer/styles.css`
 
-- [x] **Step 1: Add grid and tree styles**
+- [ ] **Step 1: Add grid and tree styles**
 
 Add classes:
 
@@ -341,7 +341,7 @@ Add classes:
 .requirement-row { padding: 10px; background: #f8f7f1; border: 1px solid #e5e1d5; border-radius: 8px; color: #33413d; font-size: 13px; }
 ```
 
-- [x] **Step 2: Add responsive fallback**
+- [ ] **Step 2: Add responsive fallback**
 
 Inside `@media (max-width: 980px)`, add:
 
@@ -358,7 +358,7 @@ Inside `@media (max-width: 980px)`, add:
 - Test: `src/renderer/features/metrics/metrics-workspace.test.tsx`
 - Verify: `src/renderer/features/metrics/metrics-workspace.tsx`, `src/renderer/styles.css`
 
-- [x] **Step 1: Run focused test**
+- [ ] **Step 1: Run focused test**
 
 Run:
 
@@ -367,8 +367,7 @@ npm test -- src/renderer/features/metrics/metrics-workspace.test.tsx
 ```
 
 Expected: PASS.
-
-- [x] **Step 2: Run focused typecheck/build gate**
+- [ ] **Step 2: Run focused typecheck/build gate**
 
 Run:
 
@@ -378,7 +377,7 @@ npm run typecheck
 
 Expected: exit code 0.
 
-- [x] **Step 3: Run renderer smoke test set**
+- [ ] **Step 3: Run renderer smoke test set**
 
 Run:
 

@@ -27,8 +27,6 @@ import { defaultPetSettings } from "../shared/pet";
 import { defaultMergePortalOrigin } from "../shared/merge-portal";
 import {
   archiveTypedObject,
-  compileDocumentProposal,
-  confirmDocumentProposalAsLead,
   createLead,
   createProject,
   createThread,
@@ -39,21 +37,16 @@ import {
   deleteWhiteboard,
   exportWhiteboard,
   getApiBase,
-  importDocxDocument,
-  ignoreDocumentProposal,
   loadEntries,
   loadArchiveRecords,
-  loadBrainRuns,
   loadLeads,
   loadProductSettings,
   loadProjects,
   loadThreads,
   loadWhiteboards,
   processLead,
-  recordCompileFeedback,
   scanSuggestions,
   updateEntry,
-  updateDocumentProposal,
   updateLead,
   updateProductSettings,
   updateProject,
@@ -63,7 +56,6 @@ import {
 import type {
   ArchiveObjectType,
   ArchiveRecord,
-  ActionRun,
   EntryStatus,
   EntryType,
   Lead,
@@ -108,8 +100,6 @@ import {
   type Translator,
   usePreferredLanguage
 } from "./i18n";
-import { shouldShowLeadInActiveInbox } from "./inbox-filters";
-import { findActiveActionRun } from "./features/agent/use-action-run-state";
 
 import type {
   ViewKey,
@@ -164,8 +154,7 @@ import {
   formatInputDateShort,
   buildWeekDays,
   clampNumber,
-  base64ToArrayBuffer,
-  readFileAsBase64
+  base64ToArrayBuffer
 } from "./utils/display";
 import {
   isEvidenceEntry,
@@ -228,7 +217,6 @@ function MainApp() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [whiteboards, setWhiteboards] = useState<Whiteboard[]>([]);
   const [archiveRecords, setArchiveRecords] = useState<ArchiveRecord[]>([]);
-  const [actionRuns, setActionRuns] = useState<ActionRun[]>([]);
   const [productSettings, setProductSettings] = useState<ProductSettings>({
     auto_compile_new_leads: false,
     archive_vault_path: "",
@@ -267,15 +255,14 @@ function MainApp() {
     setLoading(true);
     setError(undefined);
     try {
-      const [nextEntries, nextLeads, nextThreads, nextProjects, nextWhiteboards, nextArchiveRecords, nextProductSettings, nextBrainRuns] = await Promise.all([
+      const [nextEntries, nextLeads, nextThreads, nextProjects, nextWhiteboards, nextArchiveRecords, nextProductSettings] = await Promise.all([
         loadEntries(),
         loadLeads(),
         loadThreads(),
         loadProjects(),
         loadWhiteboards(),
         loadArchiveRecords(),
-        loadProductSettings(),
-        loadBrainRuns({ limit: 100 })
+        loadProductSettings()
       ]);
       setEntries(nextEntries);
       setLeads(nextLeads);
@@ -283,7 +270,6 @@ function MainApp() {
       setProjects(nextProjects);
       setWhiteboards(nextWhiteboards);
       setArchiveRecords(nextArchiveRecords);
-      setActionRuns(nextBrainRuns.runs);
       setProductSettings(nextProductSettings);
       setArchiveVaultDraft(nextProductSettings.archive_vault_path);
       setSelectedId((current) => current ?? nextEntries[0]?.id);
@@ -304,11 +290,6 @@ function MainApp() {
     } finally {
       setLoading(false);
     }
-  }
-
-  async function refreshActionRuns() {
-    const nextBrainRuns = await loadBrainRuns({ limit: 100 });
-    setActionRuns(nextBrainRuns.runs);
   }
 
   useEffect(() => {
@@ -482,7 +463,7 @@ function MainApp() {
   const filteredLeads = useMemo(() => {
     const queryText = activeView === "inbox" ? query.trim().toLocaleLowerCase() : "";
     return leads.filter((lead) => {
-      if (activeView === "inbox" && !shouldShowLeadInActiveInbox(lead)) return false;
+      if (activeView === "inbox" && lead.status === "archived") return false;
       if (!queryText) return true;
       return [lead.raw_content, lead.summary, lead.source, lead.status, ...lead.knowledge_tags, ...lead.classification_tags]
         .join(" ")
@@ -530,7 +511,6 @@ function MainApp() {
   const selectedEntry = filteredEntries.find((entry) => entry.id === selectedId) ?? filteredEntries[0];
   const selectedProject = realProjects.find((project) => project.id === selectedProjectId);
   const selectedLead = filteredLeads.find((lead) => lead.id === selectedLeadId) ?? filteredLeads[0];
-  const selectedLeadActionRun = selectedLead ? findActiveActionRun(actionRuns, "lead.compile", `lead:${selectedLead.id}`) : undefined;
   const selectedThread = filteredThreads.find((thread) => thread.id === selectedThreadId) ?? filteredThreads[0];
   const selectedWhiteboard = whiteboards.find((board) => board.id === selectedWhiteboardId) ?? whiteboards[0];
   const selectedArchiveRecord = filteredArchiveRecords.find((record) => record.id === selectedArchiveRecordId) ?? filteredArchiveRecords[0];
@@ -555,28 +535,6 @@ function MainApp() {
       await refresh();
     } catch (captureError) {
       setError(captureError instanceof Error ? captureError.message : "Create lead failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleImportDocxLead(file: File | undefined) {
-    if (!file) return;
-    setSaving(true);
-    setError(undefined);
-    try {
-      const result = await importDocxDocument({
-        filename: file.name,
-        content_base64: await readFileAsBase64(file)
-      });
-      setSelectedLeadId(result.lead.id);
-      setActiveView("inbox");
-      setInboxCreateOpen(false);
-      setInboxDetailOpen(true);
-      setKnowledgeDetailOpen(false);
-      await refresh();
-    } catch (importError) {
-      setError(importError instanceof Error ? importError.message : "Import DOCX failed.");
     } finally {
       setSaving(false);
     }
@@ -657,75 +615,6 @@ function MainApp() {
       }
     } catch (processError) {
       setError(processError instanceof Error ? processError.message : "Process lead failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleConfirmDocumentProposalAsLead(parentLeadId: string, proposalId: string) {
-    setSaving(true);
-    setError(undefined);
-    try {
-      await confirmDocumentProposalAsLead(parentLeadId, proposalId);
-      setSelectedLeadId(parentLeadId);
-      setInboxDetailOpen(true);
-      await refresh();
-      setSelectedLeadId(parentLeadId);
-    } catch (confirmError) {
-      setError(confirmError instanceof Error ? confirmError.message : "Confirm document proposal failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleUpdateDocumentProposal(
-    parentLeadId: string,
-    proposalId: string,
-    patch: { title?: string; summary?: string; suggested_target_type?: string; suggested_topic_id?: string; reason?: string }
-  ) {
-    setSaving(true);
-    setError(undefined);
-    try {
-      await updateDocumentProposal(parentLeadId, proposalId, patch);
-      setSelectedLeadId(parentLeadId);
-      setInboxDetailOpen(true);
-      await refresh();
-      setSelectedLeadId(parentLeadId);
-    } catch (updateError) {
-      setError(updateError instanceof Error ? updateError.message : "Update document proposal failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleIgnoreDocumentProposal(parentLeadId: string, proposalId: string) {
-    setSaving(true);
-    setError(undefined);
-    try {
-      await ignoreDocumentProposal(parentLeadId, proposalId);
-      setSelectedLeadId(parentLeadId);
-      setInboxDetailOpen(true);
-      await refresh();
-      setSelectedLeadId(parentLeadId);
-    } catch (ignoreError) {
-      setError(ignoreError instanceof Error ? ignoreError.message : "Ignore document proposal failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleCompileDocumentProposal(parentLeadId: string, proposalId: string) {
-    setSaving(true);
-    setError(undefined);
-    try {
-      const result = await compileDocumentProposal(parentLeadId, proposalId);
-      setSelectedLeadId(parentLeadId);
-      setSelectedThreadId(result.threads[0]?.id);
-      setInboxDetailOpen(true);
-      await refresh();
-      setSelectedLeadId(parentLeadId);
-    } catch (compileError) {
-      setError(compileError instanceof Error ? compileError.message : "Compile document proposal failed.");
     } finally {
       setSaving(false);
     }
@@ -853,25 +742,6 @@ function MainApp() {
     } catch (compileError) {
       setError(compileError instanceof Error ? compileError.message : "AI compile failed.");
       throw compileError;
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function handleRecordCompileFeedback(input: Parameters<typeof recordCompileFeedback>[0]): Promise<void> {
-    setSaving(true);
-    setError(undefined);
-    try {
-      const updated = await recordCompileFeedback(input);
-      if (input.object_type === "thread") {
-        setThreads((current) => current.map((item) => (item.id === updated.id ? (updated as Thread) : item)));
-      } else {
-        setLeads((current) => current.map((item) => (item.id === updated.id ? (updated as Lead) : item)));
-      }
-      await refresh();
-    } catch (feedbackError) {
-      setError(feedbackError instanceof Error ? feedbackError.message : "Compile feedback failed.");
-      throw feedbackError;
     } finally {
       setSaving(false);
     }
@@ -1339,7 +1209,6 @@ function MainApp() {
             disabled={saving}
             t={t}
             onMergePortalRoutePaste={handleInboxMergePortalRoutePaste}
-            onDocxImport={handleImportDocxLead}
             onSubmit={handleCreateLead}
           />
         ) : activeView === "inbox" && inboxDetailOpen ? (
@@ -1353,11 +1222,6 @@ function MainApp() {
                 onSave={handleSaveLead}
                 onArchive={(lead) => handleArchiveObject("lead", lead.id)}
                 onProcess={handleProcessLead}
-                onConfirmDocumentProposalAsLead={handleConfirmDocumentProposalAsLead}
-                onUpdateDocumentProposal={handleUpdateDocumentProposal}
-                onIgnoreDocumentProposal={handleIgnoreDocumentProposal}
-                onCompileDocumentProposal={handleCompileDocumentProposal}
-                actionRun={selectedLeadActionRun}
                 apiBase={apiBase}
                 t={t}
               />
@@ -1406,7 +1270,6 @@ function MainApp() {
                 onSave={handleSaveThread}
                 onArchive={(thread) => handleArchiveObject("thread", thread.id)}
                 onCompile={handleCompileThread}
-                onRecordCompileFeedback={handleRecordCompileFeedback}
                 onOpenCorrectionCreate={handleOpenCorrectionCreate}
               />
             ) : (
@@ -1469,7 +1332,6 @@ function MainApp() {
               onCreate={handleCreateProject}
               onSave={handleSaveProject}
               onDelete={handleDeleteProject}
-              onActionRunsRefresh={refreshActionRuns}
               t={t}
             />
           </section>

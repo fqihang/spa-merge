@@ -16,8 +16,7 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
-  Trash2,
-  UserRound
+  Trash2
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -26,6 +25,8 @@ import {
   createQQBotPairingCode,
   createTelegramPairingCode,
   deleteSeaTalkSubscription,
+  loadBrainConfig,
+  loadBrainPrompts,
   loadObsidianConfig,
   loadObsidianStatus,
   loadProductSettings,
@@ -40,11 +41,13 @@ import {
   sendChatMessage,
   syncObsidianNow,
   syncQQBotRelayNow,
-  syncSeaTalkGroupNow,
   syncSeaTalkLaterNow,
   syncTelegramNow,
+  testBrain,
   testQQBotConfig,
   testTelegramConfig,
+  updateBrainConfigs,
+  updateBrainPrompt,
   updateObsidianConfig,
   updateProductSettings,
   updateQQBotConfig,
@@ -53,12 +56,16 @@ import {
   updateTelegramConfig
 } from "../../api";
 import type { AgentWorkspaceTab, SuggestionTarget } from "../../app-types";
-import { chatModeLabelKeys, chatSuggestions, suggestionKindCopy } from "../../app-constants";
+import { brainFunctions, brainProviderLabels, chatModeLabelKeys, chatSuggestions, suggestionKindCopy } from "../../app-constants";
 import type { Translator } from "../../i18n";
-import { CaptureCenter } from "./capture-center";
-import { BrainWorkspace } from "./brain-workspace";
-import { chatModes } from "../../../shared/types";
+import { PetSettingsPanel } from "../pet/pet-settings";
+import { brainProviderTypes, chatModes } from "../../../shared/types";
 import type {
+  BrainConfigResponse,
+  BrainLlmProviderPublicConfig,
+  BrainPromptConfig,
+  BrainPromptKey,
+  BrainProvider,
   ChatMessageInput,
   ChatMode,
   Lead,
@@ -67,8 +74,8 @@ import type {
   MergePortalPairPreviewResult,
   ObsidianIntegrationPublicConfig,
   ObsidianIntegrationStatus,
-  Project,
   ProductSettings,
+  Project,
   ProactiveSuggestion,
   QQBotIntegrationPublicConfig,
   QQBotIntegrationStatus,
@@ -83,6 +90,8 @@ import type {
   Thread
 } from "../../types";
 import { chatModeIcon, createLocalId, formatShortDate } from "../../utils/display";
+import { selectInitialBrainProvider } from "../../utils/suggestions";
+import { BrainWorkspace } from "./brain-workspace";
 
 interface ChatPanelMessage extends ChatMessageInput {
   id: string;
@@ -94,7 +103,7 @@ const agentChatHistoryKey = "spa.agent.chat.history.v1";
 const agentChatHistoryLimit = 200;
 const chatContextMessageLimit = 20;
 type IntegrationTabKey = "obsidian" | "telegram" | "seatalk" | "qq-bot" | "codex" | "claude-code" | "merge-portal" | "admin-portal";
-type SeaTalkMode = "later" | "self-chat" | "groups" | "bots";
+type SeaTalkMode = "later" | "groups" | "bots";
 
 interface SeaTalkSubscriptionDraft {
   enabled: boolean;
@@ -225,8 +234,6 @@ export function AgentWorkspace({
           />
         ) : activeTab === "integrations" ? (
           <IntegrationsPanel mergePortalRouteHandoff={mergePortalRouteHandoff} projects={projects} onRefresh={onRefresh} />
-        ) : activeTab === "capture" ? (
-          <CaptureCenter />
         ) : activeTab === "agent-api" ? (
           <AgentPlaceholderPanel
             icon={KeyRound}
@@ -533,6 +540,333 @@ function ChatPanel({ t }: { t: Translator }) {
   );
 }
 
+function BrainPanel({ t }: { t: Translator }) {
+  const [config, setConfig] = useState<BrainConfigResponse | undefined>();
+  const [productSettings, setProductSettings] = useState<ProductSettings | undefined>();
+  const [provider, setProvider] = useState<BrainProvider>("openai");
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiKeyEditing, setApiKeyEditing] = useState(false);
+  const [prompts, setPrompts] = useState<Record<BrainPromptKey, BrainPromptConfig> | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | undefined>();
+
+  useEffect(() => {
+    let mounted = true;
+    async function load() {
+      try {
+        const [nextConfig, nextPrompts, nextProductSettings] = await Promise.all([loadBrainConfig(), loadBrainPrompts(), loadProductSettings()]);
+        if (!mounted) return;
+        setConfig(nextConfig);
+        setPrompts(nextPrompts);
+        setProductSettings(nextProductSettings);
+        setProvider(selectInitialBrainProvider(nextConfig));
+        setApiKeyInput("");
+        setApiKeyEditing(false);
+      } catch (error) {
+        if (!mounted) return;
+        setMessage(error instanceof Error ? error.message : "Failed to load brain settings.");
+      }
+    }
+    void load();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const providerConfig = config?.providers[provider];
+
+  function patchProviderConfig(patch: Partial<BrainLlmProviderPublicConfig>) {
+    setConfig((current) => {
+      const currentProviderConfig = current?.providers[provider];
+      if (!current || !currentProviderConfig) return current;
+
+      return {
+        ...current,
+        providers: {
+          ...current.providers,
+          [provider]: {
+            ...currentProviderConfig,
+            ...patch
+          }
+        }
+      };
+    });
+  }
+
+  async function saveConfig() {
+    const currentProviderConfig = config?.providers[provider];
+    if (!config || !currentProviderConfig) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const providerPatch = {
+        base_url: currentProviderConfig.base_url,
+        model: currentProviderConfig.model,
+        temperature: currentProviderConfig.temperature,
+        max_tokens: currentProviderConfig.max_tokens,
+        enabled: true,
+        ...(apiKeyEditing && apiKeyInput.trim() ? { api_key: apiKeyInput } : {})
+      };
+      const providerPatches = Object.fromEntries(
+        brainProviderTypes.map((item) => [
+          item,
+          item === provider ? providerPatch : { enabled: false }
+        ])
+      );
+      const updated = await updateBrainConfigs(providerPatches);
+      const savedProvider = updated.providers[provider];
+      setConfig(updated);
+      setProvider(savedProvider.provider);
+      setApiKeyInput("");
+      setApiKeyEditing(false);
+      setMessage(`${brainProviderLabels[provider]} config saved and active.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function changeApiKeyInput(value: string) {
+    const maskedApiKey = providerConfig?.api_key ?? "";
+    setApiKeyEditing(true);
+
+    if (maskedApiKey && value.startsWith(maskedApiKey)) {
+      setApiKeyInput(value.slice(maskedApiKey.length));
+      return;
+    }
+    if (maskedApiKey && maskedApiKey.startsWith(value)) {
+      setApiKeyInput("");
+      return;
+    }
+    setApiKeyInput(value);
+  }
+
+  function patchPrompt(key: BrainPromptKey, prompt: string) {
+    setPrompts((current) =>
+      current
+        ? {
+            ...current,
+            [key]: {
+              ...current[key],
+              prompt
+            }
+          }
+        : current
+    );
+  }
+
+  async function savePrompt(key: BrainPromptKey) {
+    const prompt = prompts?.[key];
+    if (!prompt) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const updated = await updateBrainPrompt(key, prompt.prompt);
+      setPrompts(updated);
+      setMessage(`${prompt.label} prompt saved.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Prompt save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function runTest() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const result = await testBrain(provider);
+      setMessage(result.ok ? "Brain provider is configured." : `Brain is not ready: ${result.reason ?? result.error ?? "unknown"}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Brain test failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function patchProductSettings(patch: Partial<ProductSettings>) {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const updated = await updateProductSettings(patch);
+      setProductSettings(updated);
+      setMessage("Product settings saved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Product settings save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!config || !providerConfig || !productSettings) {
+    return (
+      <div className="empty-detail">
+        <BrainCircuit size={28} />
+        <span>{message ?? t("brain.loading")}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="brain-panel">
+      {message ? <div className="info-banner">{message}</div> : null}
+
+      <section className="brain-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-gap">{t("common.model")}</span>
+            <h2>{t("brain.modelConfig")}</h2>
+          </div>
+          <div className="detail-actions">
+            <button className="mini-button" disabled={saving} type="button" onClick={() => void runTest()}>
+              <BrainCircuit size={16} />
+              <span>{t("common.test")}</span>
+            </button>
+            <button className="primary-button" disabled={saving} type="button" onClick={() => void saveConfig()}>
+              {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+              <span>{t("common.saveConfig")}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="field-grid model-config-grid">
+          <label>
+            <span>{t("common.provider")}</span>
+            <select
+              value={provider}
+              onChange={(event) => {
+                setProvider(event.target.value as BrainProvider);
+                setApiKeyInput("");
+                setApiKeyEditing(false);
+              }}
+            >
+              {brainProviderTypes.map((item) => (
+                <option key={item} value={item}>
+                  {brainProviderLabels[item]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>{t("common.baseUrl")}</span>
+            <input value={providerConfig.base_url} onChange={(event) => patchProviderConfig({ base_url: event.target.value })} />
+          </label>
+          <label>
+            <span>{t("common.model")}</span>
+            <input value={providerConfig.model} onChange={(event) => patchProviderConfig({ model: event.target.value })} />
+          </label>
+          <label>
+            <span>{t("common.apiKey")}</span>
+            <input
+              className={providerConfig.configured && !apiKeyEditing ? "api-key-masked" : undefined}
+              type={apiKeyEditing ? "password" : "text"}
+              value={apiKeyEditing ? apiKeyInput : providerConfig.api_key}
+              onFocus={(event) => {
+                if (!apiKeyEditing && providerConfig.api_key) event.currentTarget.select();
+              }}
+              onBlur={() => {
+                if (apiKeyEditing && !apiKeyInput.trim()) setApiKeyEditing(false);
+              }}
+              onChange={(event) => changeApiKeyInput(event.target.value)}
+              placeholder={providerConfig.configured ? t("brain.savedApiKey") : t("brain.pasteApiKey")}
+            />
+          </label>
+          <div className="provider-save-state">
+            <span>{providerConfig.enabled ? t("brain.activeProvider") : t("brain.selectedProvider")}</span>
+            <span>{providerConfig.configured || apiKeyInput.trim() ? t("brain.apiKeyConfigured") : t("brain.apiKeyMissing")}</span>
+          </div>
+          <label>
+            <span>{t("common.temperature")}</span>
+            <input
+              type="number"
+              min="0"
+              max="2"
+              step="0.1"
+              value={providerConfig.temperature}
+              onChange={(event) => patchProviderConfig({ temperature: Number(event.target.value) })}
+            />
+          </label>
+          <label>
+            <span>{t("common.maxTokens")}</span>
+            <input
+              type="number"
+              min="256"
+              step="256"
+              value={providerConfig.max_tokens}
+              onChange={(event) => patchProviderConfig({ max_tokens: Number(event.target.value) })}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="brain-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-verification">AI Compile</span>
+            <h2>Lead pipeline defaults</h2>
+          </div>
+        </div>
+        <label className="settings-toggle-row">
+          <input
+            type="checkbox"
+            checked={productSettings.auto_compile_new_leads}
+            disabled={saving}
+            onChange={(event) => void patchProductSettings({ auto_compile_new_leads: event.target.checked })}
+          />
+          <span>
+            <strong>Auto AI Compile new Leads</strong>
+            <small>Default is off. When enabled, new Inbox Leads are immediately distributed into follow-up, badcase, goodcase, idea, or insight artifacts.</small>
+          </span>
+        </label>
+      </section>
+
+      <PetSettingsPanel
+        settings={productSettings}
+        saving={saving}
+        onPatch={(patch) => void patchProductSettings(patch)}
+        onShowPet={() => void window.poa?.showPet?.()}
+        onHidePet={() => void window.poa?.hidePet?.()}
+      />
+
+      <section className="brain-section prompt-skill-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-decision">{t("brain.skills")}</span>
+            <h2>{t("brain.promptSkills")}</h2>
+          </div>
+        </div>
+
+        <div className="prompt-skill-list">
+          {brainFunctions.map((item) => (
+            <div className="prompt-skill-row" key={item.key}>
+              <div className="prompt-skill-summary">
+                <span className="type-pill type-decision">Skill</span>
+                <h3>{prompts?.[item.key]?.label ?? item.title}</h3>
+                <p>{item.description}</p>
+              </div>
+              <div className="prompt-skill-editor">
+                <div className="prompt-skill-actions">
+                  <span>{item.key.replace(/_/g, " ")}</span>
+                  <button className="primary-button" disabled={saving || !prompts?.[item.key]} type="button" onClick={() => void savePrompt(item.key)}>
+                    <Save size={16} />
+                    <span>{t("common.savePrompt")}</span>
+                  </button>
+                </div>
+                <textarea
+                  className="prompt-textarea"
+                  value={prompts?.[item.key]?.prompt ?? ""}
+                  onChange={(event) => patchPrompt(item.key, event.target.value)}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function IntegrationsPanel({
   mergePortalRouteHandoff,
   projects,
@@ -545,7 +879,6 @@ function IntegrationsPanel({
   type IntegrationAction =
     | "merge-preview"
     | "merge-save"
-    | "merge-domain-save"
     | "obsidian-save"
     | "obsidian-sync"
     | "telegram-save"
@@ -557,7 +890,6 @@ function IntegrationsPanel({
     | "qq-pair"
     | "qq-relay-sync"
     | "seatalk-save"
-    | "seatalk-group-sync"
     | "seatalk-sync"
     | "seatalk-subscription-save"
     | "seatalk-subscription-update"
@@ -586,8 +918,6 @@ function IntegrationsPanel({
   const [qqRelayPullSecretEditing, setQQRelayPullSecretEditing] = useState(false);
   const [qqPairingCode, setQQPairingCode] = useState<QQBotPairingCode | undefined>();
   const [mergePortalRouteKey, setMergePortalRouteKey] = useState("");
-  const [productSettings, setProductSettings] = useState<ProductSettings | undefined>();
-  const [mergePortalOriginDraft, setMergePortalOriginDraft] = useState("");
   const [mergePortalPreview, setMergePortalPreview] = useState<MergePortalPairPreviewResult | undefined>();
   const [mergePortalPair, setMergePortalPair] = useState<MergePortalPairAcceptResult | undefined>();
   const [pendingActions, setPendingActions] = useState<IntegrationAction[]>([]);
@@ -610,8 +940,7 @@ function IntegrationsPanel({
           nextQQBotStatus,
           nextSeaTalkLaterConfig,
           nextSeaTalkLaterStatus,
-          nextSeaTalkSubscriptions,
-          nextProductSettings
+          nextSeaTalkSubscriptions
         ] = await Promise.all([
           loadObsidianConfig(),
           loadObsidianStatus(),
@@ -621,8 +950,7 @@ function IntegrationsPanel({
           loadQQBotStatus(),
           loadSeaTalkLaterConfig(),
           loadSeaTalkLaterStatus(),
-          loadSeaTalkSubscriptions(),
-          loadProductSettings()
+          loadSeaTalkSubscriptions()
         ]);
         if (!mounted) return;
         setObsidianConfig(nextObsidianConfig);
@@ -634,8 +962,6 @@ function IntegrationsPanel({
         setSeaTalkLaterConfig(nextSeaTalkLaterConfig);
         setSeaTalkLaterStatus(nextSeaTalkLaterStatus);
         setSeaTalkSubscriptions(nextSeaTalkSubscriptions);
-        setProductSettings(nextProductSettings);
-        setMergePortalOriginDraft(nextProductSettings.merge_portal_origin);
         setTelegramTokenInput("");
         setTelegramTokenEditing(false);
         setQQAppSecretInput("");
@@ -950,25 +1276,12 @@ function IntegrationsPanel({
         sqlite_helper_path: seatalkLaterConfig.sqlite_helper_path,
         poll_interval_ms: seatalkLaterConfig.poll_interval_ms,
         import_existing: seatalkLaterConfig.import_existing,
-        allow_ref_only_leads: seatalkLaterConfig.allow_ref_only_leads,
-        self_chat_enabled: seatalkLaterConfig.self_chat_enabled,
-        self_chat_conversation_id: seatalkLaterConfig.self_chat_conversation_id,
-        self_chat_conversation_name: seatalkLaterConfig.self_chat_conversation_name,
-        self_chat_user_id: seatalkLaterConfig.self_chat_user_id,
-        self_chat_user_email: seatalkLaterConfig.self_chat_user_email
+        allow_ref_only_leads: seatalkLaterConfig.allow_ref_only_leads
       });
       const status = await loadSeaTalkLaterStatus();
       setSeaTalkLaterConfig(updated);
       setSeaTalkLaterStatus(status);
-      if (seatalkMode === "self-chat") {
-        setMessage(
-          updated.self_chat_enabled && updated.self_chat_conversation_id
-            ? "SeaTalk Self Chat saved. New messages from that conversation can enter Inbox as SeaTalk Leads."
-            : "SeaTalk Self Chat saved."
-        );
-      } else {
-        setMessage(updated.enabled ? "SeaTalk Later sync saved and polling hourly." : "SeaTalk Later sync saved.");
-      }
+      setMessage(updated.enabled ? "SeaTalk Later sync saved and polling hourly." : "SeaTalk Later sync saved.");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "SeaTalk Later save failed.");
     } finally {
@@ -1092,24 +1405,6 @@ function IntegrationsPanel({
     }
   }
 
-  async function syncSeaTalkGroup(subscriptionId: string) {
-    beginAction("seatalk-group-sync");
-    setMessage(undefined);
-    try {
-      const result = await syncSeaTalkGroupNow(subscriptionId);
-      setMessage(
-        result.ok
-          ? `SeaTalk group sync complete: ${result.digest_items_created} digest items`
-          : `SeaTalk group sync skipped: ${result.warning ?? result.error ?? "not configured"}`
-      );
-      await refreshSeaTalkSubscriptions();
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "SeaTalk group sync failed.");
-    } finally {
-      endAction("seatalk-group-sync");
-    }
-  }
-
   function parseCommaList(value: string): string[] {
     return value
       .split(/[,，\n]/)
@@ -1169,21 +1464,6 @@ function IntegrationsPanel({
     }
   }
 
-  async function saveMergePortalOrigin() {
-    beginAction("merge-domain-save");
-    setMessage(undefined);
-    try {
-      const updated = await updateProductSettings({ merge_portal_origin: mergePortalOriginDraft });
-      setProductSettings(updated);
-      setMergePortalOriginDraft(updated.merge_portal_origin);
-      setMessage("Merge Portal domain saved.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Merge Portal domain save failed.");
-    } finally {
-      endAction("merge-domain-save");
-    }
-  }
-
   function integrationStatusLabel(key: IntegrationTabKey): string {
     if (key === "obsidian") {
       if (obsidianStatus?.running) return "Scanning";
@@ -1202,7 +1482,6 @@ function IntegrationsPanel({
     }
     if (key === "seatalk") {
       if (seatalkLaterStatus?.running) return "Polling";
-      if (seatalkLaterConfig?.self_chat_enabled && seatalkLaterConfig.self_chat_conversation_id?.trim()) return "Ready";
       if (seatalkSubscriptions.some((subscription) => subscription.enabled)) return "Ready";
       if (seatalkLaterStatus?.detected) return "Ready";
       return "Setup";
@@ -1220,8 +1499,6 @@ function IntegrationsPanel({
   const activeSeaTalkGroupCount = seatalkGroupSubscriptions.filter((subscription) => subscription.enabled).length;
   const activeSeaTalkBotCount = seatalkBotSubscriptions.filter((subscription) => subscription.enabled).length;
   const seatalkLaterState = seatalkLaterStatus?.running ? "Polling" : seatalkLaterStatus?.detected ? "Ready" : "Setup";
-  const seatalkSelfChatConfigured = Boolean(seatalkLaterConfig?.self_chat_enabled && seatalkLaterConfig.self_chat_conversation_id?.trim());
-  const seatalkSelfChatState = seatalkLaterStatus?.self_chat_last_error ? "Warning" : seatalkSelfChatConfigured ? "Ready" : "Setup";
 
   return (
     <div className="brain-panel integrations-panel">
@@ -1755,19 +2032,17 @@ function IntegrationsPanel({
                   <span className="type-pill type-evidence">Office IM</span>
                   <h2>SeaTalk</h2>
                 </div>
-                {seatalkMode === "later" || seatalkMode === "self-chat" ? (
+                {seatalkMode === "later" ? (
                   <div className="detail-actions">
-                    {seatalkMode === "later" ? (
-                      <button
-                        className="mini-button"
-                        disabled={isPending("seatalk-sync") || !seatalkLaterConfig}
-                        type="button"
-                        onClick={() => void syncSeaTalkLater()}
-                      >
-                        {isPending("seatalk-sync") ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
-                        <span>Sync</span>
-                      </button>
-                    ) : null}
+                    <button
+                      className="mini-button"
+                      disabled={isPending("seatalk-sync") || !seatalkLaterConfig}
+                      type="button"
+                      onClick={() => void syncSeaTalkLater()}
+                    >
+                      {isPending("seatalk-sync") ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
+                      <span>Sync</span>
+                    </button>
                     <button
                       className="primary-button"
                       disabled={isPending("seatalk-save") || !seatalkLaterConfig}
@@ -1790,15 +2065,6 @@ function IntegrationsPanel({
                   state={seatalkLaterState}
                   title="Later"
                   onClick={() => setSeaTalkMode("later")}
-                />
-                <SeaTalkIntakeCard
-                  active={seatalkMode === "self-chat"}
-                  count={seatalkSelfChatConfigured ? 1 : 0}
-                  countLabel={seatalkLaterConfig?.self_chat_conversation_name || seatalkLaterConfig?.self_chat_conversation_id || "Not configured"}
-                  icon={UserRound}
-                  state={seatalkSelfChatState}
-                  title="Self Chat"
-                  onClick={() => setSeaTalkMode("self-chat")}
                 />
                 <SeaTalkIntakeCard
                   active={seatalkMode === "groups"}
@@ -1916,67 +2182,6 @@ function IntegrationsPanel({
                 <div className="empty-inline">Loading SeaTalk Later integration</div>
               ) : null}
 
-              {seatalkMode === "self-chat" && seatalkLaterConfig ? (
-                <>
-                  <p className="section-subtitle">
-                    Configure the one SeaTalk conversation that represents messages you intentionally send to yourself. Captured items enter Inbox as ordinary SeaTalk Leads.
-                  </p>
-                  <div className="field-grid telegram-config-grid">
-                    <label>
-                      <span>Self Chat Conversation ID</span>
-                      <input
-                        value={seatalkLaterConfig.self_chat_conversation_id ?? ""}
-                        onChange={(event) => patchSeaTalkLaterConfig({ self_chat_conversation_id: event.target.value })}
-                        placeholder="SeaTalk self conversation id"
-                      />
-                    </label>
-                    <label>
-                      <span>Display Name</span>
-                      <input
-                        value={seatalkLaterConfig.self_chat_conversation_name ?? ""}
-                        onChange={(event) => patchSeaTalkLaterConfig({ self_chat_conversation_name: event.target.value })}
-                        placeholder="Saved to myself"
-                      />
-                    </label>
-                    <label>
-                      <span>SeaTalk User ID</span>
-                      <input
-                        value={seatalkLaterConfig.self_chat_user_id ?? ""}
-                        onChange={(event) => patchSeaTalkLaterConfig({ self_chat_user_id: event.target.value })}
-                        placeholder="Optional user id"
-                      />
-                    </label>
-                    <label>
-                      <span>User Email</span>
-                      <input
-                        value={seatalkLaterConfig.self_chat_user_email ?? ""}
-                        onChange={(event) => patchSeaTalkLaterConfig({ self_chat_user_email: event.target.value })}
-                        placeholder="name@shopee.com"
-                      />
-                    </label>
-                    <div className="telegram-toggle-row">
-                      <label className="checkbox-field">
-                        <input
-                          type="checkbox"
-                          checked={seatalkLaterConfig.self_chat_enabled}
-                          onChange={(event) => patchSeaTalkLaterConfig({ self_chat_enabled: event.target.checked })}
-                        />
-                        <span>Enabled</span>
-                      </label>
-                    </div>
-                  </div>
-
-                  <div className="telegram-status-grid">
-                    <span>{seatalkSelfChatConfigured ? "Self Chat configured" : "Waiting for conversation id"}</span>
-                    <span>{seatalkLaterStatus?.self_chat_last_event_at ? `Last event ${formatShortDate(seatalkLaterStatus.self_chat_last_event_at)}` : "No events yet"}</span>
-                    <span>{seatalkLaterStatus?.self_chat_user_email ?? seatalkLaterConfig.self_chat_user_email ?? "No email set"}</span>
-                    {seatalkLaterStatus?.self_chat_last_error ? <span className="status-warning">{seatalkLaterStatus.self_chat_last_error}</span> : null}
-                  </div>
-                </>
-              ) : seatalkMode === "self-chat" ? (
-                <div className="empty-inline">Loading SeaTalk Self Chat integration</div>
-              ) : null}
-
               {seatalkMode === "groups" ? (
                 <>
                   <div className="field-grid telegram-config-grid">
@@ -2057,13 +2262,8 @@ function IntegrationsPanel({
                   <SeaTalkSubscriptionList
                     subscriptions={seatalkGroupSubscriptions}
                     onDelete={removeSeaTalkSubscription}
-                    onSync={syncSeaTalkGroup}
                     onToggle={toggleSeaTalkSubscription}
-                    pending={
-                      isPending("seatalk-subscription-update") ||
-                      isPending("seatalk-subscription-delete") ||
-                      isPending("seatalk-group-sync")
-                    }
+                    pending={isPending("seatalk-subscription-update") || isPending("seatalk-subscription-delete")}
                   />
                 </>
               ) : null}
@@ -2218,35 +2418,6 @@ function IntegrationsPanel({
                 className="merge-route-form"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void saveMergePortalOrigin();
-                }}
-              >
-                <label>
-                  <span>Portal Domain</span>
-                  <input
-                    value={mergePortalOriginDraft}
-                    onChange={(event) => setMergePortalOriginDraft(event.target.value)}
-                    placeholder="http://127.0.0.1:5174"
-                  />
-                </label>
-                <button
-                  className="primary-button"
-                  disabled={isPending("merge-domain-save") || !productSettings || !mergePortalOriginDraft.trim()}
-                  type="submit"
-                >
-                  {isPending("merge-domain-save") ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-                  <span>Save Portal Domain</span>
-                </button>
-              </form>
-
-              <p className="section-subtitle">
-                Pair preview and My Metrics call this Merge Portal host. Keep the local default for development; replace it when the launch domain is ready.
-              </p>
-
-              <form
-                className="merge-route-form"
-                onSubmit={(event) => {
-                  event.preventDefault();
                   void fetchMergePortalPairPreview();
                 }}
               >
@@ -2364,13 +2535,11 @@ function SeaTalkSubscriptionList({
   subscriptions,
   pending,
   onToggle,
-  onSync,
   onDelete
 }: {
   subscriptions: SeaTalkSubscription[];
   pending: boolean;
   onToggle: (subscription: SeaTalkSubscription) => void | Promise<void>;
-  onSync?: (id: string) => void | Promise<void>;
   onDelete: (id: string) => void | Promise<void>;
 }) {
   if (subscriptions.length === 0) {
@@ -2385,12 +2554,6 @@ function SeaTalkSubscriptionList({
           <strong>{subscription.name || subscription.conversation_name || subscription.bot_name || subscription.id}</strong>
           <span>{subscription.capture_mode.replace("_", " ")}</span>
           <span>{subscription.last_event_at ? formatShortDate(subscription.last_event_at) : "No events"}</span>
-          {subscription.kind === "group" && onSync ? (
-            <button className="mini-button" disabled={pending} type="button" onClick={() => void onSync(subscription.id)}>
-              <RefreshCw size={16} />
-              <span>Sync now</span>
-            </button>
-          ) : null}
           <button className="mini-button" disabled={pending} type="button" onClick={() => void onToggle(subscription)}>
             <span>{subscription.enabled ? "Disable" : "Enable"}</span>
           </button>

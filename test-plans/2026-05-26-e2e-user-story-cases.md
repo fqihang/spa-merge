@@ -8,7 +8,7 @@ The scope intentionally follows end-to-end product stories instead of isolated c
 
 ## Current Change Scope Under Test
 
-- Brain AI runtime registry and agent assembly workbench: runtime detection, built-in agents, managed skills, model provider configuration, prompt skills, and action-run traceability.
+- Brain AI runtime registry and agent assembly workbench: runtime detection, runtime health, agent runtime/model/Soul/skill/instruction configuration, and compile preview.
 - SPA topic workflow: create a Topic, capture a Lead, classify it to a Topic, run triage, and inspect trace/provenance.
 - SPA report workflow: use Topic Reports to generate a draft from Topic context.
 - Merge Portal Topic/Product-line workflow: Google mock auth, Topic directory, report reader, knowledge distillation, Domain memory promotion, Git task visibility.
@@ -19,22 +19,22 @@ The scope intentionally follows end-to-end product stories instead of isolated c
 
 ### SPA-E2E-001: Brain runtime and agent assembly are visible
 
-As a user configuring Brain AI, I can see detected runtimes before assigning an agent, inspect runtime health/capabilities/models, open built-in agents, see their skill sets, and inspect model/prompt configuration.
+As a user configuring Brain AI, I can see detected runtimes before assigning an agent, inspect runtime health/capabilities/models, open the default SPA Agent, see its runtime/model/Soul/installed skills/instructions/context/run policy, and request a compile preview that explains the assembled prompt layers.
 
 Acceptance checks:
 
-- Brain opens from Settings > Brain.
-- Runtimes tab shows Codex CLI, Claude Code CLI, and Model API Provider rows.
-- Refresh completes without breaking the page.
-- Agents tab shows SPA Default Agent, Inbox Compile Agent, and Topic Report Editor Agent.
-- Skill set, managed skills, Model API configuration, lead pipeline defaults, and prompt skills are visible.
-- Runs tab is available for action-run traceability.
+- Brain Workbench opens from Settings > Brain.
+- Runtimes tab shows SPA Local Runtime and at least one provider or desktop runtime row.
+- Scan runtimes action completes without breaking the page.
+- Agents tab shows the default SPA Agent.
+- The agent form exposes Runtime, Model, Soul, Instructions, Installed Skills, context scope, and run policy.
+- Compile preview shows fingerprint, layers, and warnings/no-blocking-warnings state.
 
 Critique focus:
 
 - Whether runtime health is actionable enough for non-engineers.
-- Whether the agent builder makes skills, prompts, and runtime constraints feel assembled rather than hidden.
-- Whether the product explains what each runtime can do before the user assigns it to an agent.
+- Whether the agent builder makes Soul, skills, prompts, and runtime constraints feel assembled rather than hidden.
+- Whether compile preview is product-readable or too implementation-shaped.
 
 ### SPA-E2E-002: Capture a raw idea, triage it, and find traceability
 
@@ -47,12 +47,14 @@ Acceptance checks:
 - The created Lead is visible in Inbox and can be opened.
 - Run Triage completes and routes to a usable artifact or reviewed Lead state.
 - Detail view exposes source, Lead id, fields, knowledge tags, classification tags, and artifact outcome.
+- With a real OpenAI-compatible provider such as DeepSeek, Run Triage requests JSON object output and stores specific diagnostics for truncated, empty, or malformed JSON responses.
 
 Critique focus:
 
 - Whether the user can tell if classification to the Topic succeeded.
 - Whether the transition from Lead to artifact is understandable.
 - Whether trace details are discoverable without becoming noisy.
+- Whether provider-backed failures are understandable enough for the user to adjust model/runtime settings instead of seeing only a generic AI parse error.
 
 ### SPA-E2E-003: Topic report drafting from local context
 
@@ -174,19 +176,11 @@ Critique focus:
 
 The script records screenshots and raw JSON under ignored `test-plans/runs/assets-*` directories. A curated Markdown report should be committed only after reviewing the raw evidence.
 
-For real AI materialization checks, the script supports an explicit opt-in:
-
-```bash
-E2E_USE_LOCAL_BRAIN_CONFIG=1 node test-plans/playwright/e2e-user-story-walkthrough.mjs
-```
-
-This copies the local SPA Brain provider configuration into the isolated temporary E2E database without printing or committing the API key. The default command stays isolated and credential-free.
-
 Latest execution:
 
-- Command: `E2E_USE_LOCAL_BRAIN_CONFIG=1 node test-plans/playwright/e2e-user-story-walkthrough.mjs`
-- Run id: `2026-05-26T15-25-39-683Z`
-- Result: 6 stories passed. The run used local DeepSeek provider config in an isolated database; `SPA-E2E-002` verified the retryable AI compile failure path after DeepSeek returned invalid JSON, while the other SPA and Merge Portal stories completed functionally.
+- Command: `node test-plans/playwright/e2e-user-story-walkthrough.mjs`
+- Run id: `2026-05-26T14-51-10-929Z`
+- Result: 6 stories passed. `MP-E2E-001` reached the Reports route but could not exercise deeper report-to-memory/Git transitions because the cold seed had no published report.
 - Curated report: `test-plans/2026-05-26-e2e-user-story-walkthrough-report.md`
 
 ## Manual Or Deferred Coverage

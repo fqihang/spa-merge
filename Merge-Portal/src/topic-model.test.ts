@@ -158,8 +158,8 @@ describe("Topic model helpers", () => {
     const binding = resolveContributorReportTemplateBinding(enrichedFamily, contributor);
 
     expect(binding.source).toBe("topic_template_family");
-    expect(binding.member_role_template_key).toBe("data");
-    expect(binding.member_role_template_markdown).toContain("## Metric anomalies");
+    expect(binding.memberRoleTemplateKey).toBe("data");
+    expect(binding.memberRoleTemplateMarkdown).toContain("## Metric anomalies");
     expect(binding.warnings).toEqual([]);
   });
 

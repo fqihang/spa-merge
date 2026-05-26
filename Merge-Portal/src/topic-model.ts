@@ -174,15 +174,13 @@ export function defaultPicMergePrompt(topicName: string): string {
 export function createMemberRoleReportTemplate(input: {
   roleKey: string;
   label: string;
-  rawText?: string;
-  markdown?: string;
+  rawText: string;
   description?: string;
   sourceFileName?: string;
 }): TopicMemberRoleReportTemplate {
   const roleKey = normalizeTemplateRoleKey(input.roleKey);
-  const rawText = input.rawText ?? input.markdown ?? `${input.label}\nProgress\nEvidence\nRisks`;
   const parsed = parseTopicReportTemplate({
-    rawText,
+    rawText: input.rawText,
     topicName: input.label,
     sourceFileName: input.sourceFileName
   });
@@ -246,24 +244,20 @@ export function getTopicReportTemplateFamily(group: TopicGroup): TopicReportTemp
 
 export type ContributorReportTemplateBinding = {
   source: "topic_template_family" | "legacy_pic_output_only" | "missing_role_template" | "missing_pic_output";
-  family_updated_at?: string;
-  ai_merge_skill_id?: string;
-  pic_output_template_markdown?: string;
-  pic_merge_prompt?: string;
-  member_role_template_key?: string;
-  member_role_template_label?: string;
-  member_role_template_markdown?: string;
+  familyUpdatedAt?: string;
+  aiMergeSkillId?: string;
+  picOutputTemplateMarkdown?: string;
+  picMergePrompt?: string;
+  memberRoleTemplateKey?: string;
+  memberRoleTemplateLabel?: string;
+  memberRoleTemplateMarkdown?: string;
   warnings: string[];
 };
 
 export function resolveContributorReportTemplateBinding(
-  groupOrFamily: TopicGroup | TopicReportTemplateFamily,
+  family: TopicReportTemplateFamily,
   contributor: TopicContributor
 ): ContributorReportTemplateBinding {
-  const family =
-    "picOutput" in groupOrFamily && "memberRoleTemplates" in groupOrFamily
-      ? groupOrFamily
-      : getTopicReportTemplateFamily(groupOrFamily);
   const warnings: string[] = [];
   const hasExplicitRoleKey = Boolean(contributor.templateRoleKey || contributor.jobFunction);
   const defaultInputRoleKey = contributor.role === "pic" ? "member" : contributor.role;
@@ -276,8 +270,8 @@ export function resolveContributorReportTemplateBinding(
     warnings.push("PIC output template is empty.");
     return {
       source: "missing_pic_output",
-      family_updated_at: family.updatedAt,
-      ai_merge_skill_id: family.aiMergeSkillId,
+      familyUpdatedAt: family.updatedAt,
+      aiMergeSkillId: family.aiMergeSkillId,
       warnings
     };
   }
@@ -286,24 +280,24 @@ export function resolveContributorReportTemplateBinding(
     warnings.push(`No member role template exists for ${requestedRoleKey}.`);
     return {
       source: family.memberRoleTemplates.length === 0 ? "legacy_pic_output_only" : "missing_role_template",
-      family_updated_at: family.updatedAt,
-      ai_merge_skill_id: family.aiMergeSkillId,
-      pic_output_template_markdown: family.picOutput.markdown,
-      pic_merge_prompt: family.picMergePrompt,
-      member_role_template_key: requestedRoleKey,
+      familyUpdatedAt: family.updatedAt,
+      aiMergeSkillId: family.aiMergeSkillId,
+      picOutputTemplateMarkdown: family.picOutput.markdown,
+      picMergePrompt: family.picMergePrompt,
+      memberRoleTemplateKey: requestedRoleKey,
       warnings
     };
   }
 
   return {
     source: "topic_template_family",
-    family_updated_at: family.updatedAt,
-    ai_merge_skill_id: family.aiMergeSkillId,
-    pic_output_template_markdown: family.picOutput.markdown,
-    pic_merge_prompt: family.picMergePrompt,
-    member_role_template_key: roleTemplate.roleKey,
-    member_role_template_label: roleTemplate.label,
-    member_role_template_markdown: roleTemplate.markdown,
+    familyUpdatedAt: family.updatedAt,
+    aiMergeSkillId: family.aiMergeSkillId,
+    picOutputTemplateMarkdown: family.picOutput.markdown,
+    picMergePrompt: family.picMergePrompt,
+    memberRoleTemplateKey: roleTemplate.roleKey,
+    memberRoleTemplateLabel: roleTemplate.label,
+    memberRoleTemplateMarkdown: roleTemplate.markdown,
     warnings
   };
 }

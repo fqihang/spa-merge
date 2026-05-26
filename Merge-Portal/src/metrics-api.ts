@@ -1,182 +1,19 @@
-export type MetricValueType = "number" | "percent" | "string" | "compact_number" | "currency";
-export type MetricStatus = "active" | "deprecated" | "archived";
-export type MetricSetStatus = "active" | "archived";
-export type MetricSetItemLevel = "L1" | "L2" | "L3";
-export type MetricUpdateType = "definition" | "value" | "permission" | "hierarchy" | "status" | "metadata";
-export type MetricUpdateSource = "ui" | "api" | "mcp" | "agent" | "import" | "system";
-export type MetricAccessKeyScope = "metric:read" | "metric:write" | "metric_set:read" | "metric_set:write" | "org:read";
-
-export interface Metric {
-  id: string;
-  product_line_key: string;
-  key: string;
-  name: string;
-  definition_text: string;
-  definition_sql: string;
-  value_type: MetricValueType;
-  current_value: string;
-  current_value_as_of?: string;
-  domains: string[];
-  read_acl: string[];
-  write_acl: string[];
-  created_by: string;
-  updated_at: string;
-  status: MetricStatus;
-}
-
-export interface MetricInput {
-  product_line_key: string;
-  key: string;
-  name: string;
-  definition_text: string;
-  definition_sql: string;
-  value_type: MetricValueType;
-  domains: string[];
-  read_acl: string[];
-  write_acl: string[];
-  actor_email: string;
-  reason?: string;
-  source?: MetricUpdateSource;
-}
-
-export type MetricPatch = Partial<Omit<MetricInput, "product_line_key" | "actor_email">> & {
-  actor_email: string;
-  source?: MetricUpdateSource;
-};
-
-export interface MetricFilters {
-  product_line_key?: string;
-  status?: MetricStatus;
-  limit?: number;
-}
-
-export interface MetricValueUpdateInput {
-  current_value: string;
-  current_value_raw?: string;
-  reason?: string;
-  source?: MetricUpdateSource;
-}
-
-export interface MetricUpdate {
-  id: string;
-  metric_id: string;
-  actor_email: string;
-  update_type: MetricUpdateType;
-  source: MetricUpdateSource;
-  reason: string;
-  changed_at: string;
-}
-
-export interface MetricSet {
-  id: string;
-  product_line_key: string;
-  key: string;
-  name: string;
-  description: string;
-  admin_emails: string[];
-  status: MetricSetStatus;
-}
-
-export interface MetricSetInput {
-  product_line_key: string;
-  key: string;
-  name: string;
-  description?: string;
-  admin_emails: string[];
-  actor_email?: string;
-}
-
-export interface MetricSetFilters {
-  product_line_key?: string;
-  status?: MetricSetStatus;
-}
-
-export interface MetricSetItemInput {
-  metric_id: string;
-  level: MetricSetItemLevel;
-  parent_metric_id?: string;
-  sort_order: number;
-  display_name_override?: string;
-  rollup_note?: string;
-}
-
-export interface MetricSetItem extends Omit<MetricSetItemInput, "display_name_override" | "rollup_note"> {
-  display_name_override: string;
-  metric?: Metric;
-  rollup_note: string;
-}
-
-export interface MetricSetTree {
-  metric_set: MetricSet;
-  items: MetricSetItem[];
-  metrics: Metric[];
-}
-
-export interface MetricAccessKey {
-  id: string;
-  email: string;
-  name: string;
-  fingerprint: string;
-  scopes: MetricAccessKeyScope[];
-  created_at: string;
-  last_used_at?: string;
-}
-
-export interface MetricAccessKeyInput {
-  email: string;
-  name: string;
-  public_key: string;
-  scopes: MetricAccessKeyScope[];
-}
-
-export interface MetricAccessKeyFilters {
-  include_revoked?: boolean;
-}
-
-export interface MetricListPrincipal {
-  email: string;
-  key_fingerprint: string;
-  scopes: MetricAccessKeyScope[];
-}
-
-export interface MetricListTreeNode {
-  level: MetricSetItemLevel;
-  metric_id: string;
-  key: string;
-  name: string;
-  current_value: string;
-  current_value_as_of?: string;
-  value_type: MetricValueType;
-  domains: string[];
-  writable_by_principal: boolean;
-  children: MetricListTreeNode[];
-}
-
-export interface MetricListItem {
-  id: string;
-  key: string;
-  name: string;
-  product_line_key: string;
-  value_type: MetricValueType;
-  current_value: string;
-  current_value_as_of?: string;
-  updated_at?: string;
-  definition_text?: string;
-  last_update_reason?: string;
-  detail_target: { product_line_key: string; metric_id: string };
-  domains: string[];
-  owner_emails: string[];
-  readable_by_principal: boolean;
-  writable_by_principal: boolean;
-  metric_sets: Array<{ id: string; name: string; level: MetricSetItemLevel; path: string[] }>;
-}
-
-export interface MetricListResponse {
-  principal: MetricListPrincipal;
-  metrics: MetricListItem[];
-  metric_set_trees: Array<{ id: string; name: string; nodes: MetricListTreeNode[] }>;
-  warnings: string[];
-}
+import type {
+  Metric,
+  MetricAccessKey,
+  MetricAccessKeyFilters,
+  MetricAccessKeyInput,
+  MetricFilters,
+  MetricInput,
+  MetricPatch,
+  MetricSet,
+  MetricSetFilters,
+  MetricSetInput,
+  MetricSetItemInput,
+  MetricSetTree,
+  MetricUpdate,
+  MetricValueUpdateInput
+} from "../../src/shared/types";
 
 export async function loadMetrics(actorEmail: string, filters: MetricFilters = {}): Promise<Metric[]> {
   return metricsGet(`/metrics${buildQuery({ limit: 1000, ...filters })}`, actorEmail);
@@ -238,27 +75,8 @@ export async function revokeMetricAccessKey(actorEmail: string, id: string): Pro
   return metricsSend(`/metric-access-keys/${id}/revoke`, "POST", actorEmail, {});
 }
 
-export interface MetricListSignedRequest {
-  accesskey: string;
-  product_line_key?: string;
-  headers: {
-    "x-mp-ssh-timestamp": string;
-    "x-mp-ssh-nonce": string;
-    "x-mp-ssh-namespace": "merge-portal-metrics";
-    "x-mp-ssh-signature": string;
-  };
-}
-
-export async function metricsList(input: MetricListSignedRequest): Promise<MetricListResponse> {
-  return metricsGet(
-    `/metrics_list${buildQuery({ accesskey: input.accesskey, product_line_key: input.product_line_key })}`,
-    "",
-    input.headers
-  );
-}
-
-async function metricsGet<T>(path: string, actorEmail: string, extraHeaders?: Record<string, string>): Promise<T> {
-  const response = await fetch(path, { headers: metricHeaders(actorEmail, extraHeaders) });
+async function metricsGet<T>(path: string, actorEmail: string): Promise<T> {
+  const response = await fetch(path, { headers: metricHeaders(actorEmail) });
   return readMetricsResponse(response);
 }
 
@@ -278,7 +96,7 @@ async function metricsSend<T>(
 
 function metricHeaders(actorEmail: string, extra?: Record<string, string>): Record<string, string> {
   return {
-    ...(actorEmail ? { "x-metric-actor-email": actorEmail } : {}),
+    "x-metric-actor-email": actorEmail,
     ...(extra ?? {})
   };
 }
@@ -294,7 +112,7 @@ function buildQuery(values: object): string {
 
 async function readMetricsResponse<T>(response: Response): Promise<T> {
   if (!response.ok) {
-    const error = await response.json().catch(() => null);
+    const error = await response.json().catch(() => undefined);
     throw new Error(error?.error ?? `Metrics request failed: ${response.status}`);
   }
   return response.json() as Promise<T>;

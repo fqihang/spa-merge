@@ -1,21 +1,10 @@
 import { Archive, Loader2, Save, Sparkles, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
-import {
-  buildArtifactRichBodyFromThread,
-  getArtifactPrimaryAction,
-  readArtifactReuseIntent,
-  writeArtifactReuseIntent,
-  type ArtifactActionKey,
-  type ArtifactProposal,
-  type ArtifactReuseIntent
-} from "../../../shared/artifact-rich-body";
-import { buildLeanArtifactFromThread, buildThreadInputFromLeanArtifact } from "../../../shared/lean-artifacts";
 import { threadStatuses } from "../../../shared/types";
 import type { Lead, Project, Thread, ThreadType } from "../../types";
 import { threadTypeLabel } from "../../utils/display";
 import { getLeadImageAsset, readStringMeta } from "../../utils/lead-utils";
 import { getArtifactModuleByType, type ArtifactFieldDefinition } from "./artifact-modules";
-import { ArtifactRichCard } from "./artifact-rich-card";
 import { LeadImagePreview } from "./lead-image-preview";
 import { ArtifactTracePanel, SystemDetails } from "./trace-panel";
 
@@ -28,7 +17,6 @@ export function ThreadPanel({
   onSave,
   onArchive,
   onCompile,
-  onRecordCompileFeedback,
   onOpenCorrectionCreate
 }: {
   thread: Thread;
@@ -39,39 +27,20 @@ export function ThreadPanel({
   onSave: (thread: Thread) => Promise<void>;
   onArchive: (thread: Thread) => Promise<void>;
   onCompile: (thread: Thread) => Promise<Thread>;
-  onRecordCompileFeedback: (input: {
-    object_type: "thread";
-    object_id: string;
-    event_type: "mark_wrong" | "recompile_as";
-    from_type?: ThreadType;
-    to_type?: ThreadType;
-    instruction?: string;
-  }) => Promise<void>;
+  onRecordCompileFeedback?: (thread: Thread, feedback: string) => Promise<void>;
   onOpenCorrectionCreate: (thread: Thread, targetType: ThreadType, instruction: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(thread);
   const [compiling, setCompiling] = useState(false);
-  const [proposalLoading, setProposalLoading] = useState(false);
-  const [proposalInstruction, setProposalInstruction] = useState("");
-  const [proposalEdits, setProposalEdits] = useState<Record<string, string>>({});
-  const [proposalError, setProposalError] = useState("");
   const [correctionTargetType, setCorrectionTargetType] = useState<ThreadType>(thread.type === "idea" ? "badcase" : "idea");
   const [correctionInstruction, setCorrectionInstruction] = useState("");
 
   useEffect(() => {
     setDraft(thread);
-    setProposalInstruction("");
-    setProposalEdits({});
-    setProposalError("");
     setCorrectionTargetType(getArtifactModuleByType(thread.type).defaultCorrectionTarget);
   }, [thread]);
 
   const module = getArtifactModuleByType(draft.type);
-  const leanCard = buildLeanArtifactFromThread(draft);
-  const richBody = buildArtifactRichBodyFromThread(draft, sourceLead);
-  const primaryAction = getArtifactPrimaryAction(richBody.type);
-  const reuseIntent = readArtifactReuseIntent(draft.meta);
-  const artifactProposals = readArtifactProposals(draft.meta);
   const displayType = draft.type === "gap" ? "follow_up" : draft.type;
   const currentTopic = draft.classification_tags.find((tag) => projects.some((project) => project.name === tag)) ?? "";
   const sourceIsImage = Boolean(sourceLead && getLeadImageAsset(sourceLead));
@@ -91,66 +60,7 @@ export function ThreadPanel({
 
   async function openCorrectionCreate() {
     const instruction = correctionInstruction.trim() || `Please correct this ${draft.type} into ${correctionTargetType}.`;
-    await onRecordCompileFeedback({
-      object_type: "thread",
-      object_id: draft.id,
-      event_type: "recompile_as",
-      from_type: draft.type,
-      to_type: correctionTargetType,
-      instruction
-    });
     await onOpenCorrectionCreate(draft, correctionTargetType, instruction);
-  }
-
-  function updateReuseIntent(patch: ArtifactReuseIntent) {
-    const nextDraft = {
-      ...draft,
-      meta: writeArtifactReuseIntent(draft.meta, patch)
-    };
-    setDraft(nextDraft);
-    void onSave(nextDraft);
-  }
-
-  async function createProposal(actionKey: ArtifactActionKey, instruction?: string) {
-    setProposalLoading(true);
-    setProposalError("");
-    try {
-      const response = await fetch(`${apiBase}/threads/${draft.id}/artifact-proposals`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          action_key: actionKey,
-          instruction: instruction?.trim() || undefined
-        })
-      });
-      if (!response.ok) throw new Error(`proposal_failed_${response.status}`);
-      const payload = (await response.json()) as { thread?: Thread };
-      if (payload.thread) setDraft(payload.thread);
-      setProposalInstruction("");
-    } catch (error) {
-      setProposalError(error instanceof Error ? error.message : "proposal_failed");
-    } finally {
-      setProposalLoading(false);
-    }
-  }
-
-  async function updateProposal(proposalId: string, status: "applied" | "dismissed", comment?: string) {
-    setProposalLoading(true);
-    setProposalError("");
-    try {
-      const response = await fetch(`${apiBase}/threads/${draft.id}/artifact-proposals/${proposalId}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ status, comment: comment?.trim() || undefined })
-      });
-      if (!response.ok) throw new Error(`proposal_update_failed_${response.status}`);
-      const payload = (await response.json()) as { thread?: Thread };
-      if (payload.thread) setDraft(payload.thread);
-    } catch (error) {
-      setProposalError(error instanceof Error ? error.message : "proposal_update_failed");
-    } finally {
-      setProposalLoading(false);
-    }
   }
 
   return (
@@ -211,128 +121,6 @@ export function ThreadPanel({
       </div>
       {validationMessage ? <div className="info-banner">{validationMessage}</div> : null}
 
-      <section className="artifact-working-surface">
-        <div className="artifact-action-strip">
-          <button
-            className="mini-button"
-            disabled={disabled || proposalLoading}
-            type="button"
-            onClick={() => void createProposal(primaryAction.key)}
-          >
-            <Sparkles size={15} />
-            <span>{primaryAction.label}</span>
-          </button>
-          <button
-            className={reuseIntent.use_in_report ? "mini-button is-selected" : "mini-button"}
-            disabled={disabled}
-            type="button"
-            onClick={() =>
-              updateReuseIntent({
-                use_in_report: !reuseIntent.use_in_report,
-                topic_name: currentTopic || reuseIntent.topic_name
-              })
-            }
-          >
-            <span>{reuseIntent.use_in_report ? "Using in report" : "Use in report"}</span>
-          </button>
-          <button
-            className={reuseIntent.push_as_signal ? "mini-button is-selected" : "mini-button"}
-            disabled={disabled}
-            type="button"
-            onClick={() =>
-              updateReuseIntent({
-                push_as_signal: !reuseIntent.push_as_signal,
-                topic_name: currentTopic || reuseIntent.topic_name
-              })
-            }
-          >
-            <span>{reuseIntent.push_as_signal ? "Pushing as signal" : "Push as signal"}</span>
-          </button>
-        </div>
-        <ArtifactRichCard body={richBody} apiBase={apiBase} />
-        <section className="artifact-proposal-panel" aria-label="Artifact proposals">
-          <div className="artifact-proposal-panel__ask">
-            <label>
-              <span>Ask again</span>
-              <input
-                aria-label="Ask again"
-                value={proposalInstruction}
-                onChange={(event) => setProposalInstruction(event.target.value)}
-                placeholder="Add steering, e.g. focus on customer impact"
-              />
-            </label>
-            <button
-              className="mini-button"
-              disabled={disabled || proposalLoading}
-              type="button"
-              onClick={() => void createProposal(primaryAction.key, proposalInstruction)}
-            >
-              <span>Ask AI again</span>
-            </button>
-          </div>
-          {proposalError ? <p className="form-helper error-text">{proposalError}</p> : null}
-          {artifactProposals.length > 0 ? (
-            <div className="artifact-proposal-list">
-              {artifactProposals.map((proposal) => (
-                <article className={`artifact-proposal-card status-${proposal.status}`} key={proposal.id}>
-                  <p>{proposal.comment}</p>
-                  {proposal.instruction ? <small>Steering: {proposal.instruction}</small> : null}
-                  {proposal.status === "draft" ? (
-                    <>
-                      <label className="artifact-proposal-edit">
-                        <span>Proposal comment</span>
-                        <textarea
-                          aria-label="Proposal comment"
-                          value={proposalEdits[proposal.id] ?? proposal.comment}
-                          onChange={(event) =>
-                            setProposalEdits((current) => ({
-                              ...current,
-                              [proposal.id]: event.target.value
-                            }))
-                          }
-                        />
-                      </label>
-                      <div className="artifact-proposal-actions">
-                        <button
-                          className="mini-button"
-                          disabled={disabled || proposalLoading}
-                          type="button"
-                          onClick={() => void updateProposal(proposal.id, "applied")}
-                        >
-                          <span>Apply</span>
-                        </button>
-                        <button
-                          className="mini-button"
-                          disabled={disabled || proposalLoading}
-                          type="button"
-                          onClick={() =>
-                            void updateProposal(proposal.id, "applied", proposalEdits[proposal.id] ?? proposal.comment)
-                          }
-                        >
-                          <span>Edit then apply</span>
-                        </button>
-                        <button
-                          className="mini-button"
-                          disabled={disabled || proposalLoading}
-                          type="button"
-                          onClick={() => void updateProposal(proposal.id, "dismissed")}
-                        >
-                          <span>Dismiss</span>
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <span className="artifact-proposal-status">{proposal.status}</span>
-                  )}
-                </article>
-              ))}
-            </div>
-          ) : (
-            <p className="artifact-proposal-empty">AI suggestions will appear here as lightweight proposal comments.</p>
-          )}
-        </section>
-      </section>
-
       <section className="idea-source-card">
         <div className="section-head-row">
           <div>
@@ -347,44 +135,14 @@ export function ThreadPanel({
         )}
       </section>
 
-      <section className="assistant-note-card">
-        <div className="section-head-row">
-          <div>
-            <span className={`type-pill type-${displayType}`}>Assistant note</span>
-            <h3>{leanCard.title}</h3>
-          </div>
-        </div>
-        <div className="assistant-note-sections">
-          {leanCard.sections.map((section) => (
-            <label className="assistant-note-section" key={section.key}>
-              <span>{section.label}</span>
-              <textarea
-                value={section.value}
-                onChange={(event) => {
-                  const nextCard = {
-                    ...leanCard,
-                    sections: leanCard.sections.map((candidate) =>
-                      candidate.key === section.key ? { ...candidate, value: event.target.value } : candidate
-                    )
-                  };
-                  const nextInput = buildThreadInputFromLeanArtifact(nextCard, draft.lead_id);
-                  setDraft({
-                    ...draft,
-                    description: nextInput.description ?? draft.description,
-                    problem: nextInput.problem ?? draft.problem,
-                    question: nextInput.question ?? draft.question,
-                    answer: nextInput.answer ?? draft.answer,
-                    meta: {
-                      ...draft.meta,
-                      lean_artifact: nextCard
-                    }
-                  });
-                }}
-              />
-            </label>
-          ))}
-        </div>
-      </section>
+      {module.detailFields.map((field) => (
+        <ArtifactField
+          field={field}
+          draft={draft}
+          onChange={(value) => setDraft({ ...draft, [field.key]: value })}
+          key={field.key}
+        />
+      ))}
 
       {module.supportsCompile ? (
         <section className="idea-compile-card">
@@ -448,22 +206,6 @@ export function ThreadPanel({
             <Wand2 size={15} />
             <span>Create draft</span>
           </button>
-          <button
-            className="mini-button"
-            disabled={disabled}
-            type="button"
-            onClick={() =>
-              void onRecordCompileFeedback({
-                object_type: "thread",
-                object_id: draft.id,
-                event_type: "mark_wrong",
-                from_type: draft.type,
-                instruction: correctionInstruction.trim() || "User marked the compile result as wrong."
-              })
-            }
-          >
-            <span>Mark wrong</span>
-          </button>
           {module.canSuggestInsight ? (
             <button
               className="mini-button"
@@ -473,7 +215,7 @@ export function ThreadPanel({
                 void onOpenCorrectionCreate(
                   draft,
                   "verification",
-                  `Please turn this ${draft.type} into an Insight for Topic "${currentTopic}". Extract the compact finding and reason.`
+                  `Please turn this ${draft.type} into an Insight for Topic "${currentTopic}". Extract the key finding, evidence basis, implication, report angle, and open questions.`
                 )
               }
             >
@@ -486,11 +228,6 @@ export function ThreadPanel({
       </section>
     </form>
   );
-}
-
-function readArtifactProposals(meta: Thread["meta"]): ArtifactProposal[] {
-  const value = meta.artifact_proposals;
-  return Array.isArray(value) ? (value as ArtifactProposal[]) : [];
 }
 
 function CompileSection({ title, content }: { title: string; content: string }) {
