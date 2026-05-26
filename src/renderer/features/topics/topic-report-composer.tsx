@@ -8,6 +8,7 @@ import {
 } from "../../../shared/topic-report-composer";
 import type { Project, Thread, WeeklyDraftInput, WeeklyReport, WeeklyTemplate } from "../../types";
 import { formatShortDate } from "../../utils/display";
+import { buildTopicReportSubmitChecks, type TopicReportSubmitCheck } from "./topic-report-submit-checks";
 
 export function TopicReportComposer({
   project,
@@ -35,6 +36,7 @@ export function TopicReportComposer({
   const [focusNotes, setFocusNotes] = useState("");
   const [focusNotesPushSignal, setFocusNotesPushSignal] = useState(false);
   const [highlightRun, setHighlightRun] = useState<TopicSignalHighlightRun | undefined>();
+  const [submitChecks, setSubmitChecks] = useState<TopicReportSubmitCheck[]>([]);
   const [busy, setBusy] = useState<"highlight" | "generate" | undefined>();
 
   const baseSignals = useMemo(() => buildLatestTopicSignals(threads, project.name), [project.name, threads]);
@@ -58,6 +60,19 @@ export function TopicReportComposer({
   }
 
   async function generateDraft() {
+    const checks = buildTopicReportSubmitChecks({
+      selected_signal_ids: selectedSignalIds,
+      focus_notes: focusNotes,
+      focus_notes_push_signal: focusNotesPushSignal,
+      has_template: Boolean(selectedTemplate),
+      push_requested: false,
+      has_push_route: false
+    });
+    setSubmitChecks(checks);
+    if (checks.some((check) => check.level === "blocking")) {
+      return;
+    }
+
     setBusy("generate");
     try {
       await onGenerateDraft({
@@ -70,7 +85,8 @@ export function TopicReportComposer({
           selected_signal_ids: selectedSignalIds,
           focus_notes_push_signal: focusNotesPushSignal,
           ai_highlight_run_id: highlightRun?.run_id,
-          ai_highlight_source: highlightRun?.source
+          ai_highlight_source: highlightRun?.source,
+          submit_checks: checks
         }
       });
     } finally {
@@ -137,6 +153,16 @@ export function TopicReportComposer({
           <input checked={focusNotesPushSignal} type="checkbox" onChange={(event) => setFocusNotesPushSignal(event.target.checked)} />
           <span>Also push this as signal</span>
         </label>
+        {submitChecks.length > 0 ? (
+          <div className="topic-submit-checks">
+            {submitChecks.map((check) => (
+              <div className={`topic-submit-check ${check.level}`} key={check.code}>
+                <strong>{check.level === "blocking" ? "Blocked" : "Check"}</strong>
+                <span>{check.message}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
         <section className="weekly-editor topic-report-draft-editor">
           <div className="section-head-row">
             <div>
