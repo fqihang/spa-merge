@@ -1,12 +1,15 @@
 import {
+  Archive,
   ArrowLeft,
   ChevronDown,
-  CircleAlert,
+  ChevronsLeft,
+  ChevronsRight,
   ClipboardList,
   Database,
   Folder,
+  FolderOpen,
+  Globe2,
   Inbox,
-  Lightbulb,
   Loader2,
   Pencil,
   Plug,
@@ -20,9 +23,10 @@ import {
 } from "lucide-react";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import spaDoctorIcon from "../assets/spa-doctor-icon.png";
+import { defaultPetSettings } from "../shared/pet";
 import {
+  archiveTypedObject,
   createLead,
-  createImageLead,
   createProject,
   createThread,
   createThreadConversionDraft,
@@ -33,26 +37,34 @@ import {
   exportWhiteboard,
   getApiBase,
   loadEntries,
+  loadArchiveRecords,
+  loadBrainRuns,
   loadLeads,
+  loadProductSettings,
   loadProjects,
   loadThreads,
   loadWhiteboards,
   processLead,
+  recordCompileFeedback,
   scanSuggestions,
   updateEntry,
   updateLead,
+  updateProductSettings,
   updateProject,
   updateThread,
   updateWhiteboard
 } from "./api";
 import type {
+  ArchiveObjectType,
+  ArchiveRecord,
+  ActionRun,
   EntryStatus,
   EntryType,
   Lead,
-  LeadCompileTargetType,
   MemoryEntry,
   Project,
   ProjectInput,
+  ProductSettings,
   ProactiveSuggestion,
   Thread,
   ThreadType,
@@ -70,19 +82,13 @@ import {
 } from "./features/artifacts";
 import {
   type LeadCaptureFormState,
-  ClipboardCapturePrompt,
   LeadCreatePage,
-  LeadPanel,
-  clipboardCaptureContent,
-  clipboardCaptureSource,
-  clipboardCaptureTags,
-  clipboardDismissedKey,
-  clipboardJudgeMeta,
-  mergeClipboardTags,
-  safeJudgeClipboard
+  LeadPanel
 } from "./features/inbox";
 import { ProjectPanel, ProjectWorkspace } from "./features/topics";
 import { AgentWorkspace } from "./features/agent";
+import { MetricsWorkspace } from "./features/metrics";
+import { PetCompanionApp } from "./features/pet/pet-companion";
 import { type WhiteboardCreateInput, WhiteboardWorkspace } from "./features/whiteboard";
 import {
   entryStatuses,
@@ -96,6 +102,8 @@ import {
   type Translator,
   usePreferredLanguage
 } from "./i18n";
+import { shouldShowLeadInActiveInbox } from "./inbox-filters";
+import { findActiveActionRun } from "./features/agent/use-action-run-state";
 
 import type {
   ViewKey,
@@ -120,6 +128,7 @@ import {
   isAgentSettingsTab,
   searchPlaceholderKeys,
   suggestionScanCacheKey,
+  navIconForView,
   type NavItem
 } from "./app-constants";
 import {
@@ -170,8 +179,40 @@ import {
   writeSuggestionScanCache
 } from "./utils/suggestions";
 
+const sidebarCollapsedStorageKey = "spa.sidebar.collapsed.v1";
+
+function readSidebarCollapsedPreference() {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(sidebarCollapsedStorageKey) === "1";
+  } catch {
+    return false;
+  }
+}
+
 export default function App() {
+  const [shellSurface, setShellSurface] = useState<"main" | "pet-companion">("main");
+
+  useEffect(() => {
+    let mounted = true;
+    void window.poa?.getShellSurface?.().then((surface) => {
+      if (mounted && surface === "pet-companion") setShellSurface(surface);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  if (shellSurface === "pet-companion") {
+    return <PetCompanionApp />;
+  }
+
+  return <MainApp />;
+}
+
+function MainApp() {
   const isDesktopShell = typeof window !== "undefined" && Boolean(window.poa);
+  const isWailsShell = typeof window !== "undefined" && window.location.protocol === "wails:";
   const [language, setLanguage] = usePreferredLanguage();
   const t = useMemo(() => createTranslator(language), [language]);
   const [entries, setEntries] = useState<MemoryEntry[]>([]);
@@ -179,17 +220,28 @@ export default function App() {
   const [threads, setThreads] = useState<Thread[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [whiteboards, setWhiteboards] = useState<Whiteboard[]>([]);
+  const [archiveRecords, setArchiveRecords] = useState<ArchiveRecord[]>([]);
+  const [actionRuns, setActionRuns] = useState<ActionRun[]>([]);
+  const [productSettings, setProductSettings] = useState<ProductSettings>({
+    auto_compile_new_leads: false,
+    archive_vault_path: "",
+    ...defaultPetSettings
+  });
   const [activeView, setActiveView] = useState<ViewKey>("inbox");
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const [selectedProjectId, setSelectedProjectId] = useState<string | undefined>();
   const [selectedLeadId, setSelectedLeadId] = useState<string | undefined>();
   const [selectedThreadId, setSelectedThreadId] = useState<string | undefined>();
   const [selectedWhiteboardId, setSelectedWhiteboardId] = useState<string | undefined>();
+  const [selectedArchiveRecordId, setSelectedArchiveRecordId] = useState<string | undefined>();
   const [query, setQuery] = useState("");
+  const [archiveVaultDraft, setArchiveVaultDraft] = useState("");
   const [activeProject, setActiveProject] = useState<string | undefined>();
   const [projectCreateOpen, setProjectCreateOpen] = useState(false);
   const [activeAgentTab, setActiveAgentTab] = useState<AgentWorkspaceTab>("chat");
+  const [mergePortalRouteHandoff, setMergePortalRouteHandoff] = useState<{ id: string; routeKey: string; source: "inbox-paste" } | undefined>();
   const [settingsNavOpen, setSettingsNavOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsedPreference());
   const [inboxCreateOpen, setInboxCreateOpen] = useState(false);
   const [inboxDetailOpen, setInboxDetailOpen] = useState(false);
   const [knowledgeDetailOpen, setKnowledgeDetailOpen] = useState(false);
@@ -199,31 +251,37 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [suggestionScanLoading, setSuggestionScanLoading] = useState(false);
   const [scannedSuggestions, setScannedSuggestions] = useState<ProactiveSuggestion[] | undefined>();
-  const [clipboardCandidate, setClipboardCandidate] = useState<ClipboardCaptureCandidate | undefined>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const captureRef = useRef<HTMLTextAreaElement>(null);
-  const lastClipboardSignatureRef = useRef<string | undefined>(undefined);
 
   async function refresh() {
     setLoading(true);
     setError(undefined);
     try {
-      const [nextEntries, nextLeads, nextThreads, nextProjects, nextWhiteboards] = await Promise.all([
+      const [nextEntries, nextLeads, nextThreads, nextProjects, nextWhiteboards, nextArchiveRecords, nextProductSettings, nextBrainRuns] = await Promise.all([
         loadEntries(),
         loadLeads(),
         loadThreads(),
         loadProjects(),
-        loadWhiteboards()
+        loadWhiteboards(),
+        loadArchiveRecords(),
+        loadProductSettings(),
+        loadBrainRuns({ limit: 100 })
       ]);
       setEntries(nextEntries);
       setLeads(nextLeads);
       setThreads(nextThreads);
       setProjects(nextProjects);
       setWhiteboards(nextWhiteboards);
+      setArchiveRecords(nextArchiveRecords);
+      setActionRuns(nextBrainRuns.runs);
+      setProductSettings(nextProductSettings);
+      setArchiveVaultDraft(nextProductSettings.archive_vault_path);
       setSelectedId((current) => current ?? nextEntries[0]?.id);
       setSelectedLeadId((current) => current ?? nextLeads[0]?.id);
       setSelectedThreadId((current) => current ?? nextThreads[0]?.id);
+      setSelectedArchiveRecordId((current) => current ?? nextArchiveRecords[0]?.id);
       setSelectedWhiteboardId((current) => {
         if (current && nextWhiteboards.some((board) => board.id === current)) return current;
         return nextWhiteboards[0]?.id;
@@ -240,15 +298,27 @@ export default function App() {
     }
   }
 
+  async function refreshActionRuns() {
+    const nextBrainRuns = await loadBrainRuns({ limit: 100 });
+    setActionRuns(nextBrainRuns.runs);
+  }
+
   useEffect(() => {
     void refresh();
   }, []);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem(sidebarCollapsedStorageKey, sidebarCollapsed ? "1" : "0");
+    } catch {
+      // Sidebar chrome preference should not block app rendering.
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
     const refreshOnFocus = () => {
       if (!document.hidden) {
         void refresh();
-        void checkClipboardCandidate();
       }
     };
 
@@ -274,7 +344,6 @@ export default function App() {
       setActiveProject(undefined);
       setProjectCreateOpen(false);
       window.setTimeout(() => captureRef.current?.focus(), 80);
-      void checkClipboardCandidate();
     });
   }, []);
 
@@ -405,7 +474,7 @@ export default function App() {
   const filteredLeads = useMemo(() => {
     const queryText = activeView === "inbox" ? query.trim().toLocaleLowerCase() : "";
     return leads.filter((lead) => {
-      if (activeView === "inbox" && lead.status === "archived") return false;
+      if (activeView === "inbox" && !shouldShowLeadInActiveInbox(lead)) return false;
       if (!queryText) return true;
       return [lead.raw_content, lead.summary, lead.source, lead.status, ...lead.knowledge_tags, ...lead.classification_tags]
         .join(" ")
@@ -439,11 +508,24 @@ export default function App() {
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }, [activeView, query, threads]);
 
+  const filteredArchiveRecords = useMemo(() => {
+    const queryText = activeView === "archive" ? query.trim().toLocaleLowerCase() : "";
+    return archiveRecords.filter((record) => {
+      if (!queryText) return true;
+      return [record.title, record.summary, record.object_type, record.object_id, record.relative_path, record.reason ?? ""]
+        .join(" ")
+        .toLocaleLowerCase()
+        .includes(queryText);
+    });
+  }, [activeView, archiveRecords, query]);
+
   const selectedEntry = filteredEntries.find((entry) => entry.id === selectedId) ?? filteredEntries[0];
   const selectedProject = realProjects.find((project) => project.id === selectedProjectId);
   const selectedLead = filteredLeads.find((lead) => lead.id === selectedLeadId) ?? filteredLeads[0];
+  const selectedLeadActionRun = selectedLead ? findActiveActionRun(actionRuns, "lead.compile", `lead:${selectedLead.id}`) : undefined;
   const selectedThread = filteredThreads.find((thread) => thread.id === selectedThreadId) ?? filteredThreads[0];
   const selectedWhiteboard = whiteboards.find((board) => board.id === selectedWhiteboardId) ?? whiteboards[0];
+  const selectedArchiveRecord = filteredArchiveRecords.find((record) => record.id === selectedArchiveRecordId) ?? filteredArchiveRecords[0];
   const listGridClassName =
     activeView === "projects" && activeProject && selectedProject ? "content-grid project-workspace-grid" : listFirstGridClass(activeView);
 
@@ -470,101 +552,17 @@ export default function App() {
     }
   }
 
-  async function checkClipboardCandidate(options: { force?: boolean; surfaceEmpty?: boolean } = {}) {
-    if (!window.poa?.readClipboardCandidate) {
-      if (options.surfaceEmpty) setError("Clipboard capture is available in the desktop app.");
-      return;
-    }
-    try {
-      const candidate = await window.poa.readClipboardCandidate();
-      if (!candidate) {
-        if (options.surfaceEmpty) setError("No text, link, image, or document reference found in clipboard.");
-        return;
-      }
-      if (!options.force && candidate.signature === lastClipboardSignatureRef.current) return;
-      if (!options.force && window.localStorage.getItem(clipboardDismissedKey(candidate.signature))) return;
-      lastClipboardSignatureRef.current = candidate.signature;
-      setError(undefined);
-      setClipboardCandidate(candidate);
-    } catch {
-      // Clipboard preview is opportunistic; failing to read it should never block the app.
-      if (options.surfaceEmpty) setError("Read clipboard failed.");
-    }
-  }
-
-  function dismissClipboardCandidate() {
-    if (clipboardCandidate) {
-      window.localStorage.setItem(clipboardDismissedKey(clipboardCandidate.signature), "1");
-      lastClipboardSignatureRef.current = clipboardCandidate.signature;
-    }
-    setClipboardCandidate(undefined);
-  }
-
-  async function acceptClipboardCandidate(requestedTargetType: LeadCompileTargetType = "lead") {
-    if (!clipboardCandidate) return;
-    setSaving(true);
-    setError(undefined);
-    try {
-      const judge = await safeJudgeClipboard(clipboardCandidate, requestedTargetType);
-      const baseMeta = {
-        capture_surface: "app_open_clipboard_prompt",
-        clipboard_signature: clipboardCandidate.signature,
-        requested_target_type: requestedTargetType,
-        ai_judge: clipboardJudgeMeta(judge)
-      };
-      const lead =
-        clipboardCandidate.kind === "image"
-          ? await createImageLead({
-              content_base64: clipboardCandidate.dataUrl,
-              filename: `clipboard-screenshot-${Date.now()}.png`,
-              caption: judge.title,
-              summary: judge.summary,
-              source: "clipboard:image",
-              knowledge_tags: mergeClipboardTags(judge.knowledge_tags, clipboardCaptureTags(clipboardCandidate.kind)),
-              classification_tags: judge.classification_tags,
-              meta: {
-                ...baseMeta,
-                clipboard_mime_type: clipboardCandidate.mimeType,
-                width: clipboardCandidate.width,
-                height: clipboardCandidate.height
-              }
-            })
-          : await createLead({
-              content: clipboardCaptureContent(clipboardCandidate),
-              source: clipboardCaptureSource(clipboardCandidate.kind),
-              summary: judge.summary,
-              knowledge_tags: mergeClipboardTags(judge.knowledge_tags, clipboardCaptureTags(clipboardCandidate.kind)),
-              classification_tags: judge.classification_tags,
-              meta: {
-                ...baseMeta,
-                modality: clipboardCandidate.kind,
-                ...(clipboardCandidate.kind === "document"
-                  ? {
-                      reference_type: "local_document",
-                      document_reference: {
-                        kind: "local_file",
-                        filename: clipboardCandidate.filename,
-                        path: clipboardCandidate.path
-                      }
-                    }
-                  : {})
-              }
-            });
-      window.localStorage.setItem(clipboardDismissedKey(clipboardCandidate.signature), "1");
-      lastClipboardSignatureRef.current = clipboardCandidate.signature;
-      setClipboardCandidate(undefined);
-      setSelectedLeadId(lead.id);
-      setActiveView("inbox");
-      setInboxCreateOpen(false);
-      setInboxDetailOpen(false);
-      setKnowledgeDetailOpen(false);
-      setActiveProject(undefined);
-      await refresh();
-    } catch (captureError) {
-      setError(captureError instanceof Error ? captureError.message : "Import clipboard to Inbox failed.");
-    } finally {
-      setSaving(false);
-    }
+  function handleInboxMergePortalRoutePaste(routeKey: string) {
+    setMergePortalRouteHandoff({ id: createLocalId(), routeKey, source: "inbox-paste" });
+    setActiveView("agent");
+    setActiveAgentTab("integrations");
+    setSettingsNavOpen(true);
+    setInboxCreateOpen(false);
+    setInboxDetailOpen(false);
+    setKnowledgeDetailOpen(false);
+    setActiveProject(undefined);
+    setProjectCreateOpen(false);
+    setQuery("");
   }
 
   async function handleSaveEntry(entry: MemoryEntry) {
@@ -701,6 +699,50 @@ export default function App() {
     }
   }
 
+  async function handleArchiveObject(objectType: ArchiveObjectType, objectId: string) {
+    setSaving(true);
+    setError(undefined);
+    try {
+      const result = await archiveTypedObject(objectType, objectId);
+      setSelectedArchiveRecordId(result.record.id);
+      await refresh();
+      setActiveView("archive");
+      setInboxDetailOpen(false);
+      setKnowledgeDetailOpen(false);
+    } catch (archiveError) {
+      setError(archiveError instanceof Error ? archiveError.message : "Archive failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleSaveArchiveVaultPath() {
+    setSaving(true);
+    setError(undefined);
+    try {
+      const updated = await updateProductSettings({ archive_vault_path: archiveVaultDraft });
+      setProductSettings(updated);
+      setArchiveVaultDraft(updated.archive_vault_path);
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Archive settings save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleBrowseArchiveVaultPath() {
+    setError(undefined);
+    try {
+      const selected = await window.poa?.chooseDirectory?.();
+      if (selected) setArchiveVaultDraft(selected);
+      if (!selected && !window.poa?.chooseDirectory) {
+        setError("Directory picker is available in the desktop shell. Paste a local path here when using the web dev server.");
+      }
+    } catch (browseError) {
+      setError(browseError instanceof Error ? browseError.message : "Directory selection failed.");
+    }
+  }
+
   async function handleCompileThread(thread: Thread): Promise<Thread> {
     setSaving(true);
     setError(undefined);
@@ -712,6 +754,25 @@ export default function App() {
     } catch (compileError) {
       setError(compileError instanceof Error ? compileError.message : "AI compile failed.");
       throw compileError;
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleRecordCompileFeedback(input: Parameters<typeof recordCompileFeedback>[0]): Promise<void> {
+    setSaving(true);
+    setError(undefined);
+    try {
+      const updated = await recordCompileFeedback(input);
+      if (input.object_type === "thread") {
+        setThreads((current) => current.map((item) => (item.id === updated.id ? (updated as Thread) : item)));
+      } else {
+        setLeads((current) => current.map((item) => (item.id === updated.id ? (updated as Lead) : item)));
+      }
+      await refresh();
+    } catch (feedbackError) {
+      setError(feedbackError instanceof Error ? feedbackError.message : "Compile feedback failed.");
+      throw feedbackError;
     } finally {
       setSaving(false);
     }
@@ -945,8 +1006,21 @@ export default function App() {
     );
   }
 
+  const shellClassName = [
+    "app-shell",
+    isDesktopShell && !isWailsShell ? "desktop-shell" : "",
+    isWailsShell ? "native-titlebar-shell" : "",
+    sidebarCollapsed ? "sidebar-collapsed" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const sidebarToggleTitle = sidebarCollapsed ? t("common.expandSidebar") : t("common.collapseSidebar");
+  const ActiveViewIcon = navIconForView(activeView);
+  const archiveVaultNeedsSetup = activeView === "archive" && !productSettings.archive_vault_path;
+  const visibleError = error ?? (archiveVaultNeedsSetup ? "Archive vault path is not configured." : undefined);
+
   return (
-    <div className={isDesktopShell ? "app-shell desktop-shell" : "app-shell"}>
+    <div className={shellClassName}>
       <aside className="sidebar">
         <div className="brand">
           <img className="brand-mark" src={spaDoctorIcon} alt="" />
@@ -954,6 +1028,16 @@ export default function App() {
             <strong>SPA</strong>
             <span>{loading ? t("brand.syncing") : t("brand.tagline")}</span>
           </div>
+          <button
+            className={sidebarCollapsed ? "sidebar-toggle collapsed" : "sidebar-toggle expanded"}
+            type="button"
+            title={sidebarToggleTitle}
+            aria-label={sidebarToggleTitle}
+            aria-pressed={sidebarCollapsed}
+            onClick={() => setSidebarCollapsed((current) => !current)}
+          >
+            {sidebarCollapsed ? <ChevronsRight size={22} strokeWidth={2.7} /> : <ChevronsLeft size={22} strokeWidth={2.7} />}
+          </button>
         </div>
 
         <nav className="nav-list">
@@ -1102,27 +1186,19 @@ export default function App() {
                 <span>{activeView === "inbox" ? t("common.backToInbox") : t("common.backToList")}</span>
               </button>
             ) : activeView === "inbox" ? (
-              <>
-                {isDesktopShell ? (
-                  <button className="mini-button" disabled={saving} type="button" onClick={() => void checkClipboardCandidate({ force: true, surfaceEmpty: true })}>
-                    <ClipboardList size={16} />
-                    <span>{t("common.clipboard")}</span>
-                  </button>
-                ) : null}
-                <button
-                  className="primary-button"
-                  type="button"
-                  onClick={() => {
-                    setInboxCreateOpen(true);
-                    setInboxDetailOpen(false);
-                    setKnowledgeDetailOpen(false);
-                    window.setTimeout(() => captureRef.current?.focus(), 80);
-                  }}
-                >
-                  <Plus size={16} />
-                  <span>{t("common.newLeadNote")}</span>
-                </button>
-              </>
+              <button
+                className="primary-button"
+                type="button"
+                onClick={() => {
+                  setInboxCreateOpen(true);
+                  setInboxDetailOpen(false);
+                  setKnowledgeDetailOpen(false);
+                  window.setTimeout(() => captureRef.current?.focus(), 80);
+                }}
+              >
+                <Plus size={16} />
+                <span>{t("common.newLeadNote")}</span>
+              </button>
             ) : null}
             {showSearch ? (
               <div className="search-box">
@@ -1130,8 +1206,11 @@ export default function App() {
                 <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder={searchPlaceholder} />
               </div>
             ) : null}
-            <label className="language-selector" aria-label={t("language.selectorLabel")}>
-              <span>{t("language.label")}</span>
+            <button className="icon-button" type="button" title={t("common.refresh")} onClick={() => void handleTopbarRefresh()}>
+              {loading || suggestionScanLoading ? <Loader2 size={17} className="spin" /> : <RefreshCw size={17} />}
+            </button>
+            <label className="language-selector" aria-label={t("language.selectorLabel")} title={`${t("language.label")}: ${t(languageLabelKey(language))}`}>
+              <Globe2 size={17} aria-hidden="true" />
               <select value={language} onChange={(event) => setLanguage(event.target.value as LanguageCode)}>
                 {languageOptions.map((option) => (
                   <option value={option.code} key={option.code}>
@@ -1140,19 +1219,27 @@ export default function App() {
                 ))}
               </select>
             </label>
-            <button className="icon-button" type="button" title={t("common.refresh")} onClick={() => void handleTopbarRefresh()}>
-              {loading || suggestionScanLoading ? <Loader2 size={17} className="spin" /> : <RefreshCw size={17} />}
-            </button>
           </div>
         </header>
 
-        {error ? <div className="error-banner">{error}</div> : null}
+        {visibleError ? (
+          <div className={`error-banner${archiveVaultNeedsSetup ? " error-banner-with-action" : ""}`}>
+            <span>{visibleError}</span>
+            {archiveVaultNeedsSetup ? (
+              <button className="mini-button archive-browse-button" disabled={saving} type="button" onClick={() => void handleBrowseArchiveVaultPath()}>
+                <FolderOpen size={16} />
+                <span>Choose vault folder</span>
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {activeView === "inbox" && inboxCreateOpen ? (
           <LeadCreatePage
             refElement={captureRef}
             disabled={saving}
             t={t}
+            onMergePortalRoutePaste={handleInboxMergePortalRoutePaste}
             onSubmit={handleCreateLead}
           />
         ) : activeView === "inbox" && inboxDetailOpen ? (
@@ -1164,7 +1251,9 @@ export default function App() {
                 entries={entries}
                 disabled={saving}
                 onSave={handleSaveLead}
+                onArchive={(lead) => handleArchiveObject("lead", lead.id)}
                 onProcess={handleProcessLead}
+                actionRun={selectedLeadActionRun}
                 apiBase={apiBase}
                 t={t}
               />
@@ -1187,7 +1276,13 @@ export default function App() {
         ) : activeView === "evidence" && isKnowledgeDetailOpen ? (
           <section className="detail-pane detail-page note-detail-page">
             {selectedEntry ? (
-              <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} t={t} />
+              <EntryDetail
+                entry={selectedEntry}
+                disabled={saving}
+                onSave={handleSaveEntry}
+                onArchive={(entry) => handleArchiveObject("entry", entry.id)}
+                t={t}
+              />
             ) : (
               <div className="empty-detail">
                 <Pencil size={28} />
@@ -1205,12 +1300,14 @@ export default function App() {
                 apiBase={apiBase}
                 disabled={saving}
                 onSave={handleSaveThread}
+                onArchive={(thread) => handleArchiveObject("thread", thread.id)}
                 onCompile={handleCompileThread}
+                onRecordCompileFeedback={handleRecordCompileFeedback}
                 onOpenCorrectionCreate={handleOpenCorrectionCreate}
               />
             ) : (
               <div className="empty-detail">
-                {activeView === "gaps" ? <CircleAlert size={28} /> : <Lightbulb size={28} />}
+                <ActiveViewIcon size={28} />
                 <span>{t("common.selectThread")}</span>
               </div>
             )}
@@ -1220,10 +1317,12 @@ export default function App() {
             activeTab={activeAgentTab}
             entries={entries}
             leads={leads}
+            mergePortalRouteHandoff={mergePortalRouteHandoff}
             projects={realProjects}
             suggestions={proactiveSuggestions}
             threads={threads}
             onOpenTarget={openSuggestionTarget}
+            onRefresh={refresh}
             onSelectTab={setActiveAgentTab}
             t={t}
           />
@@ -1243,6 +1342,8 @@ export default function App() {
             onExport={handleExportWhiteboard}
             t={t}
           />
+        ) : activeView === "metrics" ? (
+          <MetricsWorkspace t={t} />
         ) : activeView === "projects" && projectCreateOpen ? (
           <section className="detail-pane detail-page project-detail-page">
             <ProjectPanel
@@ -1264,6 +1365,7 @@ export default function App() {
               onCreate={handleCreateProject}
               onSave={handleSaveProject}
               onDelete={handleDeleteProject}
+              onActionRunsRefresh={refreshActionRuns}
               t={t}
             />
           </section>
@@ -1274,7 +1376,9 @@ export default function App() {
                 <div>
                   <span>{listLabel(activeView, t)}</span>
                 </div>
-                {activeView === "projects" ? (
+                {activeView === "archive" ? (
+                  <Archive size={17} />
+                ) : activeView === "projects" ? (
                   <button
                     className="mini-button"
                     type="button"
@@ -1297,7 +1401,31 @@ export default function App() {
                 )}
               </div>
               <div className={activeView === "inbox" ? "gmail-lead-list" : activeView === "projects" ? "project-list" : "entry-list"}>
-                {activeView === "projects" ? (
+                {activeView === "archive" ? (
+                  <>
+                    {filteredArchiveRecords.map((record) => (
+                      <button
+                        className={selectedArchiveRecord?.id === record.id ? "entry-row active" : "entry-row"}
+                        key={record.id}
+                        type="button"
+                        onClick={() => setSelectedArchiveRecordId(record.id)}
+                      >
+                        <div className="entry-row-top">
+                          <span className={`type-pill type-${record.object_type}`}>{record.object_type}</span>
+                          <time>{formatShortDate(record.created_at)}</time>
+                        </div>
+                        <strong>{record.title}</strong>
+                        <p className="row-description">{record.relative_path}</p>
+                      </button>
+                    ))}
+                    {filteredArchiveRecords.length === 0 ? (
+                      <div className="empty-state">
+                        <Archive size={28} />
+                        <span>No archived exports yet</span>
+                      </div>
+                    ) : null}
+                  </>
+                ) : activeView === "projects" ? (
                   <>
                     {filteredProjects.map((project) => (
                       <button
@@ -1383,7 +1511,7 @@ export default function App() {
                     ))}
                     {filteredThreads.length === 0 ? (
                       <div className="empty-state">
-                        {activeView === "gaps" ? <CircleAlert size={28} /> : <Lightbulb size={28} />}
+                        <ActiveViewIcon size={28} />
                         <span>{t(viewCopy[activeView].titleKey)}: 0</span>
                       </div>
                     ) : null}
@@ -1420,28 +1548,20 @@ export default function App() {
 
             {activeView === "archive" ? (
               <div className="detail-pane">
-                {selectedEntry ? (
-                  <EntryDetail entry={selectedEntry} disabled={saving} onSave={handleSaveEntry} t={t} />
-                ) : (
-                  <div className="empty-detail">
-                    <Pencil size={28} />
-                    <span>{t("common.selectEntry")}</span>
-                  </div>
-                )}
+                <ArchiveDetail
+                  record={selectedArchiveRecord}
+                  settings={productSettings}
+                  vaultDraft={archiveVaultDraft}
+                  disabled={saving}
+                  onVaultDraftChange={setArchiveVaultDraft}
+                  onBrowseVaultPath={handleBrowseArchiveVaultPath}
+                  onSaveVaultPath={handleSaveArchiveVaultPath}
+                />
               </div>
             ) : null}
           </section>
         )}
       </main>
-      {clipboardCandidate ? (
-        <ClipboardCapturePrompt
-          candidate={clipboardCandidate}
-          disabled={saving}
-          onAccept={(targetType) => void acceptClipboardCandidate(targetType)}
-          onDismiss={dismissClipboardCandidate}
-          t={t}
-        />
-      ) : null}
       {artifactModalDraft ? (
         <ArtifactCreateModal
           draft={artifactModalDraft}
@@ -1458,15 +1578,104 @@ export default function App() {
 
 
 
+function ArchiveDetail({
+  record,
+  settings,
+  vaultDraft,
+  disabled,
+  onVaultDraftChange,
+  onBrowseVaultPath,
+  onSaveVaultPath
+}: {
+  record?: ArchiveRecord;
+  settings: ProductSettings;
+  vaultDraft: string;
+  disabled: boolean;
+  onVaultDraftChange: (value: string) => void;
+  onBrowseVaultPath: () => Promise<void>;
+  onSaveVaultPath: () => Promise<void>;
+}) {
+  return (
+    <div className="detail-form">
+      <div className="detail-head">
+        <div>
+          <span className="type-pill type-note">Archive vault</span>
+          <h2>Local Markdown archive</h2>
+        </div>
+        <div className="detail-head-actions">
+          <button className="mini-button archive-browse-button" disabled={disabled} type="button" onClick={() => void onBrowseVaultPath()}>
+            <FolderOpen size={16} />
+            <span>Browse vault</span>
+          </button>
+          <button className="primary-button" disabled={disabled} type="button" onClick={() => void onSaveVaultPath()}>
+            {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+            <span>Save vault</span>
+          </button>
+        </div>
+      </div>
+
+      <div className="full-field archive-vault-field">
+        <label>
+          <span>Repository directory</span>
+          <input
+            value={vaultDraft}
+            onChange={(event) => onVaultDraftChange(event.target.value)}
+            placeholder="~/Documents/SPA Archive"
+          />
+        </label>
+        <button className="mini-button" disabled={disabled} type="button" onClick={() => void onBrowseVaultPath()}>
+          <FolderOpen size={16} />
+          <span>Browse</span>
+        </button>
+      </div>
+      <p className="form-helper">
+        Archive writes Markdown into year / month / local Monday-Sunday week folders. Current path: {settings.archive_vault_path || "not configured"}.
+      </p>
+
+      {record ? (
+        <section className="idea-source-card">
+          <div className="section-head-row">
+            <div>
+              <span className={`type-pill type-${record.object_type}`}>{record.object_type}</span>
+              <h3>{record.title}</h3>
+            </div>
+          </div>
+          <div className="detail-meta">
+            <span>{formatFullDate(record.created_at)}</span>
+            <span>{record.asset_count} asset(s)</span>
+          </div>
+          <label className="full-field">
+            <span>Markdown file</span>
+            <input readOnly value={record.archive_path} />
+          </label>
+          <label className="full-field">
+            <span>Vault relative path</span>
+            <input readOnly value={record.relative_path} />
+          </label>
+          {record.summary ? <div className="source-text-block">{record.summary}</div> : null}
+          {record.reason ? <p className="form-helper">{record.reason}</p> : null}
+        </section>
+      ) : (
+        <div className="empty-detail">
+          <Archive size={28} />
+          <span>No archive record selected</span>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EntryDetail({
   entry,
   disabled,
   onSave,
+  onArchive,
   t
 }: {
   entry: MemoryEntry;
   disabled: boolean;
   onSave: (entry: MemoryEntry) => Promise<void>;
+  onArchive: (entry: MemoryEntry) => Promise<void>;
   t: Translator;
 }) {
   const [draft, setDraft] = useState(entry);
@@ -1488,10 +1697,16 @@ function EntryDetail({
           <span className={`type-pill type-${draft.type}`}>{entryTypeLabel(draft.type, t)}</span>
           <h2>{draft.summary || t("common.untitled")}</h2>
         </div>
-        <button className="primary-button" disabled={disabled} type="submit">
-          {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
-          <span>{t("common.save")}</span>
-        </button>
+        <div className="detail-head-actions">
+          <button className="primary-button" disabled={disabled} type="submit">
+            {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+            <span>{t("common.save")}</span>
+          </button>
+          <button className="mini-button" disabled={disabled} type="button" onClick={() => void onArchive(draft)}>
+            <Archive size={16} />
+            <span>Archive</span>
+          </button>
+        </div>
       </div>
 
       <div className="field-grid">

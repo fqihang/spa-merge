@@ -1,4 +1,25 @@
-import { Download, FileText, Folder, FolderOpen, Link2, MoreHorizontal, Network, Palette, Pencil, Plus, RefreshCw, Search, Sparkles, Tags, Trash2, X, ZoomIn, ZoomOut } from "lucide-react";
+import {
+  Download,
+  FileText,
+  Folder,
+  FolderOpen,
+  Link2,
+  MoreHorizontal,
+  Network,
+  Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Tags,
+  Trash2,
+  X,
+  ZoomIn,
+  ZoomOut
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import type { Translator } from "../../i18n";
 import type { Whiteboard, WhiteboardCanvas, WhiteboardCard, WhiteboardConnection, WhiteboardSourceRef } from "../../types";
@@ -8,7 +29,6 @@ import {
   type WhiteboardFolderNode,
   buildWhiteboardFolderTree,
   cardCenter,
-  collectWhiteboardFolderPaths,
   finalizeWhiteboardEditingCard,
   isInteractiveTarget,
   isWhiteboardBlankCanvasTarget,
@@ -45,9 +65,10 @@ export function WhiteboardWorkspace({
 }) {
   const [draft, setDraft] = useState<Whiteboard | undefined>(selectedBoard);
   const [dirty, setDirty] = useState(false);
-  const [saveState, setSaveState] = useState<"saved" | "dirty" | "saving" | "error">("saved");
   const [boardQuery, setBoardQuery] = useState("");
   const [activeFolderPath, setActiveFolderPath] = useState(selectedBoard?.folder_path ?? "Myworks");
+  const [vaultOpen, setVaultOpen] = useState(false);
+  const [openTabIds, setOpenTabIds] = useState<string[]>(() => (selectedBoard ? [selectedBoard.id] : []));
   const [selectedCardIds, setSelectedCardIds] = useState<string[]>([]);
   const [dragState, setDragState] = useState<WhiteboardDragState | undefined>();
   const [editingCardId, setEditingCardId] = useState<string | undefined>();
@@ -62,7 +83,6 @@ export function WhiteboardWorkspace({
   useEffect(() => {
     setDraft(selectedBoard);
     setDirty(false);
-    setSaveState("saved");
     setSelectedCardIds([]);
     setDragState(undefined);
     setEditingCardId(undefined);
@@ -72,6 +92,16 @@ export function WhiteboardWorkspace({
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     if (selectedBoard?.folder_path) setActiveFolderPath(selectedBoard.folder_path);
   }, [selectedBoard?.id]);
+
+  useEffect(() => {
+    if (!selectedBoard) return;
+    setOpenTabIds((current) => (current.includes(selectedBoard.id) ? current : [...current, selectedBoard.id].slice(-8)));
+  }, [selectedBoard?.id]);
+
+  useEffect(() => {
+    const boardIds = new Set(whiteboards.map((board) => board.id));
+    setOpenTabIds((current) => current.filter((id) => boardIds.has(id)));
+  }, [whiteboards]);
 
   useEffect(() => {
     latestDraftRef.current = draft;
@@ -107,10 +137,10 @@ export function WhiteboardWorkspace({
 
   const folderTree = useMemo(() => buildWhiteboardFolderTree(filteredBoards), [filteredBoards]);
   const tabBoards = useMemo(() => {
-    const activeFolderBoards = whiteboards.filter((board) => board.folder_path === (draft?.folder_path ?? activeFolderPath)).slice(0, 7);
-    if (!draft || activeFolderBoards.some((board) => board.id === draft.id)) return activeFolderBoards;
-    return [draft, ...activeFolderBoards].slice(0, 8);
-  }, [activeFolderPath, draft, whiteboards]);
+    const tabs = openTabIds.map((id) => (draft?.id === id ? draft : whiteboards.find((board) => board.id === id))).filter(Boolean) as Whiteboard[];
+    if (!draft || tabs.some((board) => board.id === draft.id)) return tabs;
+    return [draft, ...tabs].slice(0, 8);
+  }, [draft, openTabIds, whiteboards]);
 
   const knowledgeCount = externalContext.sourceCount;
 
@@ -124,7 +154,6 @@ export function WhiteboardWorkspace({
     setDraft((current) => {
       if (!current) return current;
       setDirty(true);
-      setSaveState("dirty");
       return updater(current);
     });
   }
@@ -244,21 +273,17 @@ export function WhiteboardWorkspace({
     if (serialized === savedSnapshotRef.current) {
       setDraft(prepared);
       setDirty(false);
-      setSaveState("saved");
       return;
     }
 
     if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
-    setSaveState("saving");
     try {
       await onSave(prepared);
       savedSnapshotRef.current = serialized;
       setDraft(prepared);
       setDirty(false);
-      setSaveState("saved");
     } catch {
       setDirty(true);
-      setSaveState("error");
     }
   }
 
@@ -279,12 +304,10 @@ export function WhiteboardWorkspace({
 
     if (!hasChanged) {
       setDirty(false);
-      setSaveState("saved");
       return;
     }
 
     setDirty(true);
-    setSaveState("dirty");
     if (saveNow) void saveWhiteboardDraft(prepared);
   }
 
@@ -422,6 +445,23 @@ export function WhiteboardWorkspace({
     setRenamingTabId(board.id);
   }
 
+  function selectBoardFromDrawer(boardId: string) {
+    onSelect(boardId);
+    setVaultOpen(false);
+  }
+
+  function closeTab(boardId: string) {
+    const currentIndex = tabBoards.findIndex((board) => board.id === boardId);
+    const nextTabs = tabBoards.filter((board) => board.id !== boardId);
+    if (nextTabs.length === 0) return;
+
+    setOpenTabIds(nextTabs.map((board) => board.id));
+    if (draft?.id === boardId) {
+      const nextIndex = Math.min(Math.max(currentIndex - 1, 0), nextTabs.length - 1);
+      onSelect(nextTabs[nextIndex].id);
+    }
+  }
+
   function screenToWhiteboardPoint(event: { clientX: number; clientY: number }): { x: number; y: number } {
     if (!draft || !canvasRef.current) return { x: 0, y: 0 };
     const rect = canvasRef.current.getBoundingClientRect();
@@ -465,7 +505,7 @@ export function WhiteboardWorkspace({
             key={board.id}
             type="button"
             style={{ paddingLeft: 26 + depth * 14 }}
-            onClick={() => onSelect(board.id)}
+            onClick={() => selectBoardFromDrawer(board.id)}
           >
             <FileText size={14} />
             <span>{draft?.id === board.id ? draft.title : board.title}</span>
@@ -478,20 +518,17 @@ export function WhiteboardWorkspace({
 
   if (!draft) {
     return (
-      <section className="whiteboard-page obsidian-mode">
-        <aside className="whiteboard-vault-pane">
-          <div className="whiteboard-vault-search">
-            <div className="search-box whiteboard-search">
-              <Search size={15} />
-              <input value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder={t("whiteboard.search")} />
-            </div>
-            <button className="icon-button" type="button" title={t("common.newFolder")} onClick={createFolder}>
-              <Folder size={16} />
-            </button>
-          </div>
-          <div className="whiteboard-tree">{renderFolderNode(folderTree)}</div>
-          <div className="whiteboard-vault-footer">Myworks</div>
-        </aside>
+      <section className={vaultOpen ? "whiteboard-page obsidian-mode drawer-open" : "whiteboard-page obsidian-mode drawer-collapsed"}>
+        <WhiteboardVaultDrawer
+          boardQuery={boardQuery}
+          open={vaultOpen}
+          onBoardQueryChange={setBoardQuery}
+          onToggle={() => setVaultOpen((current) => !current)}
+          onCreateFolder={createFolder}
+          t={t}
+        >
+          {renderFolderNode(folderTree)}
+        </WhiteboardVaultDrawer>
         <div className="whiteboard-main obsidian-canvas-shell">
           <div className="whiteboard-tabbar">
             <button className="whiteboard-new-tab" type="button" disabled={disabled} onClick={() => void createBoardInActiveFolder()}>
@@ -513,20 +550,17 @@ export function WhiteboardWorkspace({
   }
 
   return (
-    <section className="whiteboard-page obsidian-mode">
-      <aside className="whiteboard-vault-pane">
-        <div className="whiteboard-vault-search">
-          <div className="search-box whiteboard-search">
-            <Search size={15} />
-            <input value={boardQuery} onChange={(event) => setBoardQuery(event.target.value)} placeholder={t("whiteboard.search")} />
-          </div>
-          <button className="icon-button" type="button" title={t("common.newFolder")} onClick={createFolder}>
-            <Folder size={16} />
-          </button>
-        </div>
-        <div className="whiteboard-tree">{renderFolderNode(folderTree)}</div>
-        <div className="whiteboard-vault-footer">Myworks</div>
-      </aside>
+    <section className={vaultOpen ? "whiteboard-page obsidian-mode drawer-open" : "whiteboard-page obsidian-mode drawer-collapsed"}>
+      <WhiteboardVaultDrawer
+        boardQuery={boardQuery}
+        open={vaultOpen}
+        onBoardQueryChange={setBoardQuery}
+        onToggle={() => setVaultOpen((current) => !current)}
+        onCreateFolder={createFolder}
+        t={t}
+      >
+        {renderFolderNode(folderTree)}
+      </WhiteboardVaultDrawer>
 
       <div className="whiteboard-main obsidian-canvas-shell">
         <div className="whiteboard-tabbar">
@@ -570,7 +604,7 @@ export function WhiteboardWorkspace({
                     <span>{displayBoard.title}</span>
                   </button>
                 )}
-                <button className="whiteboard-tab-close" type="button" title={t("common.deleteWhiteboard")} onClick={() => void onDelete(displayBoard)}>
+                <button className="whiteboard-tab-close" type="button" title={t("whiteboard.closeTab")} onClick={() => closeTab(displayBoard.id)}>
                   <X size={13} />
                 </button>
               </div>
@@ -586,45 +620,6 @@ export function WhiteboardWorkspace({
           <button className="icon-button" type="button" title="More">
             <MoreHorizontal size={16} />
           </button>
-        </div>
-
-        <div className="whiteboard-canvas-title">
-          <input
-            value={draft.title}
-            onChange={(event) => editDraft((current) => ({ ...current, title: event.target.value }))}
-            onBlur={() => void saveWhiteboardDraft()}
-            aria-label={t("common.whiteboardTitle")}
-          />
-          <select
-            value={draft.folder_path}
-            onChange={(event) => {
-              const folderPath = event.target.value;
-              setActiveFolderPath(folderPath);
-              editDraft((current) => ({ ...current, folder_path: folderPath }));
-            }}
-            onBlur={() => void saveWhiteboardDraft()}
-            aria-label="Whiteboard folder"
-          >
-            {collectWhiteboardFolderPaths(whiteboards, activeFolderPath).map((folderPath) => (
-              <option value={folderPath} key={folderPath}>
-                {folderPath}
-              </option>
-            ))}
-          </select>
-          <select
-            value={draft.project}
-            onChange={(event) => editDraft((current) => ({ ...current, project: event.target.value }))}
-            onBlur={() => void saveWhiteboardDraft()}
-            aria-label="Whiteboard project"
-          >
-            <option value="">{t("common.noProjects")}</option>
-            {externalContext.topicNames.map((topicName) => (
-              <option value={topicName} key={topicName}>
-                {topicName}
-              </option>
-            ))}
-          </select>
-          <div className={`whiteboard-save-state ${saveState}`}>{whiteboardSaveStateLabel(saveState, t)}</div>
         </div>
 
         <div className="whiteboard-canvas-frame">
@@ -776,18 +771,61 @@ export function WhiteboardWorkspace({
   );
 }
 
-function whiteboardSaveStateLabel(state: "saved" | "dirty" | "saving" | "error", t: Translator): string {
-  switch (state) {
-    case "dirty":
-      return t("status.draft");
-    case "saving":
-      return t("brand.syncing");
-    case "error":
-      return "Save failed";
-    case "saved":
-    default:
-      return "Saved";
-  }
+function WhiteboardDrawerToggle({ open, onToggle, t }: { open: boolean; onToggle: () => void; t: Translator }) {
+  return (
+    <button
+      className="whiteboard-drawer-toggle"
+      type="button"
+      aria-expanded={open}
+      title={open ? t("whiteboard.closeDrawer") : t("whiteboard.openDrawer")}
+      onClick={onToggle}
+    >
+      {open ? <PanelLeftClose size={17} /> : <PanelLeftOpen size={17} />}
+    </button>
+  );
+}
+
+function WhiteboardVaultDrawer({
+  boardQuery,
+  children,
+  open,
+  onBoardQueryChange,
+  onToggle,
+  onCreateFolder,
+  t
+}: {
+  boardQuery: string;
+  children: ReactNode;
+  open: boolean;
+  onBoardQueryChange: (value: string) => void;
+  onToggle: () => void;
+  onCreateFolder: () => void;
+  t: Translator;
+}) {
+  return (
+    <aside className={open ? "whiteboard-vault-pane open" : "whiteboard-vault-pane collapsed"} aria-label={t("whiteboard.drawer")}>
+      <div className="whiteboard-vault-search">
+        <WhiteboardDrawerToggle open={open} onToggle={onToggle} t={t} />
+        {open ? (
+          <>
+            <div className="search-box whiteboard-search">
+              <Search size={15} />
+              <input value={boardQuery} onChange={(event) => onBoardQueryChange(event.target.value)} placeholder={t("whiteboard.search")} />
+            </div>
+            <button className="icon-button" type="button" title={t("common.newFolder")} onClick={onCreateFolder}>
+              <Folder size={16} />
+            </button>
+          </>
+        ) : null}
+      </div>
+      {open ? (
+        <>
+          <div className="whiteboard-tree">{children}</div>
+          <div className="whiteboard-vault-footer">Myworks</div>
+        </>
+      ) : null}
+    </aside>
+  );
 }
 
 function whiteboardCardTypeLabel(type: WhiteboardCard["type"], t: Translator): string {

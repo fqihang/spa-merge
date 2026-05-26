@@ -48,6 +48,7 @@ export function leadSenderLabel(lead: Lead): string {
   if (normalized.startsWith("clipboard:")) return "Clipboard";
   if (normalized.includes("seatalk")) return "SeaTalk";
   if (normalized.includes("telegram")) return "Telegram";
+  if (normalized.includes("qq-bot") || normalized === "im:qq") return "QQ";
   if (normalized.includes("codex")) return "Codex";
   if (normalized.startsWith("chrome-extension")) return "Chrome";
   if (normalized.includes("macos")) return "Mac";
@@ -62,7 +63,7 @@ export function leadSenderLabel(lead: Lead): string {
 export function leadSourceKind(lead: Lead): string {
   const normalized = lead.source.trim().toLocaleLowerCase();
   if (normalized.startsWith("clipboard:")) return "clipboard";
-  if (normalized.includes("seatalk") || normalized.startsWith("im:")) return "im";
+  if (normalized.includes("seatalk") || normalized.includes("qq-bot") || normalized.startsWith("im:")) return "im";
   if (normalized.includes("codex")) return "codex";
   if (normalized.startsWith("chrome-extension")) return "browser";
   if (normalized.includes("macos") || normalized.includes("file")) return "file";
@@ -94,6 +95,18 @@ export function getLeadImageAsset(lead: Lead): { relativePath: string; label: st
   };
 }
 
+export function getLeadImagePlaceholder(lead: Lead): string | undefined {
+  if (getLeadImageAsset(lead)) return undefined;
+  const attachments = lead.meta.inbound_attachments ?? lead.meta.attachments;
+  if (!Array.isArray(attachments)) return undefined;
+  const hasImage = attachments.some((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const kind = (item as Record<string, unknown>).kind;
+    return kind === "photo" || kind === "image";
+  });
+  return hasImage ? "Image metadata captured, but no local image file is available for this Lead. New Telegram photo captures will show the image." : undefined;
+}
+
 export function buildLeadImageUrl(apiBase: string, relativePath: string): string {
   const encoded = relativePath
     .split("/")
@@ -110,8 +123,8 @@ export function inferLeadArtifactReason(lead: Lead, threads: Thread[], evidenceE
   if (lead.status === "inbox") return "Pipeline has not run for this lead yet.";
   if (lead.status === "archived") return "Lead is archived, so no active artifact is expected.";
   const tags = lead.knowledge_tags.map((tag) => tag.toLocaleLowerCase());
-  if (!tags.includes("idea") && !tags.includes("gap"))
-    return "No idea or gap signal was detected from current tags/content.";
+  if (!tags.includes("idea") && !tags.includes("follow_up"))
+    return "No idea or follow-up signal was detected from current tags/content.";
   return "Pipeline did not create a new artifact, likely because an existing matching thread was absent or the lead needs manual review.";
 }
 

@@ -1,125 +1,172 @@
-import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createTranslator } from "../../i18n";
 import { BrainWorkspace } from "./brain-workspace";
 
 const api = vi.hoisted(() => ({
-  compileBrainAgentPreview: vi.fn(),
   loadBrainAgents: vi.fn(),
-  loadBrainPromptPacks: vi.fn(),
+  loadBrainConfig: vi.fn(),
+  loadBrainPrompts: vi.fn(),
   loadBrainRuntimes: vi.fn(),
+  loadBrainRuns: vi.fn(),
   loadBrainSkills: vi.fn(),
-  scanBrainRuntimes: vi.fn(),
-  testBrainRuntime: vi.fn(),
-  updateBrainAgent: vi.fn()
+  loadProductSettings: vi.fn(),
+  testBrain: vi.fn(),
+  updateBrainConfigs: vi.fn(),
+  updateBrainPrompt: vi.fn(),
+  updateProductSettings: vi.fn()
 }));
 
 vi.mock("../../api", () => api);
 
-const now = "2026-05-25T00:00:00.000Z";
+function mockBrainApi() {
+  api.loadBrainRuntimes.mockResolvedValue({
+    runtimes: [
+      {
+        id: "codex-cli",
+        name: "Codex CLI",
+        kind: "local_agent",
+        status: "detected",
+        recommended: true,
+        source: "safe_cli_detection",
+        capabilities: ["chat", "structured_output", "filesystem", "coding"],
+        assigned_agent_ids: ["spa-default-agent", "inbox-compile-agent", "topic-report-editor-agent"],
+        detail: "Recommended default local agent runtime."
+      }
+    ]
+  });
+  api.loadBrainAgents.mockResolvedValue({
+    agents: [
+      {
+        id: "inbox-compile-agent",
+        name: "Inbox Compile Agent",
+        summary: "Converts raw leads.",
+        default_runtime_id: "codex-cli",
+        fallback_runtime_id: "model-api-provider",
+        trigger_summary: "Run Triage.",
+        output_summary: "One primary artifact.",
+        skill_ids: ["source-normalize"],
+        advanced_entrypoints: ["view_prompt", "open_with", "reveal_folder"]
+      }
+    ]
+  });
+  api.loadBrainSkills.mockResolvedValue({
+    skills: [
+      {
+        id: "source-normalize",
+        name: "Source normalize",
+        summary: "Preserves provenance.",
+        source: "factory",
+        version: "1.0.0",
+        required_capabilities: ["chat", "structured_output"],
+        used_by_agent_ids: ["inbox-compile-agent"]
+      }
+    ]
+  });
+  api.loadBrainRuns.mockResolvedValue({ runs: [] });
+  api.loadBrainConfig.mockResolvedValue({
+    providers: {
+      openai: { provider: "openai", base_url: "https://api.openai.test/v1", api_key: "sk-t...test", configured: true, model: "gpt-test", temperature: 0.2, max_tokens: 1200, enabled: true },
+      deepseek: { provider: "deepseek", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false },
+      glm: { provider: "glm", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false },
+      custom: { provider: "custom", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false }
+    }
+  });
+  api.loadBrainPrompts.mockResolvedValue({
+    lead_triage: { key: "lead_triage", label: "Lead triage", prompt: "triage", default_prompt: "triage", updated_at: "2026-05-26T00:00:00.000Z" }
+  });
+  api.loadProductSettings.mockResolvedValue({ auto_compile_new_leads: false, archive_vault_path: "" });
+}
 
 describe("BrainWorkspace", () => {
-  afterEach(() => cleanup());
-
   beforeEach(() => {
+    mockBrainApi();
+  });
+
+  afterEach(() => {
+    cleanup();
     vi.clearAllMocks();
-    api.loadBrainRuntimes.mockResolvedValue([
-      {
-        id: "runtime.spa-local",
-        kind: "spa_local",
-        name: "SPA Local Runtime",
-        hostId: "local",
-        detectionSource: "wails",
-        health: "online",
-        capabilities: ["chat", "structured_output"],
-        models: [{ id: "model.default", displayName: "Default", providerModelId: "default", default: true }],
-        actions: ["test", "rescan"],
-        lastCheckedAt: now
-      }
-    ]);
-    api.loadBrainAgents.mockResolvedValue([
-      {
-        id: "agent.spa-default",
-        name: "SPA Agent",
-        description: "Default assistant",
-        visibility: "personal",
-        runtimeId: "runtime.spa-local",
-        modelId: "model.default",
-        soulId: "soul.spa-default",
-        instructions: "Default",
-        skillIds: ["skill.ai_compile"],
-        contextScope: { inbox: "read", topics: "read", metrics: "read", reports: "read_write", connectors: [] },
-        runPolicy: { approval: "before_write", logging: "standard" },
-        enabled: true,
-        builtIn: true,
-        createdAt: now,
-        updatedAt: now
-      }
-    ]);
-    api.loadBrainSkills.mockResolvedValue([
-      {
-        id: "skill.ai_compile",
-        name: "AI Compile",
-        kind: "product_skill",
-        description: "Compile Leads",
-        requiredCapabilities: ["chat", "structured_output"],
-        promptFunctionKeys: ["lead_triage"],
-        tools: ["spa.leads"],
-        permissions: [{ resource: "inbox", access: "write" }],
-        approval: "before_write",
-        triggers: ["manual"],
-        source: "built_in",
-        version: "2026-05-25"
-      }
-    ]);
-    api.loadBrainPromptPacks.mockResolvedValue({
-      souls: [
+  });
+
+  it("shows Brain V0 surfaces and recommended Codex runtime", async () => {
+    render(<BrainWorkspace t={createTranslator("en")} />);
+
+    expect(await screen.findByRole("button", { name: "Runtimes" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Agents" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Skills" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Runs" })).toBeTruthy();
+    expect(await screen.findByText("Codex CLI")).toBeTruthy();
+    expect(screen.getByText("Recommended")).toBeTruthy();
+  });
+
+  it("keeps Agent Profile lightweight and exposes advanced file actions", async () => {
+    const user = userEvent.setup();
+    render(<BrainWorkspace t={createTranslator("en")} />);
+
+    await user.click(await screen.findByRole("button", { name: "Agents" }));
+    const detail = await screen.findByLabelText("Agent detail");
+
+    expect(within(detail).getByText("Inbox Compile Agent")).toBeTruthy();
+    expect(within(detail).getByText("Open with...")).toBeTruthy();
+    expect(within(detail).queryByText("stage JSON")).toBeNull();
+  });
+
+  it("shows Skill Detail with local-file editing actions", async () => {
+    const user = userEvent.setup();
+    render(<BrainWorkspace t={createTranslator("en")} />);
+
+    await user.click(await screen.findByRole("button", { name: "Skills" }));
+    const skillCard = await screen.findByText("Source normalize");
+
+    expect(skillCard).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open with..." })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reveal folder" })).toBeTruthy();
+  });
+
+  it("keeps Model API Provider configuration reachable without making it the Brain default", async () => {
+    const user = userEvent.setup();
+    render(<BrainWorkspace t={createTranslator("en")} />);
+
+    await user.click(await screen.findByRole("button", { name: "Model API" }));
+
+    expect(screen.getByText("Model API Provider")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Save config/i })).toBeTruthy();
+  });
+
+  it("shows failed Run recovery and collapsed advanced diagnostics", async () => {
+    api.loadBrainRuns.mockResolvedValueOnce({
+      runs: [
         {
-          id: "soul.spa-default",
-          name: "SPA Default Soul",
-          description: "Local-first personal work intelligence assistant.",
-          prompt: "Soul",
-          source: "built_in",
-          version: "2026-05-25",
-          createdAt: now,
-          updatedAt: now
+          id: "run-failed",
+          created_at: "2026-05-26T00:00:00.000Z",
+          updated_at: "2026-05-26T00:00:01.000Z",
+          action_key: "lead.compile",
+          target_ref: "lead:tg_418",
+          agent_id: "inbox-compile-agent",
+          runtime_id: "codex-cli",
+          skill_ids: ["source-normalize", "modality-understand"],
+          status: "failed",
+          execution_mode: "inline",
+          trigger_source: "manual",
+          input_summary: "Telegram image lead",
+          compact_trace: ["Normalize: Telegram photo lead", "Understand: blocked by missing vision"],
+          advanced_diagnostics: { prompt_fingerprint: "abc123", stderr: "vision unavailable" },
+          error: "missing_vision_runtime"
         }
-      ],
-      prompts: {
-        lead_triage: { key: "lead_triage", label: "Lead Triage", prompt: "Prompt", updated_at: now }
-      }
+      ]
     });
-    api.compileBrainAgentPreview.mockResolvedValue({
-      id: "plan-1",
-      agentId: "agent.spa-default",
-      runtimeId: "runtime.spa-local",
-      layers: [{ kind: "soul", sourceId: "soul.spa-default", textPreview: "Soul", version: "2026-05-25" }],
-      warnings: [],
-      fingerprint: "sha256:test",
-      createdAt: now
-    });
-  });
+    const user = userEvent.setup();
+    render(<BrainWorkspace t={createTranslator("en")} />);
 
-  it("renders runtimes, agents, skills, and prompt packs tabs", async () => {
-    render(<BrainWorkspace />);
-    expect(await screen.findByText("SPA Local Runtime")).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Runs" }));
 
-    await userEvent.click(screen.getByRole("tab", { name: "Agents" }));
-    expect((await screen.findAllByText("SPA Agent")).length).toBeGreaterThan(0);
-    expect(screen.getAllByText("SPA Default Soul").length).toBeGreaterThan(0);
-
-    await userEvent.click(screen.getByRole("tab", { name: "Skills" }));
-    expect(await screen.findByText("AI Compile")).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("tab", { name: "Prompt Packs" }));
-    expect(await screen.findByText("Provider and prompt settings remain available during migration.")).toBeInTheDocument();
-  });
-
-  it("opens compile preview for the default SPA Agent", async () => {
-    render(<BrainWorkspace />);
-    await userEvent.click(await screen.findByRole("tab", { name: "Agents" }));
-    await userEvent.click(await screen.findByRole("button", { name: "Compile preview" }));
-    await waitFor(() => expect(screen.getByText("sha256:test")).toBeInTheDocument());
+    const runDetail = await screen.findByRole("region", { name: "Run detail" });
+    expect(within(runDetail).getByRole("heading", { name: "lead.compile" })).toBeTruthy();
+    expect(within(runDetail).getByText("missing_vision_runtime")).toBeTruthy();
+    expect(within(runDetail).getByRole("button", { name: "Retry with compatible runtime" })).toBeTruthy();
+    expect(screen.queryByText("abc123")).toBeNull();
+    await user.click(within(runDetail).getByRole("button", { name: "Advanced diagnostics" }));
+    expect(screen.getByText(/abc123/)).toBeTruthy();
   });
 });

@@ -10,6 +10,7 @@ import type {
   SeaTalkLaterSyncResult
 } from "../shared/types";
 import { MemoryStore, resolveDbPath } from "./db";
+import { coreLogger, timedFields } from "./diagnostics";
 import { CaptureIngestionService } from "./services/capture-ingestion-service";
 
 const CONNECTOR_VERSION = "seatalk-later-v1";
@@ -142,11 +143,13 @@ export class SeaTalkLaterIntegrationWorker {
   start(): void {
     if (this.running) return;
     this.running = true;
+    coreLogger.info("integration.seatalk_later", "worker.start", {});
     this.loopPromise = this.loop();
   }
 
   stop(): void {
     this.running = false;
+    coreLogger.info("integration.seatalk_later", "worker.stop", {});
   }
 
   getStatus(): SeaTalkLaterIntegrationStatus {
@@ -199,6 +202,11 @@ export class SeaTalkLaterIntegrationWorker {
     const includeExisting = options.includeExisting ?? config.import_existing;
     const startedAt = Date.now();
     const now = new Date().toISOString();
+    coreLogger.info("integration.seatalk_later", "sync.start", {
+      force: options.force === true,
+      include_existing: includeExisting,
+      enabled: config.enabled
+    });
 
     try {
       this.polling = true;
@@ -225,7 +233,7 @@ export class SeaTalkLaterIntegrationWorker {
           consecutive_failures: 0,
           last_source_fingerprint: sourceSnapshot.fingerprint
         });
-        return {
+        const result = {
           ok: true,
           refs_seen: config.last_refs_count ?? 0,
           leads_created: 0,
@@ -233,6 +241,14 @@ export class SeaTalkLaterIntegrationWorker {
           duration_ms: durationMs,
           warning: "unchanged_source"
         };
+        coreLogger.info("integration.seatalk_later", "sync.complete", {
+          refs_seen: result.refs_seen,
+          leads_created: result.leads_created,
+          skipped: result.skipped,
+          duration_ms: result.duration_ms,
+          warning: result.warning
+        });
+        return result;
       }
 
       const discovery = await withTimeout(readSeaTalkIndexedDb(config, sourceSnapshot), DISCOVERY_TIMEOUT_MS, "seatalk_later_discovery_timeout");
@@ -267,7 +283,7 @@ export class SeaTalkLaterIntegrationWorker {
           consecutive_failures: 0,
           last_source_fingerprint: discovery.sourceFingerprint
         });
-        return {
+        const result = {
           ok: true,
           refs_seen: refs.length,
           leads_created: 0,
@@ -276,6 +292,15 @@ export class SeaTalkLaterIntegrationWorker {
           seeded: true,
           warning
         };
+        coreLogger.info("integration.seatalk_later", "sync.complete", {
+          refs_seen: result.refs_seen,
+          leads_created: result.leads_created,
+          skipped: result.skipped,
+          duration_ms: result.duration_ms,
+          seeded: result.seeded === true,
+          warning: result.warning
+        });
+        return result;
       }
 
       const targetRefs = refs.filter((ref) => {
@@ -334,7 +359,7 @@ export class SeaTalkLaterIntegrationWorker {
         last_source_fingerprint: discovery.sourceFingerprint
       });
 
-      return {
+      const result = {
         ok: true,
         refs_seen: refs.length,
         leads_created: leadsCreated,
@@ -343,6 +368,15 @@ export class SeaTalkLaterIntegrationWorker {
         duration_ms: durationMs,
         warning
       };
+      coreLogger.info("integration.seatalk_later", "sync.complete", {
+        refs_seen: result.refs_seen,
+        leads_created: result.leads_created,
+        leads_updated: result.leads_updated,
+        skipped: result.skipped,
+        duration_ms: result.duration_ms,
+        warning: result.warning
+      });
+      return result;
     } catch (error) {
       const durationMs = Date.now() - startedAt;
       const message = normalizeError(error);
@@ -354,7 +388,7 @@ export class SeaTalkLaterIntegrationWorker {
         last_created_count: 0,
         consecutive_failures: config.consecutive_failures + 1
       });
-      return {
+      const result = {
         ok: false,
         refs_seen: 0,
         leads_created: 0,
@@ -362,6 +396,16 @@ export class SeaTalkLaterIntegrationWorker {
         duration_ms: durationMs,
         error: message
       };
+      coreLogger.error(
+        "integration.seatalk_later",
+        "sync.failed",
+        timedFields(startedAt, {
+          error_message: message,
+          consecutive_failures: config.consecutive_failures + 1
+        }),
+        error
+      );
+      return result;
     } finally {
       this.polling = false;
     }

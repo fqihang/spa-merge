@@ -51,7 +51,7 @@ export function buildProactiveSuggestions({
       kind: "follow_up",
       title: `Process "${openLead.summary || "new lead"}"`,
       summary:
-        "This lead is still waiting for routing. Decide whether it should become a note, an idea, a gap, or a follow-up task.",
+        "This lead is still waiting for routing. Decide whether it should become a note, an idea, an insight, or a follow-up task.",
       evidence: [
         `Lead status: ${openLead.status}`,
         truncateText(openLead.raw_content || openLead.summary, 120),
@@ -59,37 +59,10 @@ export function buildProactiveSuggestions({
           ? `Knowledge tags: ${formatDisplayTags(openLead.knowledge_tags.slice(0, 3))}`
           : "No reviewed knowledge tag yet"
       ],
-      prompt: `Process this Lead into the right artifact. Preserve source truth, identify whether it is a note, idea, gap, decision, todo, or follow-up, and recommend the next user-visible action:\n\n${openLead.raw_content}`,
+      prompt: `Process this Lead into the right artifact. Preserve source truth, identify whether it is a note, idea, insight, decision, todo, or follow-up, and recommend the next user-visible action:\n\n${openLead.raw_content}`,
       confidence: "high",
       approval: "local",
       target: { kind: "lead", id: openLead.id }
-    });
-  }
-
-  const openGap = threads.find(
-    (thread) =>
-      thread.type === "gap" &&
-      thread.status === "open" &&
-      [thread.question, thread.description, thread.title].join(" ").trim().length > 12
-  );
-  if (openGap) {
-    suggestions.push({
-      id: `gap-${openGap.id}`,
-      kind: "knowledge_gap",
-      title: `Clarify "${openGap.title}"`,
-      summary:
-        "An unresolved gap is blocking cleaner knowledge compilation. Turn it into one precise question or a small evidence request.",
-      evidence: [
-        openGap.question || openGap.description || "Open gap without a clear question",
-        openGap.classification_tags[0]
-          ? `Project/topic: ${openGap.classification_tags[0]}`
-          : "No project/topic classification",
-        `Status: ${openGap.status}`
-      ],
-      prompt: `Help me resolve this knowledge gap. Ask the smallest useful clarification question and suggest what evidence would close it:\n\n${openGap.question || openGap.description || openGap.title}`,
-      confidence: "medium",
-      approval: "local",
-      target: { kind: "thread", id: openGap.id, threadType: openGap.type }
     });
   }
 
@@ -333,11 +306,11 @@ function entryTypeLabel(type: MemoryEntry["type"]): string {
     risk: "Risk",
     idea: "Idea",
     evidence: "Note",
-    badcase: "Negative note",
-    goodcase: "Positive note",
+    badcase: "Badcase",
+    goodcase: "Goodcase",
     decision: "Decision",
     todo: "Todo",
-    gap: "Gap",
+    gap: "Follow-up",
     note: "Note"
   };
   return map[type] ?? type;

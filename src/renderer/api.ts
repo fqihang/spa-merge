@@ -1,15 +1,23 @@
 import type {
+  ActionRun,
+  ActionRunFilters,
+  BrainAgentProfilesResponse,
   BrainConfigResponse,
-  BrainAgentRecord,
-  BrainAgentRunRecord,
-  BrainPromptCompilePlan,
+  BrainRunsResponse,
+  BrainRuntimeCatalogResponse,
+  BrainSkillsResponse,
   BrainPromptConfig,
   BrainPromptKey,
   BrainProvider,
-  BrainRuntimeRecord,
-  BrainSoulRecord,
-  BrainSkillManifest,
   BrainTestResult,
+  ArchiveObjectType,
+  ArchiveRecord,
+  ArchiveRecordFilters,
+  ArchiveRequest,
+  ArchiveResult,
+  CaptureCenterSummary,
+  CaptureEventInput,
+  CaptureEventResult,
   ClipboardJudgeInput,
   ClipboardJudgeResponse,
   ChatRequest,
@@ -25,6 +33,29 @@ import type {
   LeadFilters,
   LeadInput,
   MemoryEntry,
+  Metric,
+  MetricAccessKey,
+  MetricAccessKeyFilters,
+  MetricAccessKeyInput,
+  MetricFilters,
+  MetricInput,
+  MetricOrganization,
+  MetricPatch,
+  MetricSet,
+  MetricSetFilters,
+  MetricSetInput,
+  MetricSetItemInput,
+  MetricSetPatch,
+  MetricSetTree,
+  MetricUpdate,
+  MetricValueUpdateInput,
+  MergePortalPairAcceptResult,
+  MergePortalPairPreviewResult,
+  ObsidianIntegrationPatch,
+  ObsidianIntegrationPublicConfig,
+  ObsidianIntegrationStatus,
+  ObsidianSyncResult,
+  PetNotification,
   Project,
   ProductSettings,
   ProductSettingsPatch,
@@ -35,11 +66,22 @@ import type {
   ProjectTopicKey,
   ProjectTopicKeyInput,
   ProjectTopicKeyPatch,
+  QQBotIntegrationPatch,
+  QQBotIntegrationPublicConfig,
+  QQBotIntegrationStatus,
+  QQBotIntegrationTestResult,
+  QQBotPairingCode,
+  QQBotRelaySyncResult,
   SuggestionScanResponse,
+  SeaTalkGroupSyncResult,
   SeaTalkLaterIntegrationPatch,
   SeaTalkLaterIntegrationPublicConfig,
   SeaTalkLaterIntegrationStatus,
   SeaTalkLaterSyncResult,
+  SeaTalkSubscription,
+  SeaTalkSubscriptionInput,
+  SeaTalkSubscriptionKind,
+  SeaTalkSubscriptionPatch,
   TaskJob,
   TaskJobFilters,
   TaskJobInput,
@@ -62,10 +104,12 @@ import type {
   WeeklyReportExport,
   WeeklyReportFilters,
   WeeklyReportPatch,
+  WeeklyDraftInput,
   WeeklyTemplate,
   WeeklyTemplateImportInput,
   WeeklyTemplateInput
 } from "./types";
+import type { TopicReportHighlightInput, TopicReportHighlightResponse } from "../shared/topic-report-composer";
 
 type BrainProviderConfigPatchInput = {
   base_url?: string;
@@ -80,7 +124,10 @@ let apiBasePromise: Promise<string> | undefined;
 
 export function getApiBase(): Promise<string> {
   if (!apiBasePromise) {
-    apiBasePromise = resolveApiBase();
+    apiBasePromise = resolveApiBase().catch((error) => {
+      apiBasePromise = undefined;
+      throw error;
+    });
   }
   return apiBasePromise;
 }
@@ -112,6 +159,74 @@ export async function loadThreads(filters: ThreadFilters | Thread["type"] = {}):
 
 export async function loadProjects(): Promise<Project[]> {
   return apiGet("/projects");
+}
+
+export async function loadMetricOrganization(): Promise<MetricOrganization> {
+  return apiGet("/metrics/organization");
+}
+
+export async function loadMetrics(filters: MetricFilters = {}, actorEmail?: string): Promise<Metric[]> {
+  return apiGet(`/metrics${buildQuery({ limit: 1000, ...filters })}`, metricActorHeaders(actorEmail));
+}
+
+export async function createMetric(input: MetricInput, actorEmail?: string): Promise<Metric> {
+  return apiSend("/metrics", "POST", input, metricActorHeaders(actorEmail ?? input.actor_email));
+}
+
+export async function updateMetric(id: string, patch: MetricPatch, actorEmail?: string): Promise<Metric> {
+  return apiSend(`/metrics/${id}`, "PATCH", patch, metricActorHeaders(actorEmail ?? patch.actor_email));
+}
+
+export async function deleteMetric(id: string, actorEmail?: string): Promise<Metric> {
+  return apiDelete(`/metrics/${id}`, metricActorHeaders(actorEmail));
+}
+
+export async function updateMetricValue(id: string, input: MetricValueUpdateInput, actorEmail?: string): Promise<Metric> {
+  return apiSend(`/metrics/${id}/value`, "POST", input, metricActorHeaders(actorEmail ?? input.actor_email));
+}
+
+export async function loadMetricUpdates(id: string, actorEmail?: string): Promise<MetricUpdate[]> {
+  return apiGet(`/metrics/${id}/updates`, metricActorHeaders(actorEmail));
+}
+
+export async function loadMetricAuditLog(actorEmail?: string, limit = 200): Promise<MetricUpdate[]> {
+  return apiGet(`/metric-audit-log${buildQuery({ limit })}`, metricActorHeaders(actorEmail));
+}
+
+export async function loadMetricSets(filters: MetricSetFilters = {}, actorEmail?: string): Promise<MetricSet[]> {
+  return apiGet(`/metric-sets${buildQuery({ ...filters })}`, metricActorHeaders(actorEmail));
+}
+
+export async function createMetricSet(input: MetricSetInput, actorEmail?: string): Promise<MetricSet> {
+  return apiSend("/metric-sets", "POST", input, metricActorHeaders(actorEmail ?? input.actor_email));
+}
+
+export async function updateMetricSet(id: string, patch: MetricSetPatch, actorEmail?: string): Promise<MetricSet> {
+  return apiSend(`/metric-sets/${id}`, "PATCH", patch, metricActorHeaders(actorEmail ?? patch.actor_email));
+}
+
+export async function deleteMetricSet(id: string, actorEmail?: string): Promise<MetricSet> {
+  return apiDelete(`/metric-sets/${id}`, metricActorHeaders(actorEmail));
+}
+
+export async function loadMetricSetTree(id: string, actorEmail?: string): Promise<MetricSetTree> {
+  return apiGet(`/metric-sets/${id}/tree`, metricActorHeaders(actorEmail));
+}
+
+export async function saveMetricSetItems(id: string, items: MetricSetItemInput[], actorEmail?: string): Promise<MetricSetTree> {
+  return apiSend(`/metric-sets/${id}/items`, "PUT", { items, actor_email: actorEmail }, metricActorHeaders(actorEmail));
+}
+
+export async function loadMetricAccessKeys(filters: MetricAccessKeyFilters = {}): Promise<MetricAccessKey[]> {
+  return apiGet(`/metric-access-keys${buildQuery({ ...filters })}`);
+}
+
+export async function createMetricAccessKey(input: MetricAccessKeyInput): Promise<MetricAccessKey> {
+  return apiSend("/metric-access-keys", "POST", input);
+}
+
+export async function revokeMetricAccessKey(id: string): Promise<MetricAccessKey> {
+  return apiSend(`/metric-access-keys/${id}/revoke`, "POST", {});
 }
 
 export async function loadProjectTopicKeys(projectId: string): Promise<ProjectTopicKey[]> {
@@ -172,12 +287,52 @@ export async function loadBrainConfig(): Promise<BrainConfigResponse> {
   return apiGet("/brain/config");
 }
 
+export async function loadBrainRuntimes(): Promise<BrainRuntimeCatalogResponse> {
+  return apiGet("/brain/runtimes");
+}
+
+export async function loadBrainAgents(): Promise<BrainAgentProfilesResponse> {
+  return apiGet("/brain/agents");
+}
+
+export async function loadBrainSkills(): Promise<BrainSkillsResponse> {
+  return apiGet("/brain/skills");
+}
+
+export async function loadBrainRuns(filters: ActionRunFilters = {}): Promise<BrainRunsResponse> {
+  return apiGet(`/brain/runs${buildQuery(filters)}`);
+}
+
+export async function loadBrainRun(id: string): Promise<ActionRun> {
+  return apiGet(`/brain/runs/${id}`);
+}
+
 export async function loadProductSettings(): Promise<ProductSettings> {
   return apiGet("/settings/product");
 }
 
 export async function updateProductSettings(input: ProductSettingsPatch): Promise<ProductSettings> {
   return apiSend("/settings/product", "PATCH", input);
+}
+
+export async function loadPetNotifications(input: { after?: string; limit?: number } = {}): Promise<PetNotification[]> {
+  return apiGet(`/pet/notifications${buildQuery({ limit: 10, ...input })}`);
+}
+
+export async function markPetNotification(id: string, status: "shown" | "dismissed" | "opened"): Promise<PetNotification> {
+  return apiSend(`/pet/notifications/${id}`, "PATCH", { status });
+}
+
+export async function loadArchiveRecords(filters: ArchiveRecordFilters = {}): Promise<ArchiveRecord[]> {
+  return apiGet(`/archive/records${buildQuery({ limit: 100, ...filters })}`);
+}
+
+export async function archiveObject(input: ArchiveRequest): Promise<ArchiveResult> {
+  return apiSend("/archive", "POST", input);
+}
+
+export async function archiveTypedObject(objectType: ArchiveObjectType, objectId: string, input: { reason?: string } = {}): Promise<ArchiveResult> {
+  return apiSend(`/${archiveRouteSegment(objectType)}/${objectId}/archive`, "POST", input);
 }
 
 export async function updateBrainConfig(
@@ -201,66 +356,6 @@ export async function loadBrainPrompts(): Promise<Record<BrainPromptKey, BrainPr
 export async function updateBrainPrompt(key: BrainPromptKey, prompt: string): Promise<Record<BrainPromptKey, BrainPromptConfig>> {
   const response = await apiSend<{ prompts: Record<BrainPromptKey, BrainPromptConfig> }>("/brain/prompts", "PATCH", { [key]: prompt });
   return response.prompts;
-}
-
-export async function loadBrainPromptPacks(): Promise<{
-  souls: BrainSoulRecord[];
-  prompts: Record<BrainPromptKey, BrainPromptConfig>;
-}> {
-  return apiGet("/brain/prompt-packs");
-}
-
-export async function loadBrainRuntimes(): Promise<BrainRuntimeRecord[]> {
-  return apiGet("/brain/runtimes");
-}
-
-export async function scanBrainRuntimes(): Promise<BrainRuntimeRecord[]> {
-  return apiSend("/brain/runtimes/scan", "POST", {});
-}
-
-export async function testBrainRuntime(id: string): Promise<BrainRuntimeRecord> {
-  return apiSend(`/brain/runtimes/${encodeURIComponent(id)}/test`, "POST", {});
-}
-
-export async function loadBrainAgents(): Promise<BrainAgentRecord[]> {
-  return apiGet("/brain/agents");
-}
-
-export type BrainAgentInput = {
-  name: string;
-  description?: string;
-  icon?: string;
-  runtime_id: string;
-  model_id?: string;
-  soul_id: string;
-  instructions: string;
-  skill_ids: string[];
-  context_scope: BrainAgentRecord["contextScope"];
-  run_policy: BrainAgentRecord["runPolicy"];
-  enabled: boolean;
-};
-
-export async function createBrainAgent(input: BrainAgentInput): Promise<BrainAgentRecord> {
-  return apiSend("/brain/agents", "POST", input);
-}
-
-export async function updateBrainAgent(id: string, input: BrainAgentInput): Promise<BrainAgentRecord> {
-  return apiSend(`/brain/agents/${encodeURIComponent(id)}`, "PATCH", input);
-}
-
-export async function compileBrainAgentPreview(
-  id: string,
-  input: { runtime_id?: string; model_id?: string; skill_ids?: string[]; instructions?: string } = {}
-): Promise<BrainPromptCompilePlan> {
-  return apiSend(`/brain/agents/${encodeURIComponent(id)}/compile-preview`, "POST", input);
-}
-
-export async function loadBrainSkills(): Promise<BrainSkillManifest[]> {
-  return apiGet("/brain/skills");
-}
-
-export async function loadBrainAgentRuns(input: { agent_id?: string; runtime_id?: string } = {}): Promise<BrainAgentRunRecord[]> {
-  return apiGet(`/brain/agent-runs${buildQuery(input)}`);
 }
 
 export async function testBrain(provider: BrainProvider): Promise<BrainTestResult> {
@@ -299,6 +394,30 @@ export async function syncTelegramNow(): Promise<TelegramSyncResult> {
   return apiSend("/integrations/telegram/sync", "POST", {});
 }
 
+export async function loadQQBotConfig(): Promise<QQBotIntegrationPublicConfig> {
+  return apiGet("/integrations/qq-bot/config");
+}
+
+export async function updateQQBotConfig(input: QQBotIntegrationPatch): Promise<QQBotIntegrationPublicConfig> {
+  return apiSend("/integrations/qq-bot/config", "PATCH", input);
+}
+
+export async function loadQQBotStatus(): Promise<QQBotIntegrationStatus> {
+  return apiGet("/integrations/qq-bot/status");
+}
+
+export async function testQQBotConfig(appId?: string, appSecret?: string): Promise<QQBotIntegrationTestResult> {
+  return apiSend("/integrations/qq-bot/test", "POST", appId || appSecret ? { app_id: appId, app_secret: appSecret } : {});
+}
+
+export async function createQQBotPairingCode(): Promise<QQBotPairingCode> {
+  return apiSend("/integrations/qq-bot/pairing-code", "POST", {});
+}
+
+export async function syncQQBotRelayNow(): Promise<QQBotRelaySyncResult> {
+  return apiSend("/integrations/qq-bot/relay/sync", "POST", {});
+}
+
 export async function loadSeaTalkLaterConfig(): Promise<SeaTalkLaterIntegrationPublicConfig> {
   return apiGet("/integrations/seatalk-later/config");
 }
@@ -315,6 +434,55 @@ export async function syncSeaTalkLaterNow(includeExisting?: boolean): Promise<Se
   return apiSend("/integrations/seatalk-later/sync", "POST", includeExisting === undefined ? {} : { include_existing: includeExisting });
 }
 
+export async function loadSeaTalkSubscriptions(kind?: SeaTalkSubscriptionKind): Promise<SeaTalkSubscription[]> {
+  return apiGet(`/integrations/seatalk/subscriptions${buildQuery({ kind })}`);
+}
+
+export async function createSeaTalkSubscription(input: SeaTalkSubscriptionInput): Promise<SeaTalkSubscription> {
+  return apiSend("/integrations/seatalk/subscriptions", "POST", input);
+}
+
+export async function updateSeaTalkSubscription(id: string, input: SeaTalkSubscriptionPatch): Promise<SeaTalkSubscription> {
+  return apiSend(`/integrations/seatalk/subscriptions/${id}`, "PATCH", input);
+}
+
+export async function deleteSeaTalkSubscription(id: string): Promise<void> {
+  const response = await fetch(`${await getApiBase()}/integrations/seatalk/subscriptions/${id}`, {
+    method: "DELETE"
+  });
+  if (!response.ok) {
+    await readResponse(response);
+  }
+}
+
+export async function syncSeaTalkGroupNow(subscriptionId: string): Promise<SeaTalkGroupSyncResult> {
+  return apiSend(`/integrations/seatalk/subscriptions/${subscriptionId}/sync`, "POST", {});
+}
+
+export async function previewMergePortalPair(routeKey: string): Promise<MergePortalPairPreviewResult> {
+  return apiSend("/integrations/merge-portal/pair/preview", "POST", { route_key: routeKey });
+}
+
+export async function acceptMergePortalPair(routeKey: string): Promise<MergePortalPairAcceptResult> {
+  return apiSend("/integrations/merge-portal/pair/accept", "POST", { route_key: routeKey });
+}
+
+export async function loadObsidianConfig(): Promise<ObsidianIntegrationPublicConfig> {
+  return apiGet("/integrations/obsidian/config");
+}
+
+export async function updateObsidianConfig(input: ObsidianIntegrationPatch): Promise<ObsidianIntegrationPublicConfig> {
+  return apiSend("/integrations/obsidian/config", "PATCH", input);
+}
+
+export async function loadObsidianStatus(): Promise<ObsidianIntegrationStatus> {
+  return apiGet("/integrations/obsidian/status");
+}
+
+export async function syncObsidianNow(includeExisting?: boolean): Promise<ObsidianSyncResult> {
+  return apiSend("/integrations/obsidian/sync", "POST", includeExisting === undefined ? {} : { include_existing: includeExisting });
+}
+
 export async function loadTaskJobs(filters: TaskJobFilters = {}): Promise<TaskJob[]> {
   return apiGet(`/tasks${buildQuery({ limit: 100, ...filters })}`);
 }
@@ -329,6 +497,14 @@ export async function runTaskJob(id: string): Promise<TaskJob> {
 
 export async function cancelTaskJob(id: string): Promise<TaskJob> {
   return apiSend(`/tasks/${id}/cancel`, "POST", {});
+}
+
+export async function loadCaptureCenterSummary(): Promise<CaptureCenterSummary> {
+  return apiGet("/capture/sources");
+}
+
+export async function createCaptureEvent(input: CaptureEventInput): Promise<CaptureEventResult> {
+  return apiSend("/capture/events", "POST", input);
 }
 
 export async function captureEntry(input: {
@@ -390,6 +566,20 @@ export async function compileThread(id: string): Promise<Thread> {
   return apiSend(`/threads/${id}/compile`, "POST", {});
 }
 
+export async function recordCompileFeedback(input: {
+  object_type: "lead" | "thread";
+  object_id: string;
+  event_type: "mark_wrong" | "recompile_as" | "field_edit" | "warning_dismissed";
+  from_type?: Thread["type"];
+  to_type?: Thread["type"];
+  instruction?: string;
+  field_key?: string;
+  before?: string;
+  after?: string;
+}): Promise<Lead | Thread> {
+  return apiSend("/compile-feedback", "POST", input);
+}
+
 export async function createThreadConversionDraft(
   id: string,
   input: { target_type: Thread["type"]; instruction?: string }
@@ -414,15 +604,12 @@ export async function deleteProject(id: string): Promise<void> {
   }
 }
 
-export async function createWeeklyDraft(input: {
-  weekStart?: string;
-  knowledgeFrom?: string;
-  knowledgeTo?: string;
-  projects?: string[];
-  topics?: string[];
-  template_id?: string;
-}): Promise<WeeklyReport> {
+export async function createWeeklyDraft(input: WeeklyDraftInput): Promise<WeeklyReport> {
   return apiSend("/reports/weekly", "POST", input);
+}
+
+export async function highlightTopicReportSignals(topicName: string, input: TopicReportHighlightInput): Promise<TopicReportHighlightResponse> {
+  return apiSend(`/topics/${encodeURIComponent(topicName)}/report-highlight`, "POST", input);
 }
 
 export async function loadWeeklyTemplates(status = "active"): Promise<WeeklyTemplate[]> {
@@ -506,12 +693,30 @@ export async function revokeProjectAccessToken(projectId: string, tokenId: strin
   return apiSend(`/projects/${projectId}/access-tokens/${tokenId}/revoke`, "POST", {});
 }
 
-async function apiGet<T>(path: string): Promise<T> {
-  const response = await fetch(`${await getApiBase()}${path}`);
+function archiveRouteSegment(objectType: ArchiveObjectType): string {
+  if (objectType === "entry") return "entries";
+  if (objectType === "lead") return "leads";
+  if (objectType === "thread") return "threads";
+  if (objectType === "whiteboard") return "whiteboards";
+  return "weekly/reports";
+}
+
+async function apiGet<T>(path: string, headers?: HeadersInit): Promise<T> {
+  const response = await fetch(`${await getApiBase()}${path}`, { headers });
   return readResponse(response);
 }
 
-function buildQuery(values: Record<string, unknown>): string {
+async function apiDelete<T>(path: string, headers?: HeadersInit): Promise<T> {
+  const response = await fetch(`${await getApiBase()}${path}`, { method: "DELETE", headers });
+  return readResponse(response);
+}
+
+function metricActorHeaders(actorEmail?: string): HeadersInit | undefined {
+  const normalized = actorEmail?.trim();
+  return normalized ? { "x-metric-actor-email": normalized } : undefined;
+}
+
+function buildQuery(values: object): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) {
     if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
@@ -520,11 +725,12 @@ function buildQuery(values: Record<string, unknown>): string {
   return next ? `?${next}` : "";
 }
 
-async function apiSend<T>(path: string, method: "POST" | "PATCH", body: unknown): Promise<T> {
+async function apiSend<T>(path: string, method: "POST" | "PATCH" | "PUT", body: unknown, headers?: HeadersInit): Promise<T> {
   const response = await fetch(`${await getApiBase()}${path}`, {
     method,
     headers: {
-      "Content-Type": "application/json"
+      "Content-Type": "application/json",
+      ...headers
     },
     body: JSON.stringify(body)
   });
@@ -541,11 +747,18 @@ async function readResponse<T>(response: Response): Promise<T> {
 
 async function resolveApiBase(): Promise<string> {
   const poa = window.poa;
+  if (poa?.ensureCoreReady) {
+    return poa.ensureCoreReady();
+  }
   if (poa?.getApiBase) {
     return poa.getApiBase();
   }
   if (poa?.apiBase) {
     return poa.apiBase;
+  }
+  const viteApiBase = import.meta.env.VITE_SPA_API_BASE;
+  if (viteApiBase) {
+    return viteApiBase;
   }
   return "http://127.0.0.1:37621";
 }

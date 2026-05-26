@@ -56,7 +56,7 @@ export function threadTypeLabel(type: Thread["type"], t: Translator = fallbackT)
       return t("type.verification");
     case "gap":
     default:
-      return t("type.gap");
+      return t("type.followUp");
   }
 }
 
@@ -102,8 +102,7 @@ export function knowledgeDetailTitle(view: KnowledgeDetailView, t: Translator = 
   if (view === "badcases") return t("view.badcaseDetail.title");
   if (view === "goodcases") return t("view.goodcaseDetail.title");
   if (view === "ideas") return t("view.ideaDetail.title");
-  if (view === "verifications") return t("view.verificationDetail.title");
-  return t("view.gapDetail.title");
+  return t("view.verificationDetail.title");
 }
 
 export function viewToThreadType(view: ViewKey): Thread["type"] | undefined {
@@ -149,8 +148,8 @@ export function splitTopics(value?: string | string[]): string[] {
 export function displayTagValue(value: string): string {
   const normalized = value.trim().toLocaleLowerCase();
   if (normalized === "evidence") return "note";
-  if (normalized === "badcase") return "negative note";
-  if (normalized === "goodcase") return "positive note";
+  if (normalized === "badcase") return "badcase";
+  if (normalized === "goodcase") return "goodcase";
   return value;
 }
 

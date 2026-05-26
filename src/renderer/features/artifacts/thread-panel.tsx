@@ -1,5 +1,6 @@
-import { Loader2, Save, Sparkles, Wand2 } from "lucide-react";
+import { Archive, Loader2, Save, Sparkles, Wand2 } from "lucide-react";
 import { useEffect, useState } from "react";
+import { buildLeanArtifactFromThread, buildThreadInputFromLeanArtifact } from "../../../shared/lean-artifacts";
 import { threadStatuses } from "../../../shared/types";
 import type { Lead, Project, Thread, ThreadType } from "../../types";
 import { threadTypeLabel } from "../../utils/display";
@@ -15,7 +16,9 @@ export function ThreadPanel({
   apiBase,
   disabled,
   onSave,
+  onArchive,
   onCompile,
+  onRecordCompileFeedback,
   onOpenCorrectionCreate
 }: {
   thread: Thread;
@@ -24,7 +27,16 @@ export function ThreadPanel({
   apiBase: string;
   disabled: boolean;
   onSave: (thread: Thread) => Promise<void>;
+  onArchive: (thread: Thread) => Promise<void>;
   onCompile: (thread: Thread) => Promise<Thread>;
+  onRecordCompileFeedback: (input: {
+    object_type: "thread";
+    object_id: string;
+    event_type: "mark_wrong" | "recompile_as";
+    from_type?: ThreadType;
+    to_type?: ThreadType;
+    instruction?: string;
+  }) => Promise<void>;
   onOpenCorrectionCreate: (thread: Thread, targetType: ThreadType, instruction: string) => Promise<void>;
 }) {
   const [draft, setDraft] = useState(thread);
@@ -38,6 +50,8 @@ export function ThreadPanel({
   }, [thread]);
 
   const module = getArtifactModuleByType(draft.type);
+  const leanCard = buildLeanArtifactFromThread(draft);
+  const displayType = draft.type === "gap" ? "follow_up" : draft.type;
   const currentTopic = draft.classification_tags.find((tag) => projects.some((project) => project.name === tag)) ?? "";
   const sourceIsImage = Boolean(sourceLead && getLeadImageAsset(sourceLead));
   const sourceText = sourceLead?.raw_content || draft.description;
@@ -56,6 +70,14 @@ export function ThreadPanel({
 
   async function openCorrectionCreate() {
     const instruction = correctionInstruction.trim() || `Please correct this ${draft.type} into ${correctionTargetType}.`;
+    await onRecordCompileFeedback({
+      object_type: "thread",
+      object_id: draft.id,
+      event_type: "recompile_as",
+      from_type: draft.type,
+      to_type: correctionTargetType,
+      instruction
+    });
     await onOpenCorrectionCreate(draft, correctionTargetType, instruction);
   }
 
@@ -70,7 +92,7 @@ export function ThreadPanel({
     >
       <div className="detail-head">
         <div>
-          <span className={`type-pill type-${draft.type}`}>{draft.type}</span>
+          <span className={`type-pill type-${displayType}`}>{threadTypeLabel(draft.type)}</span>
           <textarea
             className="thread-title-control"
             aria-label="Title"
@@ -109,6 +131,10 @@ export function ThreadPanel({
             {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
             <span>Save</span>
           </button>
+          <button className="mini-button" disabled={disabled} type="button" onClick={() => void onArchive(draft)}>
+            <Archive size={16} />
+            <span>Archive</span>
+          </button>
         </div>
       </div>
       {validationMessage ? <div className="info-banner">{validationMessage}</div> : null}
@@ -127,20 +153,50 @@ export function ThreadPanel({
         )}
       </section>
 
-      {module.detailFields.map((field) => (
-        <ArtifactField
-          field={field}
-          draft={draft}
-          onChange={(value) => setDraft({ ...draft, [field.key]: value })}
-          key={field.key}
-        />
-      ))}
+      <section className="assistant-note-card">
+        <div className="section-head-row">
+          <div>
+            <span className={`type-pill type-${displayType}`}>Assistant note</span>
+            <h3>{leanCard.title}</h3>
+          </div>
+        </div>
+        <div className="assistant-note-sections">
+          {leanCard.sections.map((section) => (
+            <label className="assistant-note-section" key={section.key}>
+              <span>{section.label}</span>
+              <textarea
+                value={section.value}
+                onChange={(event) => {
+                  const nextCard = {
+                    ...leanCard,
+                    sections: leanCard.sections.map((candidate) =>
+                      candidate.key === section.key ? { ...candidate, value: event.target.value } : candidate
+                    )
+                  };
+                  const nextInput = buildThreadInputFromLeanArtifact(nextCard, draft.lead_id);
+                  setDraft({
+                    ...draft,
+                    description: nextInput.description ?? draft.description,
+                    problem: nextInput.problem ?? draft.problem,
+                    question: nextInput.question ?? draft.question,
+                    answer: nextInput.answer ?? draft.answer,
+                    meta: {
+                      ...draft.meta,
+                      lean_artifact: nextCard
+                    }
+                  });
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      </section>
 
       {module.supportsCompile ? (
         <section className="idea-compile-card">
           <div className="section-head-row">
             <div>
-              <span className={`type-pill type-${draft.type}`}>SPA Compile</span>
+              <span className={`type-pill type-${displayType}`}>SPA Compile</span>
               <h3>{threadTypeLabel(draft.type)} compile</h3>
             </div>
             <button className="mini-button" disabled={disabled || compiling} type="button" onClick={() => void runCompile()}>
@@ -198,7 +254,23 @@ export function ThreadPanel({
             <Wand2 size={15} />
             <span>Create draft</span>
           </button>
-          {module.canSuggestVerification ? (
+          <button
+            className="mini-button"
+            disabled={disabled}
+            type="button"
+            onClick={() =>
+              void onRecordCompileFeedback({
+                object_type: "thread",
+                object_id: draft.id,
+                event_type: "mark_wrong",
+                from_type: draft.type,
+                instruction: correctionInstruction.trim() || "User marked the compile result as wrong."
+              })
+            }
+          >
+            <span>Mark wrong</span>
+          </button>
+          {module.canSuggestInsight ? (
             <button
               className="mini-button"
               disabled={disabled || !currentTopic}
@@ -207,16 +279,16 @@ export function ThreadPanel({
                 void onOpenCorrectionCreate(
                   draft,
                   "verification",
-                  `Please turn this ${draft.type} into a verification test for Topic "${currentTopic}". Propose idea, hypothesis, validation conditions, success criteria, and minimum test.`
+                  `Please turn this ${draft.type} into an Insight for Topic "${currentTopic}". Extract the compact finding and reason.`
                 )
               }
             >
               <Sparkles size={15} />
-              <span>Suggest verification</span>
+              <span>Suggest insight</span>
             </button>
           ) : null}
         </div>
-        {module.canSuggestVerification && !currentTopic ? <p className="form-helper">Assign a Topic before asking SPA to design a verification test.</p> : null}
+        {module.canSuggestInsight && !currentTopic ? <p className="form-helper">Assign a Topic before asking SPA to extract a scoped insight.</p> : null}
       </section>
     </form>
   );

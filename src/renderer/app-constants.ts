@@ -1,10 +1,10 @@
 import {
   Archive,
+  BarChart3,
   BookOpen,
   BrainCircuit,
   CircleAlert,
   ClipboardList,
-  FlaskConical,
   Inbox,
   KeyRound,
   Lightbulb,
@@ -64,6 +64,7 @@ export const leadStatusLabelKeys: Record<Lead["status"], TranslationKey> = {
   triaged: "status.triaged",
   threaded: "status.threaded",
   merged: "status.merged",
+  materialized: "status.materialized",
   archived: "status.archived"
 };
 
@@ -104,8 +105,7 @@ export const navSections: Array<{ key: string; titleKey: TranslationKey; classNa
       { key: "badcases", labelKey: "nav.badcases", icon: ThumbsDown },
       { key: "goodcases", labelKey: "nav.goodcases", icon: ThumbsUp },
       { key: "ideas", labelKey: "nav.ideas", icon: Lightbulb },
-      { key: "verifications", labelKey: "nav.verifications", icon: FlaskConical },
-      { key: "gaps", labelKey: "nav.gaps", icon: CircleAlert },
+      { key: "verifications", labelKey: "nav.verifications", icon: Sparkles },
       { key: "archive", labelKey: "nav.archive", icon: Archive }
     ]
   },
@@ -115,11 +115,22 @@ export const navSections: Array<{ key: string; titleKey: TranslationKey; classNa
     items: [{ key: "whiteboard", labelKey: "nav.whiteboard", icon: Network }]
   },
   {
+    key: "operations",
+    titleKey: "nav.section.operations",
+    items: [{ key: "metrics", labelKey: "nav.metrics", icon: BarChart3 }]
+  },
+  {
     key: "projects",
     titleKey: "nav.section.projects",
     items: [{ key: "projects", labelKey: "nav.projects", icon: ClipboardList }]
   }
 ];
+
+const navItemsByView = new Map<ViewKey, NavItem>(navSections.flatMap((section) => section.items).map((item) => [item.key, item]));
+
+export function navIconForView(view: ViewKey): NavItem["icon"] {
+  return navItemsByView.get(view)?.icon ?? Inbox;
+}
 
 export const viewCopy: Record<ViewKey, { titleKey: TranslationKey; subtitleKey: TranslationKey }> = {
   inbox: { titleKey: "view.inbox.title", subtitleKey: "view.inbox.subtitle" },
@@ -129,9 +140,9 @@ export const viewCopy: Record<ViewKey, { titleKey: TranslationKey; subtitleKey: 
   goodcases: { titleKey: "view.goodcases.title", subtitleKey: "view.goodcases.subtitle" },
   ideas: { titleKey: "view.ideas.title", subtitleKey: "view.ideas.subtitle" },
   verifications: { titleKey: "view.verifications.title", subtitleKey: "view.verifications.subtitle" },
-  gaps: { titleKey: "view.gaps.title", subtitleKey: "view.gaps.subtitle" },
   archive: { titleKey: "view.archive.title", subtitleKey: "view.archive.subtitle" },
   whiteboard: { titleKey: "view.whiteboard.title", subtitleKey: "view.whiteboard.subtitle" },
+  metrics: { titleKey: "view.metrics.title", subtitleKey: "view.metrics.subtitle" },
   projects: { titleKey: "view.projects.title", subtitleKey: "view.projects.subtitle" },
   agent: { titleKey: "view.agent.title", subtitleKey: "view.agent.subtitle" }
 };
@@ -147,6 +158,7 @@ export const agentMainTabs: Array<{ key: AgentWorkspaceTab; labelKey: Translatio
 export const agentSettingsTabs: Array<{ key: AgentWorkspaceTab; labelKey: TranslationKey; icon: typeof MessageSquare }> = [
   { key: "brain", labelKey: "nav.brain", icon: BrainCircuit },
   { key: "rules", labelKey: "nav.rules", icon: ClipboardList },
+  { key: "capture", labelKey: "nav.capture", icon: Inbox },
   { key: "integrations", labelKey: "nav.integrations", icon: Plug },
   { key: "agent-api", labelKey: "nav.agentApi", icon: KeyRound }
 ];
@@ -155,6 +167,7 @@ export const agentSurfaceCopy: Record<AgentWorkspaceTab, { titleKey: Translation
   chat: { titleKey: "agent.chat.title", subtitleKey: "agent.chat.subtitle" },
   brain: { titleKey: "agent.brain.title", subtitleKey: "agent.brain.subtitle" },
   rules: { titleKey: "agent.rules.title", subtitleKey: "agent.rules.subtitle" },
+  capture: { titleKey: "agent.capture.title", subtitleKey: "agent.capture.subtitle" },
   integrations: { titleKey: "agent.integrations.title", subtitleKey: "agent.integrations.subtitle" },
   "agent-api": { titleKey: "agent.agentApi.title", subtitleKey: "agent.agentApi.subtitle" },
   suggestions: { titleKey: "agent.suggestions.title", subtitleKey: "agent.suggestions.subtitle" },
@@ -226,7 +239,6 @@ export const searchPlaceholderKeys: Partial<Record<ViewKey, TranslationKey>> = {
   goodcases: "search.goodcases",
   ideas: "search.ideas",
   verifications: "search.verifications",
-  gaps: "search.gaps",
   archive: "search.archive"
 };
 
@@ -237,13 +249,12 @@ export const brainFunctions: Array<{ key: BrainPromptKey; title: string; descrip
   { key: "lead_triage", title: "Lead Triage", description: "给 Leads 打知识类型 tag 和归类 tag。" },
   { key: "clipboard_judge", title: "Clipboard Judge", description: "保存剪贴板前判断标题、知识标签和项目/主题标签。" },
   { key: "lead_distribution_compile", title: "Lead Distribution Compile", description: "把 Inbox Lead 分流并转换为目标 Thread 结构。" },
-  { key: "thread_proposal", title: "Thread Proposal", description: "从 Lead 中派生 idea/gap 等 thread。" },
-  { key: "gap_question", title: "Gap Question", description: "把不完整信息转成 human-in-the-loop 问答。" },
+  { key: "thread_proposal", title: "Thread Proposal", description: "从 Lead 中派生 follow-up、badcase、goodcase、idea、insight 等 artifact。" },
   { key: "follow_up_compile", title: "Follow-up Compile", description: "把普通知识点、待办或兜底信号整理为 follow-up。" },
   { key: "badcase_compile", title: "Badcase Compile", description: "把负向案例整理为可复盘的问题分析。" },
   { key: "goodcase_compile", title: "Goodcase Compile", description: "把正向案例整理为可复用经验。" },
   { key: "idea_compile", title: "Idea Compile", description: "结构化解读、润色、批判/建议/肯定一个想法。" },
-  { key: "verification_compile", title: "Verification Compile", description: "把 idea/case 转成假设、验证条件和最小实验。" },
+  { key: "verification_compile", title: "Insight Compile", description: "把 idea/case/Lead 提炼成 key finding、依据和汇报角度。" },
   { key: "weekly_draft", title: "Weekly Draft", description: "按 topic/key projects 汇总周报初版。" },
   { key: "merge_knowledge", title: "Merge Knowledge", description: "把完善后的 thread 合并回知识库。" },
   { key: "suggestion_scan", title: "Suggestion Scan", description: "定期判断哪些主动建议真正值得展示。" }

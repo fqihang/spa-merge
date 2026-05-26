@@ -1,0 +1,65 @@
+import fs from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { MemoryStore } from "./db";
+import { createServer } from "./server";
+
+let currentStore: MemoryStore | undefined;
+let currentDir: string | undefined;
+let currentServer: http.Server | undefined;
+
+function makeApi(): { baseUrl: string; store: MemoryStore } {
+  currentDir = fs.mkdtempSync(path.join(os.tmpdir(), "spa-capture-api-test-"));
+  currentStore = new MemoryStore(path.join(currentDir, "spa.sqlite"));
+  const { app, store } = createServer(currentStore);
+  currentServer = app.listen(0);
+  const address = currentServer.address() as AddressInfo;
+  return { baseUrl: `http://127.0.0.1:${address.port}`, store };
+}
+
+afterEach(() => {
+  currentServer?.close();
+  currentStore?.close();
+  if (currentDir) fs.rmSync(currentDir, { recursive: true, force: true });
+  currentServer = undefined;
+  currentStore = undefined;
+  currentDir = undefined;
+});
+
+describe("POST /capture/events", () => {
+  it("creates an Inbox Lead through the generic capture endpoint", async () => {
+    const { baseUrl, store } = makeApi();
+
+    const response = await fetch(`${baseUrl}/capture/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        source_type: "agent:codex",
+        source_id: "api-test",
+        input_mode: "push_api",
+        sender: "Codex",
+        body: "Capture endpoint test lead",
+        dedupe_key: "capture-api-test:1",
+        route: {
+          route_mode: "capture",
+          requested_target_type: "follow_up"
+        }
+      })
+    });
+
+    expect(response.status).toBe(201);
+    const payload = await response.json();
+    expect(payload).toMatchObject({
+      created: true,
+      routed: true,
+      lead: {
+        source: "inbound:agent:codex",
+        raw_content: "Capture endpoint test lead"
+      }
+    });
+    expect(store.listLeads()).toHaveLength(1);
+  });
+});

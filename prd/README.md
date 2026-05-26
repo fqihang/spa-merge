@@ -8,6 +8,7 @@ This directory is the product requirements home for SPA.
 - `product-redesign.md`: Obsidian-informed SPA product positioning, information architecture, product pillars, risks, and roadmap.
 - `development-plan.md`: engineering milestones, build order, testing strategy, release slices, and open implementation decisions.
 - `weekly-reports.md`: Project Reports PRD for project-scoped weekly report artifacts, source review, templates, editing, review, import/export, and project access tokens.
+- `metrics-management.md`: standalone Metrics Management PRD covering Metric definitions, Metric Sets, L1/L2/L3 hierarchy, metric updates, email permissions, and SSH-key-like API access.
 - `group-communication-ost.md`: opportunity solution tree for Personal Assistance mode group communication, including local SPA, cloud group portal, merge proposals, reminders, and agent ecosystem capture.
 - `seatalk-explorer-technical-proposal-2026-05-22.md`: solution brief and technical research proposal for absorbing Wingman-style local read-only SeaTalk Explorer capabilities into SPA.
 - `whiteboard.md`: dedicated Whiteboard module PRD for the Obsidian-like visual knowledge canvas.

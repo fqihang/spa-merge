@@ -1,4 +1,4 @@
-import { BookOpen, CheckCircle2, CircleAlert, Copy, Download, FileText, FileUp, KeyRound, Loader2, Plus, Save, Trash2, Wand2 } from "lucide-react";
+import { BookOpen, CheckCircle2, CircleAlert, Copy, Download, FileText, FileUp, KeyRound, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
   createProjectAccessToken,
@@ -7,6 +7,7 @@ import {
   deleteProjectTopicKey,
   exportProjectWeeklyReports,
   exportWeeklyReport,
+  highlightTopicReportSignals,
   importWeeklyReport,
   importWeeklyTemplate,
   loadProjectAccessTokens,
@@ -32,7 +33,6 @@ import type {
   ProjectTopicKey,
   ProjectTopicKeyInput,
   Thread,
-  ThreadType,
   WeeklyReport,
   WeeklyReportStatus,
   WeeklyTemplate
@@ -51,7 +51,18 @@ import {
   threadTypeLabel
 } from "../../utils/display";
 import { leadMatchesProject, metaMatchesProject, tagsMatchProject } from "../../utils/lead-utils";
-import { buildMemberPushReadiness, isEntryInsideDateWindow, parsePushRouteKey, upsertWeeklyReport } from "../../utils/suggestions";
+import { parsePushRouteKey, upsertWeeklyReport } from "../../utils/suggestions";
+import { TopicReportComposer } from "./topic-report-composer";
+
+type TopicLens = "all" | "follow_up" | "cases" | "ideas" | "insights";
+
+function threadMatchesTopicLens(thread: Thread, lens: TopicLens): boolean {
+  if (lens === "all") return true;
+  if (lens === "cases") return thread.type === "badcase" || thread.type === "goodcase";
+  if (lens === "ideas") return thread.type === "idea";
+  if (lens === "insights") return thread.type === "verification";
+  return thread.type === "follow_up" || thread.type === "gap";
+}
 
 export function ProjectWorkspace({
   project,
@@ -62,6 +73,7 @@ export function ProjectWorkspace({
   onCreate,
   onSave,
   onDelete,
+  onActionRunsRefresh,
   t
 }: {
   project: Project;
@@ -72,9 +84,11 @@ export function ProjectWorkspace({
   onCreate: (input: ProjectInput) => Promise<void>;
   onSave: (id: string, input: ProjectInput) => Promise<void>;
   onDelete: (project: Project) => Promise<void>;
+  onActionRunsRefresh?: () => Promise<void>;
   t: Translator;
 }) {
   const [activeTab, setActiveTab] = useState<ProjectWorkspaceTab>("overview");
+  const [topicLens, setTopicLens] = useState<TopicLens>("all");
   const [reports, setReports] = useState<WeeklyReport[]>([]);
   const [reportsLoading, setReportsLoading] = useState(false);
 
@@ -94,14 +108,12 @@ export function ProjectWorkspace({
       ),
     [project.name, projectLeadIds, threads]
   );
-  const topicArtifactTypes: ThreadType[] = ["badcase", "goodcase", "idea", "verification", "follow_up"];
-  const projectArtifactsByType = useMemo(
+  const focusFeedThreads = useMemo(
     () =>
-      topicArtifactTypes.map((type) => ({
-        type,
-        items: projectThreads.filter((thread) => thread.type === type).sort((a, b) => b.updated_at.localeCompare(a.updated_at))
-      })),
-    [projectThreads]
+      projectThreads
+        .filter((thread) => threadMatchesTopicLens(thread, topicLens))
+        .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at)),
+    [projectThreads, topicLens]
   );
   const latestKnowledge = projectKnowledge.slice(0, 4);
   const latestReports = reports.slice(0, 4);
@@ -265,31 +277,27 @@ export function ProjectWorkspace({
           <section className="workspace-section">
             <div className="section-head-row">
               <div>
-                <span className="type-pill type-idea">Artifacts</span>
+                <span className="type-pill type-note">Focus Feed</span>
                 <h3>{projectThreads.length} topic artifacts</h3>
               </div>
+              <div className="lens-row">
+                {(["all", "follow_up", "cases", "ideas", "insights"] as TopicLens[]).map((lens) => (
+                  <button className={topicLens === lens ? "mini-button active" : "mini-button"} type="button" onClick={() => setTopicLens(lens)} key={lens}>
+                    {lens}
+                  </button>
+                ))}
+              </div>
             </div>
-            <div className="topic-artifact-groups">
-              {projectArtifactsByType.map((group) => (
-                <section className="topic-artifact-group" key={group.type}>
-                  <div className="topic-artifact-group-head">
-                    <span className={`type-pill type-${group.type}`}>{threadTypeLabel(group.type)}</span>
-                    <strong>{group.items.length}</strong>
-                  </div>
-                  <div className="workspace-card-list">
-                    {group.items.map((thread) => (
-                      <div className="workspace-card" key={thread.id}>
-                        <div className="entry-row-top">
-                          <time>{formatShortDate(thread.updated_at)}</time>
-                        </div>
-                        <strong>{thread.title}</strong>
-                        <span>{threadPreviewText(thread)}</span>
-                      </div>
-                    ))}
-                    {group.items.length === 0 ? <div className="compact-empty">No {threadTypeLabel(group.type)} yet</div> : null}
-                  </div>
-                </section>
+            <div className="topic-feed-list">
+              {focusFeedThreads.map((thread) => (
+                <div className="topic-feed-item" key={thread.id}>
+                  <span className={`type-pill type-${thread.type === "gap" ? "follow_up" : thread.type}`}>{threadTypeLabel(thread.type)}</span>
+                  <strong>{thread.title}</strong>
+                  <time>{formatShortDate(thread.updated_at)}</time>
+                  <span>{threadPreviewText(thread)}</span>
+                </div>
               ))}
+              {focusFeedThreads.length === 0 ? <div className="compact-empty">No artifacts in this lens.</div> : null}
             </div>
           </section>
         ) : null}
@@ -297,9 +305,10 @@ export function ProjectWorkspace({
         {activeTab === "reports" ? (
           <ProjectReportsPanel
             project={project}
+            threads={projectThreads}
             reports={reports}
             reportsLoading={reportsLoading}
-            entries={projectKnowledge}
+            onActionRunsRefresh={onActionRunsRefresh}
             onReportsChange={setReports}
           />
         ) : null}
@@ -358,22 +367,23 @@ function ProjectReportCard({ report }: { report: WeeklyReport }) {
 
 function ProjectReportsPanel({
   project,
+  threads,
   reports,
   reportsLoading,
-  entries,
+  onActionRunsRefresh,
   onReportsChange
 }: {
   project: Project;
+  threads: Thread[];
   reports: WeeklyReport[];
   reportsLoading: boolean;
-  entries: MemoryEntry[];
+  onActionRunsRefresh?: () => Promise<void>;
   onReportsChange: Dispatch<SetStateAction<WeeklyReport[]>>;
 }) {
   const [weekStart, setWeekStart] = useState(currentWeekStart());
   const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
   const [knowledgeTo, setKnowledgeTo] = useState(addInputDays(currentWeekStart(), 6));
   const [templates, setTemplates] = useState<WeeklyTemplate[]>([]);
-  const [topicKeys, setTopicKeys] = useState<ProjectTopicKey[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [selectedReportId, setSelectedReportId] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
@@ -396,15 +406,10 @@ function ProjectReportsPanel({
   const selectedReport = reports.find((report) => report.id === selectedReportId);
   const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
   const selectedReportTemplate = templates.find((template) => template.id === selectedReport?.template_id);
-  const sourceEntries = useMemo(
-    () => entries.filter((entry) => isEntryInsideDateWindow(entry, knowledgeFrom, knowledgeTo)),
-    [entries, knowledgeFrom, knowledgeTo]
+  const orderedTemplates = useMemo(
+    () => (selectedTemplate ? [selectedTemplate, ...templates.filter((template) => template.id !== selectedTemplate.id)] : templates),
+    [selectedTemplate, templates]
   );
-  const pushReadiness = useMemo(
-    () => buildMemberPushReadiness(sourceEntries, weekReports, topicKeys),
-    [sourceEntries, weekReports, topicKeys]
-  );
-  const canGenerate = !busy && Boolean(selectedTemplateId);
 
   useEffect(() => {
     setWeekStart(currentWeekStart());
@@ -425,16 +430,6 @@ function ProjectReportsPanel({
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadProjectTopicKeys(project.id).then((items) => {
-      if (!cancelled) setTopicKeys(items);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [project.id]);
 
   useEffect(() => {
     setSelectedReportId((current) => {
@@ -463,20 +458,17 @@ function ProjectReportsPanel({
     setKnowledgeTo(addInputDays(nextWeekStart, 6));
   }
 
-  async function generateReport() {
-    if (!selectedTemplateId) {
-      setMessage("Select or import a topic report template first.");
-      return;
-    }
+  async function generateComposerReport(input: Parameters<typeof createWeeklyDraft>[0]) {
     setBusy("generate");
     setMessage("");
     try {
       const report = await createWeeklyDraft({
+        ...input,
         weekStart,
         knowledgeFrom,
         knowledgeTo,
-        projects: [project.name],
-        template_id: selectedTemplateId
+        projects: input.projects?.length ? input.projects : [project.name],
+        template_id: input.template_id || selectedTemplateId || undefined
       });
       onReportsChange((current) => upsertWeeklyReport(current, report));
       setSelectedReportId(report.id);
@@ -484,6 +476,7 @@ function ProjectReportsPanel({
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Failed to generate topic report.");
     } finally {
+      await onActionRunsRefresh?.().catch(() => undefined);
       setBusy(undefined);
     }
   }
@@ -633,10 +626,6 @@ function ProjectReportsPanel({
               <Download size={15} />
               <span>Export Project MD</span>
             </button>
-            <button className="primary-button" disabled={!canGenerate} type="button" onClick={() => void generateReport()}>
-              {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
-              <span>Generate</span>
-            </button>
           </div>
         </div>
         <div className="calendar-nav-row">
@@ -664,38 +653,26 @@ function ProjectReportsPanel({
         </div>
       </div>
 
-      <section className="push-readiness-panel" aria-label="Member Push Readiness">
-        <div className="section-head-row">
-          <div>
-            <span className="type-pill type-progress">Member Push Readiness</span>
-            <h3>{pushReadiness.title}</h3>
-          </div>
-          <span className={`readiness-badge ${pushReadiness.ready ? "ready" : "blocked"}`}>
-            {pushReadiness.ready ? "Ready for approval" : "Needs work"}
-          </span>
-        </div>
-        <div className="readiness-check-grid">
-          {pushReadiness.checks.map((check) => (
-            <article className={`readiness-check ${check.state}`} key={check.label}>
-              {check.state === "ready" ? <CheckCircle2 size={16} /> : <CircleAlert size={16} />}
-              <div>
-                <strong>{check.label}</strong>
-                <span>{check.detail}</span>
-              </div>
-            </article>
-          ))}
-        </div>
-        <div className="readiness-next-action">
-          <strong>Next action</strong>
-          <span>{pushReadiness.nextAction}</span>
-          {pushReadiness.route ? <code>{pushReadiness.route.topicGroupKey}/{pushReadiness.route.memberKey}</code> : null}
-        </div>
-        <p>
-          Readiness only means the local Project is prepared. SPA still requires an explicit future push approval before anything leaves this Mac.
-        </p>
-      </section>
-
       {message ? <div className="info-banner">{message}</div> : null}
+
+      <TopicReportComposer
+        project={project}
+        threads={threads}
+        reports={reports}
+        reportsLoading={reportsLoading}
+        templates={orderedTemplates}
+        disabled={Boolean(busy)}
+        onReportsChange={onReportsChange}
+        onHighlight={async (signalIds) => {
+          try {
+            const result = await highlightTopicReportSignals(project.name, { signal_ids: signalIds, previous_report_id: selectedReportId });
+            return result.run;
+          } finally {
+            await onActionRunsRefresh?.().catch(() => undefined);
+          }
+        }}
+        onGenerateDraft={generateComposerReport}
+      />
 
       <div className="project-report-layout">
         <aside className="project-report-side">

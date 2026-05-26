@@ -1,0 +1,4 @@
+build/
+frontend/dist/*
+!frontend/dist/.gitkeep
+frontend/wailsjs/

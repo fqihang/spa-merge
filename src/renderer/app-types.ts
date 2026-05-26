@@ -10,9 +10,9 @@ export type ViewKey =
   | "goodcases"
   | "ideas"
   | "verifications"
-  | "gaps"
   | "archive"
   | "whiteboard"
+  | "metrics"
   | "projects"
   | "agent";
 
@@ -20,6 +20,7 @@ export type AgentWorkspaceTab =
   | "chat"
   | "brain"
   | "rules"
+  | "capture"
   | "integrations"
   | "agent-api"
   | "suggestions"
@@ -34,7 +35,7 @@ export type ProjectWorkspaceTab =
   | "agent-runs"
   | "access";
 
-export type KnowledgeDetailView = Extract<ViewKey, "evidence" | "followUps" | "badcases" | "goodcases" | "ideas" | "verifications" | "gaps">;
+export type KnowledgeDetailView = Extract<ViewKey, "evidence" | "followUps" | "badcases" | "goodcases" | "ideas" | "verifications">;
 
 export type SuggestionKind = ProactiveSuggestion["kind"];
 export type SuggestionTarget = ProactiveSuggestion["target"];

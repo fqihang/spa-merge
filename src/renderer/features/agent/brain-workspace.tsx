@@ -1,684 +1,597 @@
+import { BrainCircuit, FileText, Loader2, PlayCircle, RefreshCw, Save, Sparkles } from "lucide-react";
+import { useEffect, useState } from "react";
 import {
-  BrainCircuit,
-  CheckCircle2,
-  ClipboardList,
-  Layers,
-  Loader2,
-  RefreshCw,
-  Save,
-  Server,
-  ShieldCheck,
-  Sparkles,
-  TestTube2
-} from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import "./brain-workspace.css";
-import {
-  compileBrainAgentPreview,
   loadBrainAgents,
-  loadBrainPromptPacks,
+  loadBrainConfig,
+  loadBrainPrompts,
+  loadBrainRuns,
   loadBrainRuntimes,
   loadBrainSkills,
-  scanBrainRuntimes,
-  testBrainRuntime,
-  updateBrainAgent,
-  type BrainAgentInput
+  loadProductSettings,
+  testBrain,
+  updateBrainConfigs,
+  updateBrainPrompt,
+  updateProductSettings
 } from "../../api";
+import { brainFunctions, brainProviderLabels } from "../../app-constants";
+import type { Translator } from "../../i18n";
+import { brainProviderTypes } from "../../../shared/types";
+import { PetSettingsPanel } from "../pet/pet-settings";
 import type {
-  BrainAgentContextScope,
-  BrainAgentRecord,
-  BrainPromptCompilePlan,
-  BrainRuntimeRecord,
+  ActionRun,
+  BrainAgentProfile,
+  BrainConfigResponse,
+  BrainLlmProviderPublicConfig,
+  BrainPromptConfig,
+  BrainPromptKey,
+  BrainProvider,
+  BrainRuntime,
   BrainSkillManifest,
-  BrainSoulRecord
+  ProductSettings
 } from "../../types";
+import { selectInitialBrainProvider } from "../../utils/suggestions";
 
-type BrainTab = "runtimes" | "agents" | "skills" | "prompt-packs";
-type ContextResource = keyof Omit<BrainAgentContextScope, "connectors">;
+type BrainWorkspaceTab = "runtimes" | "agents" | "skills" | "runs" | "model";
 
-const brainTabs: Array<{ key: BrainTab; label: string }> = [
-  { key: "runtimes", label: "Runtimes" },
-  { key: "agents", label: "Agents" },
-  { key: "skills", label: "Skills" },
-  { key: "prompt-packs", label: "Prompt Packs" }
-];
-
-export function BrainWorkspace({ promptPacks }: { promptPacks?: ReactNode }) {
-  const [tab, setTab] = useState<BrainTab>("runtimes");
-  const [runtimes, setRuntimes] = useState<BrainRuntimeRecord[]>([]);
-  const [agents, setAgents] = useState<BrainAgentRecord[]>([]);
+export function BrainWorkspace({ t }: { t: Translator }) {
+  const [activeTab, setActiveTab] = useState<BrainWorkspaceTab>("runtimes");
+  const [runtimes, setRuntimes] = useState<BrainRuntime[]>([]);
+  const [agents, setAgents] = useState<BrainAgentProfile[]>([]);
   const [skills, setSkills] = useState<BrainSkillManifest[]>([]);
-  const [souls, setSouls] = useState<BrainSoulRecord[]>([]);
-  const [selectedAgentId, setSelectedAgentId] = useState<string | undefined>();
-  const [agentDraft, setAgentDraft] = useState<BrainAgentInput | undefined>();
-  const [preview, setPreview] = useState<BrainPromptCompilePlan | undefined>();
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+  const [runs, setRuns] = useState<ActionRun[]>([]);
   const [message, setMessage] = useState<string | undefined>();
 
-  const selectedAgent = useMemo(
-    () => agents.find((agent) => agent.id === selectedAgentId) ?? agents[0],
-    [agents, selectedAgentId]
-  );
+  async function load() {
+    setMessage(undefined);
+    try {
+      const [runtimeResponse, agentResponse, skillResponse, runResponse] = await Promise.all([
+        loadBrainRuntimes(),
+        loadBrainAgents(),
+        loadBrainSkills(),
+        loadBrainRuns({ limit: 50 })
+      ]);
+      setRuntimes(runtimeResponse.runtimes);
+      setAgents(agentResponse.agents);
+      setSkills(skillResponse.skills);
+      setRuns(runResponse.runs);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Failed to load Brain workspace.");
+    }
+  }
 
   useEffect(() => {
     void load();
   }, []);
 
+  return (
+    <div className="brain-v0-panel">
+      <div className="brain-v0-head">
+        <div>
+          <span className="type-pill type-gap">Brain</span>
+          <h2>Agent workbench</h2>
+          <p>Built-in agents, local runtimes, managed skills, and AI action runs.</p>
+        </div>
+        <button className="mini-button" type="button" onClick={() => void load()}>
+          <RefreshCw size={16} />
+          <span>{t("common.refresh")}</span>
+        </button>
+      </div>
+      {message ? <div className="info-banner warning">{message}</div> : null}
+      <div className="brain-v0-tabs" role="tablist" aria-label="Brain sections">
+        {[
+          ["runtimes", "Runtimes", BrainCircuit],
+          ["agents", "Agents", Sparkles],
+          ["skills", "Skills", FileText],
+          ["runs", "Runs", PlayCircle],
+          ["model", "Model API", BrainCircuit]
+        ].map(([key, label, Icon]) => (
+          <button
+            key={key as string}
+            className={activeTab === key ? "active" : ""}
+            type="button"
+            onClick={() => setActiveTab(key as BrainWorkspaceTab)}
+          >
+            <Icon size={16} />
+            <span>{label as string}</span>
+          </button>
+        ))}
+      </div>
+      {activeTab === "runtimes" ? <RuntimeList runtimes={runtimes} /> : null}
+      {activeTab === "agents" ? <AgentProfiles agents={agents} skills={skills} /> : null}
+      {activeTab === "skills" ? <SkillLibrary skills={skills} /> : null}
+      {activeTab === "runs" ? <RunsList runs={runs} /> : null}
+      {activeTab === "model" ? <ModelProviderConfig t={t} /> : null}
+    </div>
+  );
+}
+
+function RuntimeList({ runtimes }: { runtimes: BrainRuntime[] }) {
+  return (
+    <div className="brain-v0-grid">
+      {runtimes.map((runtime) => (
+        <article className="brain-v0-card" key={runtime.id}>
+          <div className="brain-v0-card-head">
+            <strong>{runtime.name}</strong>
+            <span>{runtime.recommended ? "Recommended" : runtime.status}</span>
+          </div>
+          <p>{runtime.detail}</p>
+          <div className="brain-v0-chip-row">
+            {runtime.capabilities.map((capability) => (
+              <span key={capability}>{capability.replaceAll("_", " ")}</span>
+            ))}
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function AgentProfiles({ agents, skills }: { agents: BrainAgentProfile[]; skills: BrainSkillManifest[] }) {
+  const selected = agents.find((agent) => agent.id === "inbox-compile-agent") ?? agents[0];
+  const selectedSkills = skills.filter((skill) => selected?.skill_ids.includes(skill.id));
+  return (
+    <div className="brain-v0-detail-layout">
+      <div className="brain-v0-list">
+        {agents.map((agent) => (
+          <article className={agent.id === selected?.id ? "brain-v0-list-item active" : "brain-v0-list-item"} key={agent.id}>
+            <strong>{agent.name}</strong>
+            <p>{agent.summary}</p>
+          </article>
+        ))}
+      </div>
+      {selected ? (
+        <section className="brain-v0-detail" aria-label="Agent detail">
+          <h3>{selected.name}</h3>
+          <p>{selected.summary}</p>
+          <div className="pipeline-strip">
+            <div>
+              <span>Runtime</span>
+              <strong>{selected.default_runtime_id}</strong>
+            </div>
+            <div>
+              <span>Trigger</span>
+              <strong>{selected.trigger_summary}</strong>
+            </div>
+            <div>
+              <span>Output</span>
+              <strong>{selected.output_summary}</strong>
+            </div>
+          </div>
+          <h4>Skill set</h4>
+          <div className="brain-v0-chip-row">
+            {selectedSkills.map((skill) => (
+              <span key={skill.id}>{skill.name}</span>
+            ))}
+          </div>
+          <div className="brain-v0-advanced">
+            <strong>Advanced</strong>
+            <button className="mini-button" type="button">
+              View prompt
+            </button>
+            <button className="mini-button" type="button">
+              Open with...
+            </button>
+            <button className="mini-button" type="button">
+              Reveal folder
+            </button>
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+function SkillLibrary({ skills }: { skills: BrainSkillManifest[] }) {
+  return (
+    <div className="brain-v0-grid">
+      {skills.map((skill) => (
+        <article className="brain-v0-card" key={skill.id}>
+          <strong>{skill.name}</strong>
+          <p>{skill.summary}</p>
+          <small>{skill.source} · v{skill.version}</small>
+          <div className="brain-v0-card-actions">
+            <button className="mini-button" type="button">
+              Open detail
+            </button>
+            <button className="mini-button" type="button">
+              Open with...
+            </button>
+            <button className="mini-button" type="button">
+              Reveal folder
+            </button>
+          </div>
+        </article>
+      ))}
+    </div>
+  );
+}
+
+function ModelProviderConfig({ t }: { t: Translator }) {
+  const [config, setConfig] = useState<BrainConfigResponse | undefined>();
+  const [productSettings, setProductSettings] = useState<ProductSettings | undefined>();
+  const [provider, setProvider] = useState<BrainProvider>("openai");
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiKeyEditing, setApiKeyEditing] = useState(false);
+  const [prompts, setPrompts] = useState<Record<BrainPromptKey, BrainPromptConfig> | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | undefined>();
+
   useEffect(() => {
-    if (!selectedAgent) {
-      setAgentDraft(undefined);
+    let mounted = true;
+    async function load() {
+      try {
+        const [nextConfig, nextPrompts, nextProductSettings] = await Promise.all([loadBrainConfig(), loadBrainPrompts(), loadProductSettings()]);
+        if (!mounted) return;
+        setConfig(nextConfig);
+        setPrompts(nextPrompts);
+        setProductSettings(nextProductSettings);
+        setProvider(selectInitialBrainProvider(nextConfig));
+        setApiKeyInput("");
+        setApiKeyEditing(false);
+      } catch (error) {
+        if (!mounted) return;
+        setMessage(error instanceof Error ? error.message : "Failed to load brain settings.");
+      }
+    }
+    void load();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const providerConfig = config?.providers[provider];
+
+  function patchProviderConfig(patch: Partial<BrainLlmProviderPublicConfig>) {
+    setConfig((current) => {
+      const currentProviderConfig = current?.providers[provider];
+      if (!current || !currentProviderConfig) return current;
+
+      return {
+        providers: {
+          ...current.providers,
+          [provider]: {
+            ...currentProviderConfig,
+            ...patch
+          }
+        }
+      };
+    });
+  }
+
+  async function saveConfig() {
+    const currentProviderConfig = config?.providers[provider];
+    if (!config || !currentProviderConfig) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const providerPatch = {
+        base_url: currentProviderConfig.base_url,
+        model: currentProviderConfig.model,
+        temperature: currentProviderConfig.temperature,
+        max_tokens: currentProviderConfig.max_tokens,
+        enabled: true,
+        ...(apiKeyEditing && apiKeyInput.trim() ? { api_key: apiKeyInput } : {})
+      };
+      const providerPatches = Object.fromEntries(
+        brainProviderTypes.map((item) => [item, item === provider ? providerPatch : { enabled: false }])
+      );
+      const updated = await updateBrainConfigs(providerPatches);
+      const savedProvider = updated.providers[provider];
+      setConfig(updated);
+      setProvider(savedProvider.provider);
+      setApiKeyInput("");
+      setApiKeyEditing(false);
+      setMessage(`${brainProviderLabels[provider]} config saved and active.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function changeApiKeyInput(value: string) {
+    const maskedApiKey = providerConfig?.api_key ?? "";
+    setApiKeyEditing(true);
+
+    if (maskedApiKey && value.startsWith(maskedApiKey)) {
+      setApiKeyInput(value.slice(maskedApiKey.length));
       return;
     }
-    setSelectedAgentId(selectedAgent.id);
-    setAgentDraft(createAgentDraft(selectedAgent));
-  }, [selectedAgent?.id]);
-
-  async function load() {
-    setLoading(true);
-    setMessage(undefined);
-    try {
-      const [nextRuntimes, nextAgents, nextSkills, promptPackResponse] = await Promise.all([
-        loadBrainRuntimes(),
-        loadBrainAgents(),
-        loadBrainSkills(),
-        loadBrainPromptPacks()
-      ]);
-      setRuntimes(nextRuntimes);
-      setAgents(nextAgents);
-      setSkills(nextSkills);
-      setSouls(promptPackResponse.souls);
-      setSelectedAgentId((current) => current ?? nextAgents[0]?.id);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Failed to load Brain AI.");
-    } finally {
-      setLoading(false);
+    if (maskedApiKey && maskedApiKey.startsWith(value)) {
+      setApiKeyInput("");
+      return;
     }
+    setApiKeyInput(value);
   }
 
-  async function scan() {
-    setLoading(true);
-    setMessage(undefined);
-    try {
-      setRuntimes(await scanBrainRuntimes());
-      setMessage("Runtime registry refreshed.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Runtime scan failed.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function testRuntime(runtimeId: string) {
-    setSaving(true);
-    setMessage(undefined);
-    try {
-      const runtime = await testBrainRuntime(runtimeId);
-      setRuntimes((current) => current.map((item) => (item.id === runtime.id ? runtime : item)));
-      setMessage(`${runtime.name} is ${runtime.health}.`);
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Runtime test failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function saveAgent() {
-    if (!selectedAgent || !agentDraft) return;
-    setSaving(true);
-    setMessage(undefined);
-    try {
-      const updated = await updateBrainAgent(selectedAgent.id, normalizeAgentDraft(agentDraft, runtimes));
-      setAgents((current) => current.map((item) => (item.id === updated.id ? updated : item)));
-      setSelectedAgentId(updated.id);
-      setPreview(undefined);
-      setMessage("Agent configuration saved.");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Agent save failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function showCompilePreview() {
-    if (!selectedAgent || !agentDraft) return;
-    setSaving(true);
-    setMessage(undefined);
-    try {
-      setPreview(
-        await compileBrainAgentPreview(selectedAgent.id, {
-          instructions: agentDraft.instructions,
-          model_id: agentDraft.model_id,
-          runtime_id: agentDraft.runtime_id,
-          skill_ids: agentDraft.skill_ids
-        })
-      );
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Compile preview failed.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function patchDraft(patch: Partial<BrainAgentInput>) {
-    setAgentDraft((current) => (current ? { ...current, ...patch } : current));
-  }
-
-  function patchContext(resource: ContextResource, value: BrainAgentContextScope[ContextResource]) {
-    setAgentDraft((current) =>
+  function patchPrompt(key: BrainPromptKey, prompt: string) {
+    setPrompts((current) =>
       current
         ? {
             ...current,
-            context_scope: {
-              ...current.context_scope,
-              [resource]: value
+            [key]: {
+              ...current[key],
+              prompt
             }
           }
         : current
     );
   }
 
-  function toggleSkill(skillId: string) {
-    setAgentDraft((current) => {
-      if (!current) return current;
-      const active = current.skill_ids.includes(skillId);
-      return {
-        ...current,
-        skill_ids: active ? current.skill_ids.filter((id) => id !== skillId) : [...current.skill_ids, skillId]
-      };
-    });
+  async function savePrompt(key: BrainPromptKey) {
+    const prompt = prompts?.[key];
+    if (!prompt) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const updated = await updateBrainPrompt(key, prompt.prompt);
+      setPrompts(updated);
+      setMessage(`${prompt.label} prompt saved.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Prompt save failed.");
+    } finally {
+      setSaving(false);
+    }
   }
 
-  return (
-    <div className="brain-workbench">
-      <header className="brain-workbench-header">
-        <div>
-          <span className="type-pill type-gap">Brain AI</span>
-          <h2>Agent Runtime Workbench</h2>
-        </div>
-        <div className="brain-workbench-stats" aria-label="Brain workspace summary">
-          <span>{runtimes.length} runtimes</span>
-          <span>{agents.length} agents</span>
-          <span>{skills.length} skills</span>
-        </div>
-      </header>
+  async function runTest() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const result = await testBrain(provider);
+      setMessage(result.ok ? "Brain provider is configured." : `Brain is not ready: ${result.reason ?? result.error ?? "unknown"}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Brain test failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
-      <nav className="brain-workbench-tabs" role="tablist" aria-label="Brain workspace tabs">
-        {brainTabs.map((item) => (
-          <button
-            aria-selected={tab === item.key}
-            className={tab === item.key ? "active" : undefined}
-            key={item.key}
-            role="tab"
-            type="button"
-            onClick={() => setTab(item.key)}
-          >
-            {item.label}
-          </button>
-        ))}
-      </nav>
+  async function patchProductSettings(patch: Partial<ProductSettings>) {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const updated = await updateProductSettings(patch);
+      setProductSettings(updated);
+      setMessage("Product settings saved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Product settings save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
-      {message ? <div className="info-banner">{message}</div> : null}
-
-      {loading ? (
-        <div className="empty-detail">
-          <Loader2 className="spin" size={24} />
-          <span>Loading Brain AI...</span>
-        </div>
-      ) : tab === "runtimes" ? (
-        <RuntimePanel disabled={saving} runtimes={runtimes} onScan={() => void scan()} onTest={(id) => void testRuntime(id)} />
-      ) : tab === "agents" ? (
-        <AgentPanel
-          agent={selectedAgent}
-          draft={agentDraft}
-          preview={preview}
-          runtimes={runtimes}
-          skills={skills}
-          souls={souls}
-          saving={saving}
-          onCompile={() => void showCompilePreview()}
-          onPatchContext={patchContext}
-          onPatchDraft={patchDraft}
-          onSave={() => void saveAgent()}
-          onSelectAgent={(id) => {
-            setSelectedAgentId(id);
-            setPreview(undefined);
-          }}
-          onToggleSkill={toggleSkill}
-        />
-      ) : tab === "skills" ? (
-        <SkillPanel skills={skills} />
-      ) : (
-        <PromptPackPanel promptPacks={promptPacks} souls={souls} />
-      )}
-    </div>
-  );
-}
-
-function RuntimePanel({
-  disabled,
-  runtimes,
-  onScan,
-  onTest
-}: {
-  disabled: boolean;
-  runtimes: BrainRuntimeRecord[];
-  onScan: () => void;
-  onTest: (runtimeId: string) => void;
-}) {
-  return (
-    <section className="brain-section">
-      <div className="brain-section-head">
-        <div>
-          <span className="type-pill type-gap">Runtimes</span>
-          <h2>Runtime Registry</h2>
-        </div>
-        <button className="primary-button" disabled={disabled} type="button" onClick={onScan}>
-          <RefreshCw size={16} />
-          <span>Scan runtimes</span>
-        </button>
-      </div>
-
-      <div className="brain-runtime-table">
-        <div className="brain-runtime-row brain-runtime-row-head">
-          <span>Runtime</span>
-          <span>Health</span>
-          <span>Capabilities</span>
-          <span>Models</span>
-          <span>Action</span>
-        </div>
-        {runtimes.map((runtime) => (
-          <div className="brain-runtime-row" key={runtime.id}>
-            <div className="brain-runtime-name">
-              <Server size={18} />
-              <div>
-                <strong>{runtime.name}</strong>
-                <small>{runtime.kind.replace(/_/g, " ")} · {runtime.detectionSource}</small>
-              </div>
-            </div>
-            <span className={`brain-health brain-health-${runtime.health}`}>{healthLabel(runtime.health)}</span>
-            <span>{runtime.capabilities.join(", ") || "no capabilities"}</span>
-            <span>{runtime.models.map((model) => model.displayName).join(", ") || "no models"}</span>
-            <button className="mini-button" disabled={disabled || !runtime.actions.includes("test")} type="button" onClick={() => onTest(runtime.id)}>
-              <TestTube2 size={15} />
-              <span>Test</span>
-            </button>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function AgentPanel({
-  agent,
-  draft,
-  preview,
-  runtimes,
-  saving,
-  skills,
-  souls,
-  onCompile,
-  onPatchContext,
-  onPatchDraft,
-  onSave,
-  onSelectAgent,
-  onToggleSkill
-}: {
-  agent?: BrainAgentRecord;
-  draft?: BrainAgentInput;
-  preview?: BrainPromptCompilePlan;
-  runtimes: BrainRuntimeRecord[];
-  saving: boolean;
-  skills: BrainSkillManifest[];
-  souls: BrainSoulRecord[];
-  onCompile: () => void;
-  onPatchContext: (resource: ContextResource, value: BrainAgentContextScope[ContextResource]) => void;
-  onPatchDraft: (patch: Partial<BrainAgentInput>) => void;
-  onSave: () => void;
-  onSelectAgent: (agentId: string) => void;
-  onToggleSkill: (skillId: string) => void;
-}) {
-  const runtime = runtimes.find((item) => item.id === draft?.runtime_id);
-  const models = runtime?.models ?? [];
-  const soul = souls.find((item) => item.id === draft?.soul_id);
-
-  if (!agent || !draft) {
+  if (!config || !providerConfig || !productSettings) {
     return (
-      <section className="brain-section empty-detail">
-        <BrainCircuit size={24} />
-        <span>No Brain agents configured.</span>
-      </section>
+      <div className="empty-detail">
+        <BrainCircuit size={28} />
+        <span>{message ?? t("brain.loading")}</span>
+      </div>
     );
   }
 
   return (
-    <section className="brain-agent-layout">
-      <aside className="brain-agent-list" aria-label="Brain agents">
-        <span className="type-pill type-decision">Agents</span>
-        <button className="brain-agent-list-item active" type="button" onClick={() => onSelectAgent(agent.id)}>
-          <BrainCircuit size={18} />
-          <span>{agent.name}</span>
-        </button>
-      </aside>
+    <div className="brain-panel">
+      {message ? <div className="info-banner">{message}</div> : null}
 
-      <div className="brain-agent-builder">
-        <section className="brain-section">
-          <div className="brain-section-head">
-            <div>
-              <span className="type-pill type-decision">Soul</span>
-              <h2>{draft.name}</h2>
-            </div>
-            <div className="detail-actions">
-              <button className="mini-button" disabled={saving} type="button" onClick={onCompile}>
-                <Layers size={15} />
-                <span>Compile preview</span>
-              </button>
-              <button className="primary-button" disabled={saving} type="button" onClick={onSave}>
-                {saving ? <Loader2 className="spin" size={16} /> : <Save size={16} />}
-                <span>Save Agent</span>
-              </button>
-            </div>
+      <section className="brain-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-gap">{t("common.model")}</span>
+            <h2>Model API Provider</h2>
           </div>
-
-          <div className="field-grid brain-agent-form-grid">
-            <label>
-              <span>Name</span>
-              <input value={draft.name} onChange={(event) => onPatchDraft({ name: event.target.value })} />
-            </label>
-            <label>
-              <span>Runtime</span>
-              <select
-                value={draft.runtime_id}
-                onChange={(event) => {
-                  const nextRuntime = runtimes.find((item) => item.id === event.target.value);
-                  onPatchDraft({
-                    runtime_id: event.target.value,
-                    model_id: nextRuntime?.models.find((model) => model.default)?.id ?? nextRuntime?.models[0]?.id
-                  });
-                }}
-              >
-                {runtimes.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Model</span>
-              <select value={draft.model_id ?? ""} onChange={(event) => onPatchDraft({ model_id: event.target.value || undefined })}>
-                <option value="">Provider default</option>
-                {models.map((model) => (
-                  <option key={model.id} value={model.id}>
-                    {model.displayName}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span>Soul</span>
-              <select value={draft.soul_id} onChange={(event) => onPatchDraft({ soul_id: event.target.value })}>
-                {souls.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+          <div className="detail-actions">
+            <button className="mini-button" disabled={saving} type="button" onClick={() => void runTest()}>
+              <BrainCircuit size={16} />
+              <span>{t("common.test")}</span>
+            </button>
+            <button className="primary-button" disabled={saving} type="button" onClick={() => void saveConfig()}>
+              {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+              <span>{t("common.saveConfig")}</span>
+            </button>
           </div>
+        </div>
 
-          {soul ? (
-            <div className="brain-soul-summary">
-              <Sparkles size={18} />
-              <div>
-                <strong>{soul.name}</strong>
-                <p>{soul.description}</p>
+        <div className="field-grid model-config-grid">
+          <label>
+            <span>{t("common.provider")}</span>
+            <select
+              value={provider}
+              onChange={(event) => {
+                setProvider(event.target.value as BrainProvider);
+                setApiKeyInput("");
+                setApiKeyEditing(false);
+              }}
+            >
+              {brainProviderTypes.map((item) => (
+                <option key={item} value={item}>
+                  {brainProviderLabels[item]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>{t("common.baseUrl")}</span>
+            <input value={providerConfig.base_url} onChange={(event) => patchProviderConfig({ base_url: event.target.value })} />
+          </label>
+          <label>
+            <span>{t("common.model")}</span>
+            <input value={providerConfig.model} onChange={(event) => patchProviderConfig({ model: event.target.value })} />
+          </label>
+          <label>
+            <span>{t("common.apiKey")}</span>
+            <input
+              className={providerConfig.configured && !apiKeyEditing ? "api-key-masked" : undefined}
+              type={apiKeyEditing ? "password" : "text"}
+              value={apiKeyEditing ? apiKeyInput : providerConfig.api_key}
+              onFocus={(event) => {
+                if (!apiKeyEditing && providerConfig.api_key) event.currentTarget.select();
+              }}
+              onBlur={() => {
+                if (apiKeyEditing && !apiKeyInput.trim()) setApiKeyEditing(false);
+              }}
+              onChange={(event) => changeApiKeyInput(event.target.value)}
+              placeholder={providerConfig.configured ? t("brain.savedApiKey") : t("brain.pasteApiKey")}
+            />
+          </label>
+          <div className="provider-save-state">
+            <span>{providerConfig.enabled ? t("brain.activeProvider") : t("brain.selectedProvider")}</span>
+            <span>{providerConfig.configured || apiKeyInput.trim() ? t("brain.apiKeyConfigured") : t("brain.apiKeyMissing")}</span>
+          </div>
+          <label>
+            <span>{t("common.temperature")}</span>
+            <input
+              type="number"
+              min="0"
+              max="2"
+              step="0.1"
+              value={providerConfig.temperature}
+              onChange={(event) => patchProviderConfig({ temperature: Number(event.target.value) })}
+            />
+          </label>
+          <label>
+            <span>{t("common.maxTokens")}</span>
+            <input
+              type="number"
+              min="256"
+              step="256"
+              value={providerConfig.max_tokens}
+              onChange={(event) => patchProviderConfig({ max_tokens: Number(event.target.value) })}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="brain-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-verification">AI Compile</span>
+            <h2>Lead pipeline defaults</h2>
+          </div>
+        </div>
+        <label className="settings-toggle-row">
+          <input
+            type="checkbox"
+            checked={productSettings.auto_compile_new_leads}
+            disabled={saving}
+            onChange={(event) => void patchProductSettings({ auto_compile_new_leads: event.target.checked })}
+          />
+          <span>
+            <strong>Auto AI Compile new Leads</strong>
+            <small>Default is off. When enabled, new Inbox Leads are immediately distributed into follow-up, badcase, goodcase, idea, or insight artifacts.</small>
+          </span>
+        </label>
+      </section>
+
+      <PetSettingsPanel
+        settings={productSettings}
+        saving={saving}
+        onPatch={(patch) => void patchProductSettings(patch)}
+        onShowPet={() => void window.poa?.showPet?.()}
+        onHidePet={() => void window.poa?.hidePet?.()}
+      />
+
+      <section className="brain-section prompt-skill-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-decision">{t("brain.skills")}</span>
+            <h2>{t("brain.promptSkills")}</h2>
+          </div>
+        </div>
+
+        <div className="prompt-skill-list">
+          {brainFunctions.map((item) => (
+            <div className="prompt-skill-row" key={item.key}>
+              <div className="prompt-skill-summary">
+                <span className="type-pill type-decision">Skill</span>
+                <h3>{prompts?.[item.key]?.label ?? item.title}</h3>
+                <p>{item.description}</p>
+              </div>
+              <div className="prompt-skill-editor">
+                <div className="prompt-skill-actions">
+                  <span>{item.key.replace(/_/g, " ")}</span>
+                  <button className="primary-button" disabled={saving || !prompts?.[item.key]} type="button" onClick={() => void savePrompt(item.key)}>
+                    <Save size={16} />
+                    <span>{t("common.savePrompt")}</span>
+                  </button>
+                </div>
+                <textarea
+                  className="prompt-textarea"
+                  value={prompts?.[item.key]?.prompt ?? ""}
+                  onChange={(event) => patchPrompt(item.key, event.target.value)}
+                />
               </div>
             </div>
-          ) : null}
-
-          <label className="brain-instruction-editor">
-            <span>Instructions</span>
-            <textarea value={draft.instructions} onChange={(event) => onPatchDraft({ instructions: event.target.value })} />
-          </label>
-        </section>
-
-        <section className="brain-section">
-          <div className="brain-section-head">
-            <div>
-              <span className="type-pill type-verification">Skills</span>
-              <h2>Installed Skills</h2>
-            </div>
-          </div>
-          <div className="brain-install-grid">
-            {skills.map((skill) => {
-              const installed = draft.skill_ids.includes(skill.id);
-              return (
-                <label className={`brain-install-card${installed ? " active" : ""}`} key={skill.id}>
-                  <input checked={installed} type="checkbox" onChange={() => onToggleSkill(skill.id)} />
-                  <span>
-                    <strong>{skill.name}</strong>
-                    <small>{skill.requiredCapabilities.join(", ") || "no runtime requirement"}</small>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
-        </section>
-
-        <section className="brain-section">
-          <div className="brain-section-head">
-            <div>
-              <span className="type-pill type-gap">Runtime</span>
-              <h2>Context and Run Policy</h2>
-            </div>
-          </div>
-          <div className="brain-policy-grid">
-            <label>
-              <span>Inbox</span>
-              <select value={draft.context_scope.inbox} onChange={(event) => onPatchContext("inbox", event.target.value as BrainAgentContextScope["inbox"])}>
-                <option value="none">None</option>
-                <option value="read">Read</option>
-              </select>
-            </label>
-            <label>
-              <span>Topics</span>
-              <select value={draft.context_scope.topics} onChange={(event) => onPatchContext("topics", event.target.value as BrainAgentContextScope["topics"])}>
-                <option value="none">None</option>
-                <option value="read">Read</option>
-              </select>
-            </label>
-            <label>
-              <span>Metrics</span>
-              <select value={draft.context_scope.metrics} onChange={(event) => onPatchContext("metrics", event.target.value as BrainAgentContextScope["metrics"])}>
-                <option value="none">None</option>
-                <option value="read">Read</option>
-                <option value="read_write">Read Write</option>
-              </select>
-            </label>
-            <label>
-              <span>Reports</span>
-              <select value={draft.context_scope.reports} onChange={(event) => onPatchContext("reports", event.target.value as BrainAgentContextScope["reports"])}>
-                <option value="none">None</option>
-                <option value="read">Read</option>
-                <option value="read_write">Read Write</option>
-              </select>
-            </label>
-            <label>
-              <span>Approval</span>
-              <select
-                value={draft.run_policy.approval}
-                onChange={(event) =>
-                  onPatchDraft({
-                    run_policy: {
-                      ...draft.run_policy,
-                      approval: event.target.value as BrainAgentInput["run_policy"]["approval"]
-                    }
-                  })
-                }
-              >
-                <option value="none">None</option>
-                <option value="before_external_action">Before external action</option>
-                <option value="before_write">Before write</option>
-                <option value="always">Always</option>
-              </select>
-            </label>
-            <label>
-              <span>Logging</span>
-              <select
-                value={draft.run_policy.logging}
-                onChange={(event) =>
-                  onPatchDraft({
-                    run_policy: {
-                      ...draft.run_policy,
-                      logging: event.target.value as BrainAgentInput["run_policy"]["logging"]
-                    }
-                  })
-                }
-              >
-                <option value="minimal">Minimal</option>
-                <option value="standard">Standard</option>
-                <option value="debug">Debug</option>
-              </select>
-            </label>
-          </div>
-        </section>
-
-        {preview ? <CompilePreview preview={preview} /> : null}
-      </div>
-    </section>
-  );
-}
-
-function SkillPanel({ skills }: { skills: BrainSkillManifest[] }) {
-  return (
-    <section className="brain-section">
-      <div className="brain-section-head">
-        <div>
-          <span className="type-pill type-decision">Skills</span>
-          <h2>Skill Library</h2>
-        </div>
-      </div>
-      <div className="brain-skill-grid">
-        {skills.map((skill) => (
-          <article className="brain-skill-card" key={skill.id}>
-            <div className="brain-skill-card-head">
-              <ClipboardList size={18} />
-              <h3>{skill.name}</h3>
-            </div>
-            <p>{skill.description}</p>
-            <div className="brain-chip-row">
-              {skill.requiredCapabilities.map((capability) => (
-                <span key={capability}>{capability}</span>
-              ))}
-              {skill.triggers.map((trigger) => (
-                <span key={trigger}>{trigger}</span>
-              ))}
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function PromptPackPanel({ promptPacks, souls }: { promptPacks?: ReactNode; souls: BrainSoulRecord[] }) {
-  if (promptPacks) {
-    return <div className="brain-prompt-pack-slot">{promptPacks}</div>;
-  }
-
-  return (
-    <section className="brain-section">
-      <div className="brain-section-head">
-        <div>
-          <span className="type-pill type-gap">Prompt Packs</span>
-          <h2>Prompt Packs</h2>
-        </div>
-      </div>
-      <div className="brain-skill-grid">
-        {souls.map((soul) => (
-          <article className="brain-skill-card" key={soul.id}>
-            <div className="brain-skill-card-head">
-              <Sparkles size={18} />
-              <h3>{soul.name}</h3>
-            </div>
-            <p>{soul.description}</p>
-          </article>
-        ))}
-      </div>
-      <p className="brain-migration-note">Provider and prompt settings remain available during migration.</p>
-    </section>
-  );
-}
-
-function CompilePreview({ preview }: { preview: BrainPromptCompilePlan }) {
-  return (
-    <section className="brain-section compile-preview">
-      <div className="brain-section-head">
-        <div>
-          <span className="type-pill type-verification">Compile Preview</span>
-          <h2>Prompt Assembly</h2>
-        </div>
-        <strong>{preview.fingerprint}</strong>
-      </div>
-      <div className="brain-compile-layers">
-        {preview.layers.map((layer) => (
-          <article key={`${layer.kind}-${layer.sourceId}`}>
-            <span>{layer.kind.replace(/_/g, " ")}</span>
-            <strong>{layer.sourceId}</strong>
-            <p>{layer.textPreview}</p>
-          </article>
-        ))}
-      </div>
-      {preview.warnings.length ? (
-        <div className="brain-warning-list">
-          {preview.warnings.map((warning) => (
-            <p key={warning.code}>
-              <ShieldCheck size={15} />
-              <span>{warning.message}</span>
-            </p>
           ))}
         </div>
-      ) : (
-        <div className="brain-warning-list clear">
-          <p>
-            <CheckCircle2 size={15} />
-            <span>No blocking warnings.</span>
-          </p>
-        </div>
-      )}
-    </section>
+      </section>
+    </div>
   );
 }
 
-function createAgentDraft(agent: BrainAgentRecord): BrainAgentInput {
-  return {
-    name: agent.name,
-    description: agent.description,
-    icon: agent.icon,
-    runtime_id: agent.runtimeId,
-    model_id: agent.modelId,
-    soul_id: agent.soulId,
-    instructions: agent.instructions,
-    skill_ids: [...agent.skillIds],
-    context_scope: {
-      ...agent.contextScope,
-      connectors: [...agent.contextScope.connectors]
-    },
-    run_policy: { ...agent.runPolicy },
-    enabled: agent.enabled
-  };
-}
-
-function normalizeAgentDraft(draft: BrainAgentInput, runtimes: BrainRuntimeRecord[]): BrainAgentInput {
-  const runtime = runtimes.find((item) => item.id === draft.runtime_id);
-  return {
-    ...draft,
-    model_id: draft.model_id || runtime?.models.find((model) => model.default)?.id || runtime?.models[0]?.id
-  };
-}
-
-function healthLabel(health: BrainRuntimeRecord["health"]): string {
-  return health.replace(/_/g, " ");
+function RunsList({ runs }: { runs: ActionRun[] }) {
+  const [selectedRunId, setSelectedRunId] = useState<string | undefined>(runs[0]?.id);
+  const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
+  const selectedRun = runs.find((run) => run.id === selectedRunId) ?? runs[0];
+  return (
+    <div className="brain-v0-detail-layout">
+      <div className="brain-v0-list">
+        {runs.length === 0 ? <div className="empty-detail">No AI runs yet.</div> : null}
+        {runs.map((run) => (
+          <button
+            className={run.id === selectedRun?.id ? "brain-v0-list-item active" : "brain-v0-list-item"}
+            key={run.id}
+            type="button"
+            onClick={() => {
+              setSelectedRunId(run.id);
+              setDiagnosticsOpen(false);
+            }}
+          >
+            <strong>{run.action_key}</strong>
+            <p>{run.input_summary || run.target_ref}</p>
+            <span>{run.status}</span>
+          </button>
+        ))}
+      </div>
+      {selectedRun ? (
+        <section className="brain-v0-detail" aria-label="Run detail">
+          <h3>{selectedRun.action_key}</h3>
+          <p>{selectedRun.error ?? selectedRun.input_summary ?? selectedRun.target_ref}</p>
+          <div className="pipeline-strip">
+            <div>
+              <span>Target</span>
+              <strong>{selectedRun.target_ref}</strong>
+            </div>
+            <div>
+              <span>Agent</span>
+              <strong>{selectedRun.agent_id}</strong>
+            </div>
+            <div>
+              <span>Runtime</span>
+              <strong>{selectedRun.runtime_id}</strong>
+            </div>
+          </div>
+          {selectedRun.status === "failed" ? (
+            <div className="info-banner warning">
+              <strong>Recovery</strong>
+              <p>This AI action failed and can be retried without overwriting the failed run.</p>
+              <button className="mini-button" type="button">
+                Retry with compatible runtime
+              </button>
+            </div>
+          ) : null}
+          <h4>User-facing trace</h4>
+          <ul className="brain-v0-trace">
+            {selectedRun.compact_trace.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          <button className="mini-button" type="button" onClick={() => setDiagnosticsOpen((open) => !open)}>
+            Advanced diagnostics
+          </button>
+          {diagnosticsOpen ? <pre className="brain-v0-diagnostics">{JSON.stringify(selectedRun.advanced_diagnostics, null, 2)}</pre> : null}
+        </section>
+      ) : null}
+    </div>
+  );
 }

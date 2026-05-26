@@ -26,6 +26,9 @@ Development should prioritize this user-visible workflow before advanced graph v
 - Use `AI Compile` as the shared execution language across UI, HTTP, MCP, CLI, and skill-originated flows. Internal pipeline records are still useful for traceability, but the product surface should not expose multiple competing AI-process concepts.
 - Keep Topic workspaces knowledge-first. The normal Topic experience should prioritize browsing and refining follow-ups, badcases, goodcases, ideas, verification tests, and feedback, with report/merge readiness as a secondary layer that emerges from that work.
 - Treat recurring product tabs as independent product modules behind a shared harness. A harness may own common list/detail/create layout, navigation state, persistence calls, and provenance plumbing, but each module owns its schema, validation, labels, compile prompt mapping, compile renderer, detail sections, correction targets, and future product roadmap.
+- Keep Admin Portal separate from local SPA and Merge Portal. Product operations, heartbeat metrics, cloud defaults, Google-login admin access, and remote maintenance commands belong under `Admin-Portal/`, not inside the desktop renderer.
+- Treat the Desktop Companion Pet as shell/native assistant surface, not as another renderer tab or a main-window overlay. Pet settings and suggestion rendering may be shared with SPA, but desktop placement, always-on-top behavior, show/hide, and lifecycle belong to the Wails shell boundary.
+- Keep Pet V0 narrow: two visual persona icons with identical behavior, capture-success confirmation bubbles, and future-feature reminders. Do not expand it into chat, a separate workspace, or another AI pipeline before the basic desktop companion loop is stable.
 
 ## Current Baseline
 
@@ -51,6 +54,8 @@ Known gaps:
 - Artifact provenance exists in places, especially threads and weekly reports, but there is no generic `ProvenanceLink` table yet.
 - Agent API and Runs are still placeholders.
 - Durable Markdown mirror / Obsidian bridge is not designed.
+- Desktop Companion Pet is now a product requirement, but Wails v2 single-window constraints mean it needs a dedicated shell/native design before implementation. A fake in-window pet overlay is explicitly not an acceptable substitute for the requested desktop bottom-right companion.
+- Pet V0 needs a shared notification event contract so capture sources such as Codex, Claude Code, SeaTalk, and future connectors can emit "accepted by SPA Inbox" confirmations without importing renderer-specific UI code.
 
 2026-05-22 updated gaps:
 
@@ -63,6 +68,7 @@ Known gaps:
 - Merge Portal has product direction and prototype fixtures, but the SPA push -> Portal comment/merge -> SPA feedback pullback loop is not yet implemented as an executable contract.
 - Topic/subtopic management, route-key configuration, and login-ready placeholders are necessary for Portal V0 realism, but should not expand the first portal slice into a generic group workspace.
 - SeaTalk Explorer is a high-value capture/context opportunity, but local SeaTalk database access is not yet proven. The 2026-05-22 technical scan found local SeaTalk data and encrypted/non-default sqlite-shaped files, so implementation must begin with a read-only feasibility spike before productizing query tools.
+- Admin Portal is not yet implemented. The first step is a separate `Admin-Portal/` contract and scaffold, followed by device registry/heartbeat, Google login, cloud defaults, and remote debug commands.
 
 ## 2026-05-16 Planning Rebase
 
@@ -78,7 +84,8 @@ Recommended next build sequence:
 1. Build the unified inbound routing layer.
    - Add first-class `InboundMessage` and connector routing concepts around Telegram, Chrome capture, CLI, MCP, local APIs, and future skill messages.
    - Normalize every external input into one route: inbound message -> Lead, chat turn, command, or future agent action.
-   - Keep the UI simple: Inbox and Agent Integrations should show source, route, capture surface, dedupe state, and resulting object.
+   - Keep the UI simple: Inbox Lead provenance should show source, route, capture surface, dedupe state, and resulting object. Integrations should show connector-specific setup and health, not a generic inbound-message list.
+   - Organize Settings > Integrations around a connector-level second rail: Telegram, SeaTalk, QQ Bot, Codex, Claude Code, Merge Portal, and Admin Portal.
 
 2. Add assistant persona, rules, and proactive suggestions.
    - Add Agent > Rules for persona, behavior rules, autonomy boundaries, and tool-delegation preferences.
@@ -196,12 +203,19 @@ Scope:
 - Add `InboundMessage` persistence with source type, source id, sender, received time, body, attachments, route mode, raw payload, dedupe key, status, and resulting object reference.
 - Route current Telegram, Chrome capture, CLI/MCP, and local API inputs through this model gradually, without breaking existing endpoints.
 - Add route outcomes: `lead_created`, `chat_replied`, `command_handled`, `ignored`, `failed`, and future `agent_action_requested`.
-- Show recent inbound messages and routing health inside Agent > Integrations.
+- Show source, route, and routing outcome where they explain a specific Inbox Lead or connector-specific health issue. Do not expose a generic recent inbound-message panel in the normal Integrations settings page.
 - Show source/route/provenance on Inbox lead detail when a Lead came from an inbound message.
+- Use the Integrations second-level rail as the durable settings entry point for external channels, code-agent capture packages, Merge Portal, and Admin Portal linkage.
+- Promote each platform into a provider-specific Connector adapter instead of accumulating bespoke integration routes. The planned connector set includes Telegram, SeaTalk, WeCom, DingTalk, Feishu/Lark, QQ Bot, WeChat Official Account, Obsidian, Merge Portal, Admin Portal, Codex, and Claude Code, with personal-account scraping or private-client hooking out of scope.
+- Extend the SeaTalk adapter as a multi-mode connector: `Later` for user-curated local saved messages, `Groups` for explicit conversation subscriptions with capture policy, and `Bots` for authorized SeaTalk bot/relay message subscriptions. Group and bot events should write through the same `InboundMessage -> Lead` route with source `im:seatalk`.
+- Implement QQ Bot as the first domestic consumer IM connector through the official QQ Open Platform Bot route. Default to team relay mode: Admin Portal QQ Relay receives official QQ events, binds conversations by route key, queues events per member, and member SPA polls outbound with route key plus pull secret. Keep Developer Bot mode for local credential testing and direct event intake only.
+- Merge Portal pairing should start with one route-key field. Fetching previews Portal Topic metadata; Save accepts the pair and creates/reuses the local Topic plus push-route key.
+- Support the offline route-key handoff shortcut: if a standalone `merge-t-<domain>-<topic>-<member-id>` key is pasted into the Inbox new-lead box, route the user to Merge Portal integration setup with the key prefilled and previewed, without treating the key as an Inbox Lead.
 
 Acceptance criteria:
 
 - Telegram `/lead`, Chrome page/text/image capture, and MCP/CLI capture can be traced to a normalized inbound source or compatible metadata adapter.
+- SeaTalk Integration exposes Later, Groups, and Bots as second-level modes; adding a group or bot subscription creates a persistent subscription and only subscribed events can create `im:seatalk` Leads.
 - Duplicate Telegram or connector delivery does not create duplicate Leads.
 - The user can tell why a message became a Lead, chat response, command result, or ignored event.
 
@@ -319,7 +333,7 @@ Scope:
 - Treat V0 as PIC-first: optimize the first implementation around the PIC's weekly synthesis ritual, merge decisions, structured feedback, and conversion into action or contract.
 - Preserve weekly reporting as the primary PIC adoption wedge. The product should keep a weekly system, but make it evidence-backed and low-effort by using SPA-prepared daily fragments rather than a standalone manual report editor.
 - Make `Weekly Synthesis Cockpit` and `Member Push Readiness` the first two P0 delivery tracks. The cockpit proves PIC value; push readiness proves the member-side data supply and reduces end-of-week recall burden.
-- `Member Push Readiness` implementation should add `push_route_key` to Project/Topic keys, parse `<topic_group_key>/<member_key>` locally, and show material/report/route readiness inside Project Reports before any actual cloud push is implemented.
+- `Member Push Readiness` implementation should add `push_route_key` to Project/Topic keys, validate it through the Merge Portal pair API, and show material/report/route readiness inside Project Reports before any actual cloud push is implemented.
 - Use `Merge Workbench` as the first prototype surface: a single PIC review workspace with weekly report push lane, default-shared badcase/idea lane, proposal detail, provenance/redaction preview, decision chips, and embedded feedback composer.
 - Add a lightweight Topic Group surface before or beside the Workbench: left L1/L2/L3 tree navigation, right selected-group settings, add L1, insert child under L1/L2, save settings, delete leaf groups, duplicate-key validation, L3 child prevention, PIC owner, push status, and merge-up target. Defer bulk member assignment and permission management to later Admin/Settings work.
 - Restrict Topic Group hierarchy to maximum depth L3 in V0. Accepted L3 material can merge to L2, and L2 synthesis can merge to L1.
@@ -328,8 +342,8 @@ Scope:
 - Design section-specific feedback so the PIC can ask for a missing metric, next-week target, analysis, solution, reference, or thinking update without writing a generic message.
 - 2026-05-17 accepted development direction: feedback is signal-native. The first prototype should keep `Feedback` as a tracking lens only; signal/report-section detail and the right context rail are where comments/feedback are created.
 - Add fixture-level push/pull collaboration behavior: SPA pushes ideas, badcases, and weekly reports through a merge request contract; Merge Portal comments produce feedback events; SPA pulls feedback with route/cursor, attaches it to the target local signal id, and then compiles or archives locally.
-- Add the push-route collaboration contract: Merge Portal computes `<topic_group_key>/<member_key>` routes in Topic Group Admin/Settings, admins/PICs hand those routes to members offline or through existing IM, and each member saves the route in their local SPA Project/Topic configuration before push is enabled.
-- Local SPA should parse and store `push_route_key`, show route readiness on Project/Topic settings and Project Reports, and attach the route to weekly report pushes, badcases, ideas, and approved merge proposals.
+- Add the push-route collaboration contract: Merge Portal computes `merge-t-<domain>-<topic>-<member-id>` routes in Topic Group Admin/Settings, admins/PICs hand those routes to members offline or through existing IM, and each member saves the route in their local SPA Project/Topic configuration before push is enabled.
+- Local SPA should store `push_route_key`, show Portal-validated route readiness on Project/Topic settings and Project Reports, and attach the route to weekly report pushes, badcases, ideas, and approved merge proposals.
 - Portal ingestion should resolve `push_route_key` into Topic Group and contributor, then reject unresolved routes with actionable states such as unknown topic, unknown member, disabled member, or revoked route.
 - Define role/permission behavior for member, group PIC, and admin-level setup.
 - Define the cloud sync/input contract for approved local `MergeProposal` records, member report summaries, and group contracts.
@@ -525,13 +539,16 @@ Scope:
 Data/API impact:
 
 - Normalize connector configuration around IntegrationConnector concepts.
+- Build `ConnectorRegistry` as the durable expansion point before adding the next major IM/collaboration platform. New integrations should register config schema, status, health, actions, task definitions, capture normalization, and optional push/pull contracts through the connector interface.
 - Keep existing Telegram config migration-compatible.
 - Do not expose secret tokens in renderer responses.
 
 Acceptance criteria:
 
 - Brain focuses on model/provider and prompts.
-- Integrations owns Telegram credentials, pairing, health, routing, and logs.
+- Integrations owns Telegram credentials, pairing, health, routing defaults, and connector-specific logs.
+- Integrations presents Telegram, SeaTalk, QQ Bot, Codex, Claude Code, Merge Portal, and Admin Portal as peer connector entries.
+- Merge Portal owns route-key pairing in Integrations: route preview is non-mutating, Save is the explicit acceptance step that writes the local Topic/route configuration.
 - The user can understand whether Telegram messages create chat responses, leads, or both.
 - Agent Runs has a clear path to show pipeline history.
 
@@ -691,6 +708,14 @@ Recommended release slices:
 
 ## Open Engineering Decisions
 
+- Wails migration loop status, 2026-05-23:
+  - Loop 1 goal: add a formal Wails shell on `main` without changing product behavior or UI structure.
+  - Loop 1 completion assessment: complete for shell parity. Wails packages the same `dist/renderer` React UI, exposes a `window.poa`-compatible bridge, starts or reuses the existing TypeScript local core, and cleans up its spawned core process group on quit.
+  - 2026-05-23 direction update: Wails + Go is the active shell architecture for future iterations. Electron is legacy/frozen compatibility code and should not receive parallel feature work unless the user explicitly asks for an Electron hotfix, rollback, or removal.
+  - Loop 2/3 hardening status: `npm run wails:verify` is now the single local gate for Wails shell refactor changes, covering shell boundary guard, TypeScript typecheck, unit tests, Go tests, Go race tests, packaged Wails smoke, and patch whitespace checks.
+  - Packaging loop status, 2026-05-24: macOS release packaging should produce a repeatable Wails `.app` plus compressed `.dmg` artifact through npm scripts. Local DMG output is acceptable for internal testing before Apple Developer ID signing and notarization are added.
+  - Validation gates to close in Wails: first-screen API load, window hide/open/quit, menu quick capture, explicit clipboard text/link/document capture, image/screenshot clipboard parity, tray/menu-bar parity, global shortcut parity, and visual checks across Inbox, artifact list/detail/create pages, Topics, Whiteboard, and Agent surfaces.
+  - Next loop candidate: replace the TypeScript core process spawn with a narrow Go-owned service adapter only after the renderer depends exclusively on stable JSON-compatible API contracts.
 - Should `InboundMessage` become the required write path immediately, or should current capture endpoints write compatibility metadata first and migrate gradually?
 - Should `ProvenanceLink` be introduced before Project Reports source review, or should source review first write metadata and backfill links in Slice E?
 - Should Proactive Suggestions run only on manual request in v1, or should there be a local scheduled scan with conservative notification rules?
@@ -701,3 +726,12 @@ Recommended release slices:
 - Should Lead become a true Thread subtype in storage now, or remain separate behind a unified domain adapter for the next slice?
 - Should Lead Distribution Compile create one primary artifact only, or support multiple artifact drafts from one source Lead?
 - Which status values should be shared across follow-up, badcase, goodcase, idea, and verification?
+
+## Obsidian Integration V0 Loop
+
+2026-05-23 decision:
+
+- Build Obsidian as a local read-only integration first, not as a full plugin ecosystem.
+- Place setup in Agent > Integrations > Obsidian beside Telegram and SeaTalk.
+- V0 success means: configure Vault path, seed safely without importing old notes by default, optionally backfill existing markdown files, import changed markdown notes as Inbox Leads, and preserve source refs for future open/writeback work.
+- Do not write to Obsidian, run Obsidian plugins, or map Obsidian folders/tags into SPA Topics automatically in this loop.
