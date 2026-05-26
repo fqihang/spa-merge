@@ -298,6 +298,11 @@ function MainApp() {
     }
   }
 
+  async function refreshActionRuns() {
+    const nextBrainRuns = await loadBrainRuns({ limit: 100 });
+    setActionRuns(nextBrainRuns.runs);
+  }
+
   useEffect(() => {
     void refresh();
   }, []);
@@ -1360,6 +1365,7 @@ function MainApp() {
               onCreate={handleCreateProject}
               onSave={handleSaveProject}
               onDelete={handleDeleteProject}
+              onActionRunsRefresh={refreshActionRuns}
               t={t}
             />
           </section>

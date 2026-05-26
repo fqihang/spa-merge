@@ -73,6 +73,7 @@ export function ProjectWorkspace({
   onCreate,
   onSave,
   onDelete,
+  onActionRunsRefresh,
   t
 }: {
   project: Project;
@@ -83,6 +84,7 @@ export function ProjectWorkspace({
   onCreate: (input: ProjectInput) => Promise<void>;
   onSave: (id: string, input: ProjectInput) => Promise<void>;
   onDelete: (project: Project) => Promise<void>;
+  onActionRunsRefresh?: () => Promise<void>;
   t: Translator;
 }) {
   const [activeTab, setActiveTab] = useState<ProjectWorkspaceTab>("overview");
@@ -471,6 +473,7 @@ function ProjectReportsPanel({
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Failed to generate topic report.");
     } finally {
+      await onActionRunsRefresh?.().catch(() => undefined);
       setBusy(undefined);
     }
   }
@@ -658,8 +661,12 @@ function ProjectReportsPanel({
         disabled={Boolean(busy)}
         onReportsChange={onReportsChange}
         onHighlight={async (signalIds) => {
-          const result = await highlightTopicReportSignals(project.name, { signal_ids: signalIds, previous_report_id: selectedReportId });
-          return result.run;
+          try {
+            const result = await highlightTopicReportSignals(project.name, { signal_ids: signalIds, previous_report_id: selectedReportId });
+            return result.run;
+          } finally {
+            await onActionRunsRefresh?.().catch(() => undefined);
+          }
         }}
         onGenerateDraft={generateComposerReport}
       />
