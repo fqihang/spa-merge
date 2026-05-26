@@ -171,6 +171,10 @@ export async function updateMetric(id: string, patch: MetricPatch, actorEmail?: 
   return apiSend(`/metrics/${id}`, "PATCH", patch, metricActorHeaders(actorEmail ?? patch.actor_email));
 }
 
+export async function deleteMetric(id: string, actorEmail?: string): Promise<Metric> {
+  return apiDelete(`/metrics/${id}`, metricActorHeaders(actorEmail));
+}
+
 export async function updateMetricValue(id: string, input: MetricValueUpdateInput, actorEmail?: string): Promise<Metric> {
   return apiSend(`/metrics/${id}/value`, "POST", input, metricActorHeaders(actorEmail ?? input.actor_email));
 }
@@ -193,6 +197,10 @@ export async function createMetricSet(input: MetricSetInput, actorEmail?: string
 
 export async function updateMetricSet(id: string, patch: MetricSetPatch, actorEmail?: string): Promise<MetricSet> {
   return apiSend(`/metric-sets/${id}`, "PATCH", patch, metricActorHeaders(actorEmail ?? patch.actor_email));
+}
+
+export async function deleteMetricSet(id: string, actorEmail?: string): Promise<MetricSet> {
+  return apiDelete(`/metric-sets/${id}`, metricActorHeaders(actorEmail));
 }
 
 export async function loadMetricSetTree(id: string, actorEmail?: string): Promise<MetricSetTree> {
@@ -669,6 +677,11 @@ function archiveRouteSegment(objectType: ArchiveObjectType): string {
 
 async function apiGet<T>(path: string, headers?: HeadersInit): Promise<T> {
   const response = await fetch(`${await getApiBase()}${path}`, { headers });
+  return readResponse(response);
+}
+
+async function apiDelete<T>(path: string, headers?: HeadersInit): Promise<T> {
+  const response = await fetch(`${await getApiBase()}${path}`, { method: "DELETE", headers });
   return readResponse(response);
 }
 

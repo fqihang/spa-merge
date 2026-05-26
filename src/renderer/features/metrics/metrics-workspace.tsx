@@ -16,6 +16,8 @@ import {
   createMetric,
   createMetricAccessKey,
   createMetricSet,
+  deleteMetric,
+  deleteMetricSet,
   loadMetricAuditLog,
   loadMetricAccessKeys,
   loadMetricOrganization,
@@ -100,6 +102,7 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
   const [pendingCreateLevel, setPendingCreateLevel] = useState<MetricSetItemInput["level"]>("L1");
   const [pendingCreateParentMetricId, setPendingCreateParentMetricId] = useState("");
   const [confirmDeleteMetricId, setConfirmDeleteMetricId] = useState<string | undefined>();
+  const [confirmDeleteMetricSetId, setConfirmDeleteMetricSetId] = useState<string | undefined>();
   const [newKey, setNewKey] = useState({
     email: defaultActorEmail,
     name: "Codex Metrics Read Key",
@@ -352,6 +355,41 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
     }
   }
 
+  async function submitMetricDelete() {
+    if (!selectedMetric || confirmDeleteMetricId !== selectedMetric.id) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await deleteMetric(selectedMetric.id, actorEmail);
+      setConfirmDeleteMetricId(undefined);
+      setSelectedMetricId(productLineMetrics.find((metric) => metric.id !== selectedMetric.id)?.id);
+      setMetricUpdates([]);
+      await refresh();
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Delete metric failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function submitMetricSetDelete() {
+    if (!tree || confirmDeleteMetricSetId !== tree.metric_set.id) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      await deleteMetricSet(tree.metric_set.id, actorEmail);
+      setConfirmDeleteMetricSetId(undefined);
+      setSelectedSetId(productLineSets.find((set) => set.id !== tree.metric_set.id)?.id);
+      setTree(undefined);
+      setDraftItems([]);
+      await refresh();
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Delete metric set failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function submitAccessKey() {
     setSaving(true);
     setError(undefined);
@@ -489,6 +527,29 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
                 <Plus size={15} />
                 <span>New Metric Set</span>
               </button>
+              <button
+                className="metrics-compact-action danger"
+                disabled={saving || !tree}
+                type="button"
+                onClick={() => tree && setConfirmDeleteMetricSetId(tree.metric_set.id)}
+              >
+                <Trash2 size={15} />
+                <span>Delete Metric Set</span>
+              </button>
+              {confirmDeleteMetricSetId ? (
+                <div className="metrics-confirm-box compact" role="alertdialog" aria-label="Confirm delete metric set">
+                  <strong>Delete this Metric Set?</strong>
+                  <p>This will archive this Metric Set and write audit rows for affected metrics.</p>
+                  <div className="metrics-confirm-actions">
+                    <button className="mini-button" type="button" onClick={() => setConfirmDeleteMetricSetId(undefined)}>
+                      Cancel
+                    </button>
+                    <button className="mini-button danger" disabled={saving} type="button" onClick={() => void submitMetricSetDelete()}>
+                      Confirm delete
+                    </button>
+                  </div>
+                </div>
+              ) : null}
             </aside>
             <main className="metrics-structure-panel" aria-label="Metric Set Structure">
               <div className="metrics-panel-head">
@@ -631,20 +692,36 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
                   <span className="panel-kicker">Metric Meta Drawer</span>
                   <h3>{selectedMetric?.name ?? "Select a metric"}</h3>
                   <p>{selectedMetricPath || "Choose a metric from the hierarchy tree."}</p>
+                  {selectedMetric ? (
+                    <div className={selectedMetricCanWrite ? "metric-access-state can-write" : "metric-access-state read-only"}>
+                      {selectedMetricCanWrite ? "Can edit" : "Read only"}
+                    </div>
+                  ) : null}
                 </div>
               </div>
               {selectedMetric ? (
                 <>
-                  <MetricDraftForm domains={productLineDomains} draft={metricDraft} mode="meta" onChange={setMetricDraft} />
+                  <MetricDraftForm
+                    disabled={saving || !selectedMetricCanWrite}
+                    domains={productLineDomains}
+                    draft={metricDraft}
+                    mode="meta"
+                    onChange={setMetricDraft}
+                  />
                   <MetricSaveReadiness requirements={saveRequirements} />
                   <div className="metrics-drawer-actions">
-                    <button className="mini-button danger" disabled={saving || !selectedMetric} type="button" onClick={() => setConfirmDeleteMetricId(selectedMetric.id)}>
+                    <button
+                      className="mini-button danger"
+                      disabled={saving || !selectedMetricCanWrite}
+                      type="button"
+                      onClick={() => setConfirmDeleteMetricId(selectedMetric.id)}
+                    >
                       <Trash2 size={15} />
                       <span>Delete metric</span>
                     </button>
                     <button
                       className="primary-button"
-                      disabled={saving || !selectedMetric || saveRequirements.some((requirement) => requirement.status === "missing")}
+                      disabled={saving || !selectedMetricCanWrite || saveRequirements.some((requirement) => requirement.status === "missing")}
                       type="button"
                       onClick={submitMetricSave}
                     >
@@ -656,9 +733,14 @@ export function MetricsWorkspace({ t }: MetricsWorkspaceProps) {
                     <div className="metrics-confirm-box" role="alertdialog" aria-label="Confirm delete metric">
                       <strong>Delete this metric?</strong>
                       <p>This will archive the metric and create an Audit Log entry.</p>
-                      <button className="mini-button" type="button" onClick={() => setConfirmDeleteMetricId(undefined)}>
-                        Cancel
-                      </button>
+                      <div className="metrics-confirm-actions">
+                        <button className="mini-button" type="button" onClick={() => setConfirmDeleteMetricId(undefined)}>
+                          Cancel
+                        </button>
+                        <button className="mini-button danger" disabled={saving} type="button" onClick={() => void submitMetricDelete()}>
+                          Confirm delete
+                        </button>
+                      </div>
                     </div>
                   ) : null}
                 </>
@@ -937,12 +1019,14 @@ function MetricCreatePanel({
 
 function MetricDraftForm({
   compact,
+  disabled,
   domains,
   draft,
   mode = "full",
   onChange
 }: {
   compact?: boolean;
+  disabled?: boolean;
   domains: MetricDomain[];
   draft: MetricDraft;
   mode?: "full" | "meta";
@@ -953,15 +1037,15 @@ function MetricDraftForm({
     <div className={compact ? "metrics-form-grid compact" : "metrics-form-grid"}>
       <label>
         <span>Key</span>
-        <input value={draft.key} onChange={(event) => onChange({ ...draft, key: event.target.value })} />
+        <input disabled={disabled} value={draft.key} onChange={(event) => onChange({ ...draft, key: event.target.value })} />
       </label>
       <label>
         <span>Name</span>
-        <input value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
+        <input disabled={disabled} value={draft.name} onChange={(event) => onChange({ ...draft, name: event.target.value })} />
       </label>
       <label>
         <span>Value type</span>
-        <select value={draft.value_type} onChange={(event) => onChange({ ...draft, value_type: event.target.value as MetricValueType })}>
+        <select disabled={disabled} value={draft.value_type} onChange={(event) => onChange({ ...draft, value_type: event.target.value as MetricValueType })}>
           {metricValueTypes.map((type) => (
             <option key={type} value={type}>
               {type}
@@ -973,29 +1057,30 @@ function MetricDraftForm({
         <>
           <label>
             <span>Current value</span>
-            <input value={draft.current_value} onChange={(event) => onChange({ ...draft, current_value: event.target.value })} />
+            <input disabled={disabled} value={draft.current_value} onChange={(event) => onChange({ ...draft, current_value: event.target.value })} />
           </label>
           <label>
             <span>Raw value</span>
-            <input value={draft.current_value_raw} onChange={(event) => onChange({ ...draft, current_value_raw: event.target.value })} />
+            <input disabled={disabled} value={draft.current_value_raw} onChange={(event) => onChange({ ...draft, current_value_raw: event.target.value })} />
           </label>
           <label>
             <span>As of</span>
-            <input value={draft.current_value_as_of} onChange={(event) => onChange({ ...draft, current_value_as_of: event.target.value })} />
+            <input disabled={disabled} value={draft.current_value_as_of} onChange={(event) => onChange({ ...draft, current_value_as_of: event.target.value })} />
           </label>
           <label>
             <span>Unit</span>
-            <input value={draft.unit} onChange={(event) => onChange({ ...draft, unit: event.target.value })} />
+            <input disabled={disabled} value={draft.unit} onChange={(event) => onChange({ ...draft, unit: event.target.value })} />
           </label>
           <label>
             <span>Currency</span>
-            <input value={draft.currency_code} onChange={(event) => onChange({ ...draft, currency_code: event.target.value })} />
+            <input disabled={disabled} value={draft.currency_code} onChange={(event) => onChange({ ...draft, currency_code: event.target.value })} />
           </label>
         </>
       ) : null}
       <label className="wide-field">
         <span>Associated Domains</span>
         <input
+          disabled={disabled}
           list="metric-domain-options"
           placeholder={domains.map((domain) => domain.key).join(", ")}
           value={draft.domainsText}
@@ -1011,19 +1096,19 @@ function MetricDraftForm({
         <>
           <label className="wide-field">
             <span>Read-only people</span>
-            <input value={draft.readAclText} onChange={(event) => onChange({ ...draft, readAclText: event.target.value })} />
+            <input disabled={disabled} value={draft.readAclText} onChange={(event) => onChange({ ...draft, readAclText: event.target.value })} />
           </label>
           <label className="wide-field">
             <span>Read-write people</span>
-            <input value={draft.writeAclText} onChange={(event) => onChange({ ...draft, writeAclText: event.target.value })} />
+            <input disabled={disabled} value={draft.writeAclText} onChange={(event) => onChange({ ...draft, writeAclText: event.target.value })} />
           </label>
           <label className="wide-field">
             <span>Natural-language definition</span>
-            <textarea value={draft.definition_text} onChange={(event) => onChange({ ...draft, definition_text: event.target.value })} />
+            <textarea disabled={disabled} value={draft.definition_text} onChange={(event) => onChange({ ...draft, definition_text: event.target.value })} />
           </label>
           <label className="wide-field">
             <span>SQL definition</span>
-            <textarea value={draft.definition_sql} onChange={(event) => onChange({ ...draft, definition_sql: event.target.value })} />
+            <textarea disabled={disabled} value={draft.definition_sql} onChange={(event) => onChange({ ...draft, definition_sql: event.target.value })} />
           </label>
         </>
       ) : null}

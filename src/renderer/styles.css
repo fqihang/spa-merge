@@ -5077,6 +5077,17 @@ label span {
   border-color: #83aa9d;
 }
 
+.metrics-compact-action.danger {
+  color: #b91c1c;
+  background: #fff7f7;
+  border-color: #fecaca;
+}
+
+.metrics-compact-action.danger:hover {
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+
 .metrics-form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5155,6 +5166,7 @@ label span {
 
 .metric-tree-list {
   overflow-y: auto;
+  overflow-x: hidden;
   padding-right: 2px;
 }
 
@@ -5445,6 +5457,11 @@ label span {
   font-size: 12px;
 }
 
+.access-key-card .mini-button {
+  justify-self: end;
+  min-width: 92px;
+}
+
 .access-key-card.revoked {
   opacity: 0.68;
 }
@@ -5458,8 +5475,8 @@ label span {
 
 .metrics-a2-grid {
   display: grid;
-  grid-template-columns: minmax(230px, 280px) minmax(520px, 1fr) minmax(360px, 420px);
-  gap: 16px;
+  grid-template-columns: minmax(190px, 220px) minmax(460px, 1fr) minmax(300px, 340px);
+  gap: 12px;
   align-items: start;
   flex: 1;
   min-height: 0;
@@ -5509,8 +5526,8 @@ label span {
 .metric-tree-header,
 .metric-tree-row {
   display: grid;
-  grid-template-columns: minmax(220px, 1.35fr) minmax(150px, 0.8fr) minmax(120px, 0.6fr) 120px;
-  gap: 10px;
+  grid-template-columns: minmax(160px, 1.25fr) minmax(110px, 0.8fr) minmax(96px, 0.6fr) 84px;
+  gap: 8px;
   align-items: center;
 }
 
@@ -5527,10 +5544,30 @@ label span {
   min-height: 56px;
 }
 
+.metrics-structure-panel .metric-tree-row.level-L2,
+.metrics-structure-panel .metric-tree-row.level-L3,
+.metrics-structure-panel .metric-tree-item.level-L2 .metric-tree-controls,
+.metrics-structure-panel .metric-tree-item.level-L3 .metric-tree-controls {
+  margin-left: 0;
+}
+
+.metrics-structure-panel .metric-tree-row.level-L2 .metric-tree-name {
+  padding-left: 16px;
+}
+
+.metrics-structure-panel .metric-tree-row.level-L3 .metric-tree-name {
+  padding-left: 32px;
+}
+
+.metric-tree-row > * {
+  min-width: 0;
+}
+
 .metric-tree-name strong {
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .metric-tree-permissions,
@@ -5594,11 +5631,22 @@ label span {
   border-radius: 8px;
 }
 
+.metrics-confirm-box.compact {
+  padding: 10px;
+}
+
 .metrics-confirm-box p {
   margin: 0;
   color: #7f1d1d;
   font-size: 13px;
   line-height: 1.45;
+}
+
+.metrics-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .metrics-modal-backdrop {

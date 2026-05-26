@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTranslator } from "../../i18n";
@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
   createMetric: vi.fn(),
   createMetricAccessKey: vi.fn(),
   createMetricSet: vi.fn(),
+  deleteMetric: vi.fn(),
+  deleteMetricSet: vi.fn(),
   loadMetricAuditLog: vi.fn(),
   loadMetricAccessKeys: vi.fn(),
   loadMetricOrganization: vi.fn(),
@@ -181,6 +183,8 @@ function mockMetricsApi() {
   api.loadMetricSetTree.mockResolvedValue(tree);
   api.loadMetricUpdates.mockResolvedValue([]);
   api.loadMetricAccessKeys.mockResolvedValue(accessKeys);
+  api.deleteMetric.mockResolvedValue({ ...metrics[0], status: "archived" });
+  api.deleteMetricSet.mockResolvedValue({ ...metricSet, status: "archived" });
 }
 
 describe("MetricsWorkspace admin workbench", () => {
@@ -264,6 +268,38 @@ describe("MetricsWorkspace admin workbench", () => {
     );
   });
 
+  it("archives a metric from the Metric Meta Drawer after confirmation", async () => {
+    const user = userEvent.setup();
+    render(<MetricsWorkspace t={createTranslator("en")} />);
+
+    const drawer = await screen.findByLabelText("Metric Meta Drawer");
+    await user.click(within(drawer).getByRole("button", { name: /Delete metric/i }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: /Confirm delete metric/i });
+    expect(within(dialog).getByText(/create an Audit Log entry/i)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: /Confirm delete/i }));
+
+    await waitFor(() => {
+      expect(api.deleteMetric).toHaveBeenCalledWith("metric-overall-growth", "qihang.feng@shopee.com");
+    });
+  });
+
+  it("archives a Metric Set from the selector after confirmation", async () => {
+    const user = userEvent.setup();
+    render(<MetricsWorkspace t={createTranslator("en")} />);
+
+    await screen.findByLabelText("Metric Set selector");
+    await user.click(screen.getByRole("button", { name: /Delete Metric Set/i }));
+
+    const dialog = await screen.findByRole("alertdialog", { name: /Confirm delete metric set/i });
+    expect(within(dialog).getByText(/archive this Metric Set/i)).toBeTruthy();
+    await user.click(within(dialog).getByRole("button", { name: /Confirm delete/i }));
+
+    await waitFor(() => {
+      expect(api.deleteMetricSet).toHaveBeenCalledWith("set-growth", "qihang.feng@shopee.com");
+    });
+  });
+
   it("edits Metric Meta without current value or Access Key controls", async () => {
     render(<MetricsWorkspace t={createTranslator("en")} />);
 
@@ -273,6 +309,21 @@ describe("MetricsWorkspace admin workbench", () => {
     expect(within(meta).getAllByText("Read-write people").length).toBeGreaterThan(0);
     expect(within(meta).queryByText("Current value")).toBeNull();
     expect(within(meta).queryByText("Access Keys")).toBeNull();
+  });
+
+  it("disables Metric Meta edits when the actor lacks write ACL", async () => {
+    const user = userEvent.setup();
+    render(<MetricsWorkspace t={createTranslator("en")} />);
+
+    await screen.findByLabelText("Metric Meta Drawer");
+    await user.clear(screen.getByLabelText("Actor email"));
+    await user.type(screen.getByLabelText("Actor email"), "reader@shopee.com");
+
+    const meta = screen.getByLabelText("Metric Meta Drawer");
+    expect(within(meta).getByText("Read only")).toBeTruthy();
+    expect((within(meta).getByLabelText("Name") as HTMLInputElement).disabled).toBe(true);
+    expect((within(meta).getByRole("button", { name: /Save metric/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(meta).getByRole("button", { name: /Delete metric/i }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("keeps current value editing in Metric View and keys in Access Keys", async () => {
