@@ -9,8 +9,8 @@ import type { Push, TopicContributor } from "./types";
 
 const originalClipboard = navigator.clipboard;
 
-function renderPortal(path = "/shopeepay?mock=email") {
-  window.localStorage.clear();
+function renderPortal(path = "/shopeepay?mock=email", options: { preserveStorage?: boolean } = {}) {
+  if (!options.preserveStorage) window.localStorage.clear();
   window.history.replaceState(null, "", path);
   return {
     user: userEvent.setup(),
@@ -198,6 +198,82 @@ describe("Merge Portal App", () => {
     expect(screen.getAllByText("Payment Processing").length).toBeGreaterThan(0);
     expect(screen.getByText("No reports in this Topic yet")).toBeInTheDocument();
     expect(screen.getByLabelText("Compiled Report Draft")).toHaveValue("");
+  });
+
+  it("opens Super Admin directly from the product-line deep link", async () => {
+    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com");
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Super Admin" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Product line admin context")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New Domain" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "Topic Desk" })).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/shopeepay/super-admin");
+  });
+
+  it("opens Topic Setup directly from the product-line deep link", async () => {
+    renderPortal("/shopeepay/topic-setup?mock=qihang.feng@shopee.com");
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Topic Setup" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Topic Group" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "New Topic" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 1, name: "Topic Desk" })).not.toBeInTheDocument();
+    expect(window.location.pathname).toBe("/shopeepay/topic-setup");
+  });
+
+  it("persists a newly-created Domain across a reload", async () => {
+    const { user, unmount } = renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com");
+
+    await user.click(screen.getByRole("button", { name: "New Domain" }));
+    expect(await screen.findByRole("heading", { level: 2, name: "New Domain" })).toBeInTheDocument();
+    unmount();
+
+    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com", { preserveStorage: true });
+
+    expect((await screen.findAllByText("New Domain")).length).toBeGreaterThan(1);
+    expect(window.location.pathname).toBe("/shopeepay/super-admin");
+  });
+
+  it("falls back to seeded Topic groups when persisted setup cache is invalid", async () => {
+    window.localStorage.setItem("merge-portal.topicGroups.v1", "{not valid json");
+
+    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com", { preserveStorage: true });
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Super Admin" })).toBeInTheDocument();
+    expect(screen.getAllByText("Payment Processing").length).toBeGreaterThan(0);
+    expect(screen.queryByText("{not valid json")).not.toBeInTheDocument();
+  });
+
+  it("merges stored Topic setup overrides with newer seeded Domains", async () => {
+    const storedPaymentProcessing = {
+      ...topicGroups.find((group) => group.key === "payment-processing"),
+      name: "Payment Processing Local Override"
+    };
+    window.localStorage.setItem("merge-portal.topicGroups.v1", JSON.stringify([storedPaymentProcessing]));
+
+    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com", { preserveStorage: true });
+
+    expect(await screen.findByText("Payment Processing Local Override")).toBeInTheDocument();
+    expect(screen.getByText("Acquire Services")).toBeInTheDocument();
+  });
+
+  it("does not claim Topic setup was saved when browser persistence fails", async () => {
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function setItem(this: Storage, key: string, value: string) {
+      if (key === "merge-portal.topicGroups.v1") {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      }
+      return originalSetItem.call(this, key, value);
+    });
+    const { user } = renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com");
+
+    await user.click(getTopicSelectButton(/Payment Processing/));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+    await user.clear(getAdminTextInput("Name"));
+    await user.type(getAdminTextInput("Name"), "Payment Processing Risk Ops");
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+
+    expect(screen.getByText("Couldn't save Topic setup locally. Free browser storage or disable private browsing, then try again.")).toBeInTheDocument();
+    expect(screen.queryByText("Saved Topic Group settings")).not.toBeInTheDocument();
   });
 
   it("defaults Product line super admin to Topic Review and can narrow to My Work", async () => {
@@ -730,6 +806,55 @@ describe("Merge Portal App", () => {
       "# Payment Processing Weekly Update\n## Progress\n## Risk evidence"
     );
     expect((screen.getByLabelText("Report prompt") as HTMLTextAreaElement).value).toContain("Payment Processing");
+  });
+
+  it("persists saved Topic setup, contributor route key, and report template across a reload", async () => {
+    const { user, unmount } = renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com");
+
+    await user.click(getTopicSelectButton(/Payment Processing/));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+    await user.clear(getAdminTextInput("Topic ID key"));
+    await user.type(getAdminTextInput("Topic ID key"), "payment-processing.risk-ops");
+    await user.clear(getAdminTextInput("Name"));
+    await user.type(getAdminTextInput("Name"), "Payment Processing Risk Ops");
+    await user.click(screen.getByRole("button", { name: "Add contributor" }));
+    await user.type(screen.getByLabelText("Member name"), "Risk Ops PIC");
+    await user.selectOptions(screen.getByLabelText("Member role"), "pic");
+
+    const uploadInput = screen.getByLabelText("Import report template file") as HTMLInputElement;
+    const templateFile = new File(["Risk Ops Weekly\nSignals:\nDecisions:"], "risk-ops-template.md", {
+      type: "text/markdown"
+    });
+    await user.upload(uploadInput, templateFile);
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+
+    expect(screen.getByText("Saved Topic Group settings")).toBeInTheDocument();
+    expect(screen.getByText("merge-t-payment-processing-risk-ops-risk-ops-pic")).toBeInTheDocument();
+    unmount();
+
+    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com", { preserveStorage: true });
+
+    expect(await screen.findByText("Payment Processing Risk Ops")).toBeInTheDocument();
+    await userEvent.click(getTopicSelectButton(/Payment Processing Risk Ops/));
+    expect(getAdminTextInput("Topic ID key")).toHaveValue("payment-processing.risk-ops");
+    expect(getAdminTextInput("Name")).toHaveValue("Payment Processing Risk Ops");
+    expect(screen.getByLabelText("Member name")).toHaveValue("Risk Ops PIC");
+    expect(screen.getByText("merge-t-payment-processing-risk-ops-risk-ops-pic")).toBeInTheDocument();
+    expect(screen.getByLabelText("Template document text")).toHaveValue("Risk Ops Weekly\nSignals:\nDecisions:");
+    expect(screen.getByLabelText("Parsed Markdown")).toHaveValue("# Risk Ops Weekly\n## Signals\n## Decisions");
+  });
+
+  it("keeps approved Topic memory Git task visible after returning to Knowledge Audit", async () => {
+    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
+
+    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
+    await user.click(startButtons[0]);
+    await user.click(await screen.findByRole("button", { name: "Approve as Topic memory" }));
+    await user.click(getReportsEntryButton());
+    await user.click(getKnowledgeAuditEntryButton());
+
+    expect(await screen.findByText("git_submit_topic_memory")).toBeInTheDocument();
+    expect(screen.getAllByText(/current\/memory\.md/).length).toBeGreaterThan(0);
   });
 
   it("switches languages while preserving Topic as an untranslated product term", async () => {
