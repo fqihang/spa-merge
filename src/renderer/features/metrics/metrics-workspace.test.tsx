@@ -2,13 +2,14 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createTranslator } from "../../i18n";
-import type { Metric, MetricAccessKey, MetricOrganization, MetricSet, MetricSetTree } from "../../types";
+import type { Metric, MetricAccessKey, MetricOrganization, MetricSet, MetricSetTree, MetricUpdate } from "../../types";
 import { MetricsWorkspace } from "./metrics-workspace";
 
 const api = vi.hoisted(() => ({
   createMetric: vi.fn(),
   createMetricAccessKey: vi.fn(),
   createMetricSet: vi.fn(),
+  loadMetricAuditLog: vi.fn(),
   loadMetricAccessKeys: vi.fn(),
   loadMetricOrganization: vi.fn(),
   loadMetricSetTree: vi.fn(),
@@ -157,7 +158,23 @@ const accessKeys: MetricAccessKey[] = [
   }
 ];
 
+const auditLog: MetricUpdate[] = [
+  {
+    id: "update-metric-monee",
+    metric_id: "metric-monee",
+    update_type: "value",
+    actor_email: "qihang.feng@shopee.com",
+    actor_key_fingerprint: "",
+    changed_at: now,
+    before: { current_value: "40%" },
+    after: { current_value: "42%" },
+    reason: "Monthly close",
+    source: "ui"
+  }
+];
+
 function mockMetricsApi() {
+  api.loadMetricAuditLog.mockResolvedValue(auditLog);
   api.loadMetricOrganization.mockResolvedValue(organization);
   api.loadMetrics.mockResolvedValue(metrics);
   api.loadMetricSets.mockResolvedValue([metricSet]);
@@ -176,16 +193,75 @@ describe("MetricsWorkspace admin workbench", () => {
     mockMetricsApi();
   });
 
-  it("opens on a Metric Set Admin workbench with Save Requirements and no business direction column", async () => {
+  it("opens on the A2 Metric Sets workbench with selector, structure tree, and meta drawer", async () => {
     render(<MetricsWorkspace t={createTranslator("en")} />);
 
-    expect(await screen.findByText("Metric Set Admin Workbench")).toBeTruthy();
-    const requirements = screen.getByLabelText("Save Requirements");
-    expect(within(requirements).getByText("Save Requirements")).toBeTruthy();
-    expect(within(requirements).getByText("Associated Domain")).toBeTruthy();
-    expect(within(requirements).getByText("Read-write people")).toBeTruthy();
+    expect(await screen.findByText("Metric Sets")).toBeTruthy();
+    expect(screen.getByLabelText("Metric Set selector")).toBeTruthy();
+    expect(screen.getByLabelText("Metric Set Structure")).toBeTruthy();
+    expect(screen.getByLabelText("Metric Meta Drawer")).toBeTruthy();
+    expect(screen.queryByLabelText("Save Requirements")).toBeNull();
     expect(screen.queryByText("Business direction")).toBeNull();
     expect(screen.queryByText("API/MCP Preview")).toBeNull();
+  });
+
+  it("shows domain, permission summary, and status in the hierarchy tree", async () => {
+    render(<MetricsWorkspace t={createTranslator("en")} />);
+
+    const structure = await screen.findByLabelText("Metric Set Structure");
+    expect(within(structure).getByText("Hierarchy")).toBeTruthy();
+    expect(within(structure).getByText("Domains")).toBeTruthy();
+    expect(within(structure).getByText("Permissions")).toBeTruthy();
+    expect(within(structure).getByText("Status")).toBeTruthy();
+    expect(within(structure).getByText("Payment Processing, Acquire Services")).toBeTruthy();
+    expect(within(structure).getByText("1 read / 1 write")).toBeTruthy();
+    expect(within(structure).getByText("Ready")).toBeTruthy();
+  });
+
+  it("keeps save validation inside the Metric Meta Drawer", async () => {
+    render(<MetricsWorkspace t={createTranslator("en")} />);
+
+    const drawer = await screen.findByLabelText("Metric Meta Drawer");
+    expect(within(drawer).getByText("Save readiness")).toBeTruthy();
+    expect(within(drawer).getByText("Metric name")).toBeTruthy();
+    expect(within(drawer).getByText("Associated Domain")).toBeTruthy();
+    expect(within(drawer).getByText("Read-write people")).toBeTruthy();
+    expect(within(drawer).queryByText("Current value")).toBeNull();
+    expect(within(drawer).queryByText("Access Keys")).toBeNull();
+  });
+
+  it("creates a Metric Set through a focused name owner admin dialog", async () => {
+    const user = userEvent.setup();
+    api.createMetricSet.mockResolvedValue({
+      ...metricSet,
+      id: "set-new",
+      key: "new-metric-set",
+      name: "New Metric Set",
+      admin_emails: ["owner@shopee.com"]
+    });
+    render(<MetricsWorkspace t={createTranslator("en")} />);
+
+    await screen.findByLabelText("Metric Set selector");
+    await user.click(screen.getByRole("button", { name: /New Metric Set/i }));
+
+    const dialog = await screen.findByRole("dialog", { name: /New Metric Set/i });
+    await user.clear(within(dialog).getByLabelText("Metric Set name"));
+    await user.type(within(dialog).getByLabelText("Metric Set name"), "New Metric Set");
+    await user.selectOptions(within(dialog).getByLabelText("Owner"), "ShopeePay");
+    await user.clear(within(dialog).getByLabelText("Admin emails"));
+    await user.type(within(dialog).getByLabelText("Admin emails"), "owner@shopee.com");
+    await user.click(within(dialog).getByRole("button", { name: "Create Metric Set" }));
+
+    expect(api.createMetricSet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        product_line_key: "ShopeePay",
+        key: "new-metric-set",
+        name: "New Metric Set",
+        admin_emails: ["owner@shopee.com"],
+        actor_email: "qihang.feng@shopee.com"
+      }),
+      "qihang.feng@shopee.com"
+    );
   });
 
   it("edits Metric Meta without current value or Access Key controls", async () => {

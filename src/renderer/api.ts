@@ -179,6 +179,10 @@ export async function loadMetricUpdates(id: string, actorEmail?: string): Promis
   return apiGet(`/metrics/${id}/updates`, metricActorHeaders(actorEmail));
 }
 
+export async function loadMetricAuditLog(actorEmail?: string, limit = 200): Promise<MetricUpdate[]> {
+  return apiGet(`/metric-audit-log${buildQuery({ limit })}`, metricActorHeaders(actorEmail));
+}
+
 export async function loadMetricSets(filters: MetricSetFilters = {}, actorEmail?: string): Promise<MetricSet[]> {
   return apiGet(`/metric-sets${buildQuery({ ...filters })}`, metricActorHeaders(actorEmail));
 }
