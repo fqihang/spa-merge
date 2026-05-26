@@ -5,6 +5,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type {
+  ActionRun,
+  ActionRunFilters,
+  ActionRunInput,
+  ActionRunPatch,
   BrainConfigResponse,
   BrainLlmProviderConfig,
   BrainLlmProviderPatch,
@@ -354,6 +358,27 @@ type TaskJobRow = Omit<TaskJob, "payload" | "progress" | "result" | "error" | "r
   started_at: string | null;
   completed_at: string | null;
 };
+interface ActionRunRow {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  action_key: string;
+  target_ref: string;
+  agent_id: ActionRun["agent_id"];
+  runtime_id: string;
+  skill_ids_json: string;
+  status: ActionRun["status"];
+  execution_mode: ActionRun["execution_mode"];
+  trigger_source: ActionRun["trigger_source"];
+  task_job_id: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  result_ref: string | null;
+  input_summary: string;
+  compact_trace_json: string;
+  advanced_diagnostics_json: string;
+  error: string | null;
+}
 type ArchiveRecordRow = Omit<ArchiveRecord, "assets_dir" | "reason"> & {
   assets_dir: string | null;
   reason: string | null;
@@ -633,6 +658,142 @@ export class MemoryStore {
       });
 
     return this.getTaskJob(id) as TaskJob;
+  }
+
+  createActionRun(input: ActionRunInput): ActionRun {
+    const now = new Date().toISOString();
+    const run: ActionRun = {
+      id: randomUUID(),
+      created_at: now,
+      updated_at: now,
+      action_key: input.action_key.trim(),
+      target_ref: input.target_ref.trim(),
+      agent_id: input.agent_id,
+      runtime_id: input.runtime_id,
+      skill_ids: input.skill_ids ?? [],
+      status: "starting",
+      execution_mode: input.execution_mode ?? "inline",
+      trigger_source: input.trigger_source ?? "manual",
+      task_job_id: input.task_job_id,
+      input_summary: input.input_summary ?? "",
+      compact_trace: input.compact_trace ?? [],
+      advanced_diagnostics: input.advanced_diagnostics ?? {}
+    };
+    if (!run.action_key) throw new Error("action run action_key is required");
+    if (!run.target_ref) throw new Error("action run target_ref is required");
+
+    this.db
+      .prepare(
+        `INSERT INTO action_runs (
+          id, created_at, updated_at, action_key, target_ref, agent_id, runtime_id,
+          skill_ids_json, status, execution_mode, trigger_source, task_job_id,
+          started_at, completed_at, result_ref, input_summary, compact_trace_json,
+          advanced_diagnostics_json, error
+        ) VALUES (
+          @id, @created_at, @updated_at, @action_key, @target_ref, @agent_id, @runtime_id,
+          @skill_ids_json, @status, @execution_mode, @trigger_source, @task_job_id,
+          NULL, NULL, NULL, @input_summary, @compact_trace_json,
+          @advanced_diagnostics_json, NULL
+        )`
+      )
+      .run({
+        ...run,
+        skill_ids_json: JSON.stringify(run.skill_ids),
+        compact_trace_json: JSON.stringify(run.compact_trace),
+        advanced_diagnostics_json: JSON.stringify(run.advanced_diagnostics),
+        task_job_id: run.task_job_id ?? null
+      });
+
+    return this.getActionRun(run.id) as ActionRun;
+  }
+
+  getActionRun(id: string): ActionRun | undefined {
+    const row = this.db.prepare("SELECT * FROM action_runs WHERE id = ?").get(id) as ActionRunRow | undefined;
+    return row ? hydrateActionRun(row) : undefined;
+  }
+
+  listActionRuns(filters: ActionRunFilters = {}): ActionRun[] {
+    const clauses: string[] = [];
+    const params: Record<string, unknown> = {
+      limit: Math.min(Math.max(filters.limit ?? 100, 1), 500)
+    };
+    if (filters.action_key?.trim()) {
+      clauses.push("action_key = @action_key");
+      params.action_key = filters.action_key.trim();
+    }
+    if (filters.target_ref?.trim()) {
+      clauses.push("target_ref = @target_ref");
+      params.target_ref = filters.target_ref.trim();
+    }
+    if (filters.agent_id) {
+      clauses.push("agent_id = @agent_id");
+      params.agent_id = filters.agent_id;
+    }
+    if (filters.runtime_id?.trim()) {
+      clauses.push("runtime_id = @runtime_id");
+      params.runtime_id = filters.runtime_id.trim();
+    }
+    if (filters.status) {
+      clauses.push("status = @status");
+      params.status = filters.status;
+    }
+
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(" AND ")}` : "";
+    const rows = this.db
+      .prepare(`SELECT * FROM action_runs ${where} ORDER BY created_at DESC LIMIT @limit`)
+      .all(params) as ActionRunRow[];
+    return rows.map(hydrateActionRun);
+  }
+
+  updateActionRun(id: string, patch: ActionRunPatch): ActionRun {
+    const existing = this.getActionRun(id);
+    if (!existing) {
+      throw new Error(`action run not found: ${id}`);
+    }
+    const next: ActionRun = {
+      ...existing,
+      updated_at: new Date().toISOString(),
+      status: patch.status ?? existing.status,
+      runtime_id: patch.runtime_id ?? existing.runtime_id,
+      task_job_id: patch.task_job_id === undefined ? existing.task_job_id : patch.task_job_id ?? undefined,
+      started_at: patch.started_at === undefined ? existing.started_at : patch.started_at ?? undefined,
+      completed_at: patch.completed_at === undefined ? existing.completed_at : patch.completed_at ?? undefined,
+      result_ref: patch.result_ref === undefined ? existing.result_ref : patch.result_ref ?? undefined,
+      compact_trace: patch.compact_trace ?? existing.compact_trace,
+      advanced_diagnostics: patch.advanced_diagnostics ?? existing.advanced_diagnostics,
+      error: patch.error === undefined ? existing.error : patch.error ?? undefined
+    };
+
+    this.db
+      .prepare(
+        `UPDATE action_runs
+          SET updated_at = @updated_at,
+              status = @status,
+              runtime_id = @runtime_id,
+              task_job_id = @task_job_id,
+              started_at = @started_at,
+              completed_at = @completed_at,
+              result_ref = @result_ref,
+              compact_trace_json = @compact_trace_json,
+              advanced_diagnostics_json = @advanced_diagnostics_json,
+              error = @error
+          WHERE id = @id`
+      )
+      .run({
+        id,
+        updated_at: next.updated_at,
+        status: next.status,
+        runtime_id: next.runtime_id,
+        task_job_id: next.task_job_id ?? null,
+        started_at: next.started_at ?? null,
+        completed_at: next.completed_at ?? null,
+        result_ref: next.result_ref ?? null,
+        compact_trace_json: JSON.stringify(next.compact_trace),
+        advanced_diagnostics_json: JSON.stringify(next.advanced_diagnostics),
+        error: next.error ?? null
+      });
+
+    return this.getActionRun(id) as ActionRun;
   }
 
   createPetNotification(input: PetNotificationInput): PetNotification {
@@ -3344,6 +3505,28 @@ export class MemoryStore {
         max_attempts INTEGER NOT NULL DEFAULT 1
       );
 
+      CREATE TABLE IF NOT EXISTS action_runs (
+        id TEXT PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        action_key TEXT NOT NULL,
+        target_ref TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        runtime_id TEXT NOT NULL,
+        skill_ids_json TEXT NOT NULL DEFAULT '[]',
+        status TEXT NOT NULL,
+        execution_mode TEXT NOT NULL DEFAULT 'inline',
+        trigger_source TEXT NOT NULL DEFAULT 'manual',
+        task_job_id TEXT,
+        started_at TEXT,
+        completed_at TEXT,
+        result_ref TEXT,
+        input_summary TEXT NOT NULL DEFAULT '',
+        compact_trace_json TEXT NOT NULL DEFAULT '[]',
+        advanced_diagnostics_json TEXT NOT NULL DEFAULT '{}',
+        error TEXT
+      );
+
       CREATE TABLE IF NOT EXISTS pet_notifications (
         id TEXT PRIMARY KEY,
         created_at TEXT NOT NULL,
@@ -3446,6 +3629,9 @@ export class MemoryStore {
       CREATE INDEX IF NOT EXISTS idx_task_jobs_type ON task_jobs(type);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_run_after ON task_jobs(run_after);
       CREATE INDEX IF NOT EXISTS idx_task_jobs_created_at ON task_jobs(created_at);
+      CREATE INDEX IF NOT EXISTS idx_action_runs_action_target ON action_runs(action_key, target_ref);
+      CREATE INDEX IF NOT EXISTS idx_action_runs_status ON action_runs(status);
+      CREATE INDEX IF NOT EXISTS idx_action_runs_created_at ON action_runs(created_at);
       CREATE INDEX IF NOT EXISTS idx_pet_notifications_status_created ON pet_notifications(status, created_at);
       CREATE UNIQUE INDEX IF NOT EXISTS idx_pet_notifications_active_dedupe
         ON pet_notifications(dedupe_key)
@@ -4651,6 +4837,30 @@ function hydrateTaskJob(row: TaskJobRow): TaskJob {
     completed_at: completed_at ?? undefined,
     attempts: clampInteger(row.attempts, 0, 1000),
     max_attempts: clampInteger(row.max_attempts, 1, 10)
+  };
+}
+
+function hydrateActionRun(row: ActionRunRow): ActionRun {
+  return {
+    id: row.id,
+    created_at: row.created_at,
+    updated_at: row.updated_at,
+    action_key: row.action_key,
+    target_ref: row.target_ref,
+    agent_id: row.agent_id,
+    runtime_id: row.runtime_id,
+    skill_ids: parseJsonArray(row.skill_ids_json) as ActionRun["skill_ids"],
+    status: row.status,
+    execution_mode: row.execution_mode,
+    trigger_source: row.trigger_source,
+    task_job_id: row.task_job_id ?? undefined,
+    started_at: row.started_at ?? undefined,
+    completed_at: row.completed_at ?? undefined,
+    result_ref: row.result_ref ?? undefined,
+    input_summary: row.input_summary,
+    compact_trace: parseJsonArray(row.compact_trace_json) as string[],
+    advanced_diagnostics: parseJsonObject(row.advanced_diagnostics_json),
+    error: row.error ?? undefined
   };
 }
 
