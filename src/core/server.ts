@@ -85,6 +85,8 @@ import {
   buildLatestTopicSignals
 } from "../shared/topic-report-composer";
 import {
+  actionRunStatuses,
+  brainAgentProfileIds,
   brainPromptKeys,
   brainProviderTypes,
   archiveObjectTypes,
@@ -122,6 +124,7 @@ import {
   threadTypes
 } from "../shared/types";
 import { petPersonas } from "../shared/pet";
+import { buildBrainAgents, buildBrainRuntimes, buildBrainSkills } from "./brain-agent-registry";
 import { applyHighlightResponseJson, buildHighlightFallbackRun, formatHighlightPromptInput } from "./topic-report-composer";
 
 const SEATALK_LATER_SYNC_TASK_TYPE = "seatalk.later.sync";
@@ -797,6 +800,15 @@ const brainTestSchema = z
   .strict()
   .optional();
 
+const brainRunsQuerySchema = z.object({
+  action_key: z.string().optional(),
+  target_ref: z.string().optional(),
+  agent_id: z.enum(brainAgentProfileIds).optional(),
+  runtime_id: z.string().optional(),
+  status: z.enum(actionRunStatuses).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional()
+});
+
 const clipboardJudgeSchema = z
   .object({
     kind: z.enum(["text", "link", "image", "document"]),
@@ -1141,6 +1153,35 @@ export function createServer(store = new MemoryStore()) {
       ok: true,
       dbPath: resolveDbPath()
     });
+  });
+
+  app.get("/brain/runtimes", (_request, response) => {
+    response.json(buildBrainRuntimes(store));
+  });
+
+  app.get("/brain/agents", (_request, response) => {
+    response.json(buildBrainAgents());
+  });
+
+  app.get("/brain/skills", (_request, response) => {
+    response.json(buildBrainSkills());
+  });
+
+  app.get("/brain/runs", (request, response, next) => {
+    try {
+      response.json({ runs: store.listActionRuns(brainRunsQuerySchema.parse(request.query)) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/brain/runs/:id", (request, response) => {
+    const run = store.getActionRun(request.params.id);
+    if (!run) {
+      response.status(404).json({ error: `action run not found: ${request.params.id}` });
+      return;
+    }
+    response.json(run);
   });
 
   app.get("/brain/config", (_request, response) => {
