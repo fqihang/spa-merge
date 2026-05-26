@@ -211,4 +211,47 @@ export type PublishedReport = {
   sourceSystem: PublishedReportSourceSystem;
   version: number;
   viewUrl: string;
+  gitSubmitTaskId?: string;
+};
+
+export type DomainKnowledgeRepoConfig = {
+  productLineKey: string;
+  domainKey: string;
+  domainName: string;
+  repoName: string;
+  repoUrl: string;
+  defaultBranch: "main";
+  ownerEmail: string;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type GitSubmitTaskType =
+  | "git_submit_report"
+  | "git_submit_topic_memory"
+  | "git_submit_domain_memory"
+  | "git_archive_old_snapshots";
+
+export type GitSubmitTaskStatus = "queued" | "running" | "success" | "failed";
+
+export type GitSubmitTask = {
+  id: string;
+  productLineKey: string;
+  domainKey: string;
+  topicKey?: string;
+  taskType: GitSubmitTaskType;
+  status: GitSubmitTaskStatus;
+  targetRepo: string;
+  targetPaths: string[];
+  sourceObjectType: "published_report" | "topic_memory" | "domain_memory" | "archive";
+  sourceObjectId: string;
+  sourceRevisionId?: string;
+  requestedBy: string;
+  requestedAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  commitHash?: string;
+  errorCode?: string;
+  errorMessage?: string;
 };

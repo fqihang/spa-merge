@@ -1,0 +1,132 @@
+import { describe, expect, it } from "vitest";
+import {
+  buildDomainKnowledgeRepoConfig,
+  buildReportArtifactPaths,
+  buildTopicCurrentMemoryPaths,
+  createGitSubmitTask,
+  domainKnowledgeRepoName,
+  isGitSubmitTerminal,
+  topicKnowledgeBasePath
+} from "./topic-knowledge";
+import type { PublishedReport, TopicGroup } from "./types";
+
+const domain: TopicGroup = {
+  id: "domain-payment-processing",
+  productLineKey: "shopeepay",
+  key: "payment-processing",
+  name: "Payment Processing",
+  level: "L1",
+  theme: "Payment Processing",
+  metrics: [],
+  pic: "Jenson",
+  memberCount: 1,
+  contributors: [
+    { id: "pic-jenson", key: "jenson", name: "Jenson", email: "Jenson@shopee.com", role: "pic", active: true }
+  ],
+  description: "Payment Processing Domain.",
+  cadence: "weekly",
+  lifecycleStatus: "ongoing",
+  inboxStatus: { newReports: 0, newSignals: 0, pendingFeedback: 0 }
+};
+
+const topic: TopicGroup = {
+  ...domain,
+  id: "topic-routing",
+  key: "payment-processing.routing",
+  name: "Routing Reliability",
+  level: "L2",
+  parentKey: "payment-processing",
+  pic: "Mina",
+  contributors: [
+    { id: "pic-mina", key: "mina", name: "Mina", email: "mina@shopee.com", role: "pic", active: true }
+  ]
+};
+
+const publishedReport: PublishedReport = {
+  id: "report-routing-2026-w21",
+  productLineKey: "shopeepay",
+  domainKey: "payment-processing",
+  topicKey: "payment-processing.routing",
+  title: "Routing Reliability Weekly Report",
+  periodLabel: "2026-W21",
+  periodStart: "2026-05-18",
+  periodEnd: "2026-05-24",
+  outputAt: "2026-05-24T10:00:00.000Z",
+  publishedAt: "2026-05-24T10:05:00.000Z",
+  publishedBy: "mina@shopee.com",
+  picContributorKey: "mina",
+  status: "published",
+  topicLifecycleStatus: "ongoing",
+  htmlArtifact: "<article><h1>Routing Reliability</h1></article>",
+  markdownSource: "# Routing Reliability\n\nRetry fallback stayed stable.",
+  sourceSystem: "merge_portal",
+  version: 1,
+  viewUrl: "/shopeepay/reports/report-routing-2026-w21"
+};
+
+describe("Topic Domain knowledge helpers", () => {
+  it("builds stable Domain Git repo metadata from Product line and Domain keys", () => {
+    const config = buildDomainKnowledgeRepoConfig({
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      domainName: "Payment Processing",
+      ownerEmail: "Jenson@shopee.com"
+    });
+
+    expect(domainKnowledgeRepoName("shopeepay", "payment-processing")).toBe(
+      "topic-knowledge-shopeepay-payment-processing"
+    );
+    expect(config).toMatchObject({
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      repoName: "topic-knowledge-shopeepay-payment-processing",
+      defaultBranch: "main",
+      ownerEmail: "Jenson@shopee.com"
+    });
+    expect(config.repoUrl).toContain("topic-knowledge-shopeepay-payment-processing");
+  });
+
+  it("maps Topic and subtopic keys into Domain repo directories", () => {
+    expect(topicKnowledgeBasePath(domain)).toBe("topics/payment-processing");
+    expect(topicKnowledgeBasePath(topic)).toBe("topics/payment-processing/subtopics/routing");
+    expect(buildTopicCurrentMemoryPaths(topic.key)).toEqual({
+      memoryPath: "topics/payment-processing/subtopics/routing/current/memory.md",
+      aiMemoryPath: "topics/payment-processing/subtopics/routing/current/ai-memory.json",
+      snapshotManifestPath: "topics/payment-processing/subtopics/routing/current/snapshot-manifest.json"
+    });
+  });
+
+  it("creates weekly report artifact paths without raw signal paths", () => {
+    expect(buildReportArtifactPaths(publishedReport)).toEqual({
+      reportMarkdownPath: "topics/payment-processing/subtopics/routing/history/2026-W21/report.md",
+      reportManifestPath: "topics/payment-processing/subtopics/routing/history/2026-W21/report-manifest.json",
+      weeklyIndexPath: "weekly-index/2026-W21.md"
+    });
+  });
+
+  it("creates queued Git submit tasks for report publish without blocking publish success", () => {
+    const task = createGitSubmitTask({
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      topicKey: "payment-processing.routing",
+      taskType: "git_submit_report",
+      targetRepo: "git@gitlab.shopee.io:topic-knowledge-shopeepay-payment-processing.git",
+      targetPaths: Object.values(buildReportArtifactPaths(publishedReport)),
+      sourceObjectType: "published_report",
+      sourceObjectId: publishedReport.id,
+      sourceRevisionId: "v1",
+      requestedBy: "mina@shopee.com",
+      now: "2026-05-24T10:05:01.000Z"
+    });
+
+    expect(task).toMatchObject({
+      status: "queued",
+      taskType: "git_submit_report",
+      sourceObjectType: "published_report",
+      sourceObjectId: publishedReport.id,
+      requestedBy: "mina@shopee.com"
+    });
+    expect(task.targetPaths).not.toContain("signals");
+    expect(isGitSubmitTerminal(task)).toBe(false);
+  });
+});
