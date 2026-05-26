@@ -38,6 +38,7 @@ import {
   compiledReports,
   feedbacks,
   gitSubmitTasks,
+  knowledgeDistillationSessions,
   productLines,
   publishedReports,
   pushes,
@@ -53,6 +54,11 @@ import {
   type TFunction
 } from "./i18n";
 import { recordPortalEvent } from "./portal-events";
+import {
+  approveKnowledgeCardAsTopicMemory,
+  createKnowledgeDistillationSession,
+  nominateKnowledgeCardToDomain
+} from "./topic-knowledge";
 import {
   canReviseContribution,
   canUseDirectSignalEdit,
@@ -99,11 +105,12 @@ import {
 import type {
   Feedback,
   GitSubmitTask,
+  KnowledgeDistillationSession,
   PublishedReport,
+  ProductLine,
   Push,
   SignalKind,
   TopicCadence,
-  ProductLine,
   TopicGroup,
   TopicLifecycleStatus,
   TopicLevel,
@@ -184,6 +191,9 @@ export function App() {
   const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
   const [portalPublishedReports] = useState<PublishedReport[]>(() => publishedReports);
   const [portalGitSubmitTasks, setPortalGitSubmitTasks] = useState<GitSubmitTask[]>(() => gitSubmitTasks);
+  const [portalDistillationSessions, setPortalDistillationSessions] = useState<KnowledgeDistillationSession[]>(
+    () => knowledgeDistillationSessions
+  );
   const [knowledgeAuditNotice, setKnowledgeAuditNotice] = useState("");
   const [selectedTopicKey, setSelectedTopicKey] = useState(
     () => productLines.find((line) => line.key === productLineKeyFromPath(window.location.pathname))?.defaultTopicKey ?? "growth.checkout"
@@ -428,10 +438,61 @@ export function App() {
   }
 
   function openKnowledgeDistillation(topicKey: string) {
+    const topic = topicGroups.find((candidate) => candidate.key === topicKey);
+    const existing = portalDistillationSessions.find(
+      (session) => session.topicKey === topicKey && session.status !== "completed"
+    );
+
+    if (!existing && topic) {
+      const session = createKnowledgeDistillationSession({
+        productLineKey: topic.productLineKey,
+        domainKey: domainKeyForGroup(topic, topicGroups),
+        topicKey,
+        startedBy: authUser?.email ?? "mock-user@shopee.com",
+        sourceReports: portalPublishedReports.filter((report) => report.topicKey === topicKey && report.status === "published"),
+        sourceSignals: portalPushes.filter((push) => push.topicKey === topicKey),
+        sourceFeedback: portalFeedbacks.filter((feedback) => feedback.targetTopicKey === topicKey),
+        currentMemoryMarkdown: "",
+        now: new Date().toISOString()
+      });
+      setPortalDistillationSessions((sessions) => [session, ...sessions]);
+    }
+
     setSelectedTopicKey(topicKey);
     setSelectedReportTopicKey(topicKey);
     setReportViewMode("topic");
     openSurface("knowledgeAudit");
+  }
+
+  function updateKnowledgeCardMarkdown(cardId: string, markdown: string) {
+    setPortalDistillationSessions((sessions) =>
+      sessions.map((session) => ({
+        ...session,
+        cards: session.cards.map((card) => (card.id === cardId ? { ...card, editedMarkdown: markdown } : card))
+      }))
+    );
+  }
+
+  function approveTopicMemoryCard(cardId: string) {
+    setPortalDistillationSessions((sessions) =>
+      sessions.map((session) => ({
+        ...session,
+        cards: session.cards.map((card) =>
+          card.id === cardId ? approveKnowledgeCardAsTopicMemory(card, card.editedMarkdown, new Date().toISOString()) : card
+        )
+      }))
+    );
+  }
+
+  function nominateDomainMemoryCard(cardId: string) {
+    setPortalDistillationSessions((sessions) =>
+      sessions.map((session) => ({
+        ...session,
+        cards: session.cards.flatMap((card) =>
+          card.id === cardId ? [card, nominateKnowledgeCardToDomain(card, new Date().toISOString())] : [card]
+        )
+      }))
+    );
   }
 
   function retryGitSubmitTask(taskId: string) {
@@ -751,7 +812,11 @@ export function App() {
         />
       ) : surface === "knowledgeAudit" ? (
         <KnowledgeAuditSurface
+          distillationSessions={portalDistillationSessions.filter((session) => session.topicKey === selectedTopicKey)}
           notice={knowledgeAuditNotice}
+          onApproveTopicMemoryCard={approveTopicMemoryCard}
+          onKnowledgeCardMarkdownChange={updateKnowledgeCardMarkdown}
+          onNominateDomainMemoryCard={nominateDomainMemoryCard}
           onRetryGitSubmitTask={retryGitSubmitTask}
           tasks={portalGitSubmitTasks}
           t={t}
@@ -3419,16 +3484,26 @@ function ReportGitSyncStatus({
 }
 
 function KnowledgeAuditSurface({
+  distillationSessions,
   notice,
+  onApproveTopicMemoryCard,
+  onKnowledgeCardMarkdownChange,
+  onNominateDomainMemoryCard,
   onRetryGitSubmitTask,
   tasks,
   t
 }: {
+  distillationSessions: KnowledgeDistillationSession[];
   notice: string;
+  onApproveTopicMemoryCard: (cardId: string) => void;
+  onKnowledgeCardMarkdownChange: (cardId: string, markdown: string) => void;
+  onNominateDomainMemoryCard: (cardId: string) => void;
   onRetryGitSubmitTask: (taskId: string) => void;
   tasks: GitSubmitTask[];
   t: TFunction;
 }) {
+  const knowledgeCards = distillationSessions.flatMap((session) => session.cards);
+
   return (
     <section className="knowledge-audit-surface" aria-label={t("surface.knowledgeAudit.title")}>
       <div className="knowledge-audit-header">
@@ -3460,6 +3535,42 @@ function KnowledgeAuditSurface({
             </span>
           </div>
         ))}
+      </div>
+      <div className="knowledge-card-list">
+        <h3>{t("knowledge.cards.title")}</h3>
+        {knowledgeCards.length === 0 ? (
+          <div className="empty-state compact">{t("knowledge.cards.empty")}</div>
+        ) : (
+          knowledgeCards.map((card) => (
+            <article className="knowledge-card" key={card.id}>
+              <p className="eyebrow">knowledge card</p>
+              <div className="knowledge-card-head">
+                <div>
+                  <h4>{card.title}</h4>
+                  <p>{card.summary}</p>
+                </div>
+                <span className={`knowledge-card-status ${card.status}`}>{card.status}</span>
+              </div>
+              <textarea
+                aria-label={t("knowledge.cards.editMarkdown")}
+                value={card.editedMarkdown}
+                onChange={(event) => onKnowledgeCardMarkdownChange(card.id, event.target.value)}
+              />
+              <div className="knowledge-card-meta">
+                <span>{card.confidence}</span>
+                <code>{card.suggestedTargetPath}</code>
+              </div>
+              <div className="knowledge-card-actions">
+                <button className="secondary-button" type="button" onClick={() => onApproveTopicMemoryCard(card.id)}>
+                  {t("knowledge.cards.approveTopic")}
+                </button>
+                <button className="secondary-button" type="button" onClick={() => onNominateDomainMemoryCard(card.id)}>
+                  {t("knowledge.cards.nominateDomain")}
+                </button>
+              </div>
+            </article>
+          ))
+        )}
       </div>
     </section>
   );

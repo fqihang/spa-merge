@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  approveKnowledgeCardAsTopicMemory,
   buildDomainKnowledgeRepoConfig,
   buildReportArtifactPaths,
   buildTopicCurrentMemoryPaths,
+  createKnowledgeDistillationSession,
   createGitSubmitTask,
   domainKnowledgeRepoName,
   isGitSubmitTerminal,
+  nominateKnowledgeCardToDomain,
   renderPublishedReportManifest,
   renderPublishedReportMarkdown,
   renderWeeklyIndexMarkdown,
@@ -192,5 +195,59 @@ describe("published report Git artifacts", () => {
     expect(markdown).toContain("# Weekly Index 2026-W21");
     expect(markdown).toContain("| payment-processing.routing | Routing Reliability Weekly Report |");
     expect(markdown).toContain("/shopeepay/reports/report-routing-2026-w21");
+  });
+});
+
+describe("manual knowledge distillation", () => {
+  it("creates evidence-backed cards only when a PIC starts a session", () => {
+    const session = createKnowledgeDistillationSession({
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      topicKey: "payment-processing.routing",
+      startedBy: "mina@shopee.com",
+      sourceReports: [publishedReport],
+      sourceSignals: [],
+      sourceFeedback: [],
+      currentMemoryMarkdown: "Retry stability is a recurring concern.",
+      now: "2026-05-24T10:10:00.000Z"
+    });
+
+    expect(session.status).toBe("ready_for_pic");
+    expect(session.cards).toHaveLength(1);
+    expect(session.cards[0]).toMatchObject({
+      scope: "topic_memory",
+      confidence: "medium",
+      suggestedTargetPath: "topics/payment-processing/subtopics/routing/current/memory.md"
+    });
+    expect(session.cards[0].evidenceRefs[0]).toMatchObject({
+      sourceType: "report",
+      sourceId: publishedReport.id
+    });
+  });
+
+  it("lets PIC approve Topic memory and nominate Domain candidates without direct Git write", () => {
+    const session = createKnowledgeDistillationSession({
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      topicKey: "payment-processing.routing",
+      startedBy: "mina@shopee.com",
+      sourceReports: [publishedReport],
+      sourceSignals: [],
+      sourceFeedback: [],
+      currentMemoryMarkdown: "",
+      now: "2026-05-24T10:10:00.000Z"
+    });
+
+    const approved = approveKnowledgeCardAsTopicMemory(
+      session.cards[0],
+      "## Edited memory\n\nKeep retry context visible."
+    );
+    const nominated = nominateKnowledgeCardToDomain(approved);
+
+    expect(approved.status).toBe("approved_topic_memory");
+    expect(approved.editedMarkdown).toContain("Keep retry context visible");
+    expect(nominated.status).toBe("nominated_domain_memory");
+    expect(nominated.scope).toBe("domain_candidate");
+    expect(nominated.suggestedTargetPath).toBe("domain-memory/current.md");
   });
 });

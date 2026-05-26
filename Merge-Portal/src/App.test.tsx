@@ -461,6 +461,19 @@ describe("Merge Portal App", () => {
     expect(await screen.findByText("Payment Processing Weekly Report")).toBeInTheDocument();
   });
 
+  it("starts manual Topic knowledge distillation from the report prompt", async () => {
+    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
+
+    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
+    await user.click(startButtons[0]);
+
+    expect(await screen.findByRole("heading", { level: 1, name: "Knowledge Audit" })).toBeInTheDocument();
+    expect(screen.getByText(/knowledge experience cards/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Payment Processing Weekly Report knowledge card/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "Approve as Topic memory" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nominate to Domain memory" })).toBeInTheDocument();
+  });
+
   it("opens Docs as a product-line documentation directory with skill creation blueprints", async () => {
     const { user } = renderPortal();
 

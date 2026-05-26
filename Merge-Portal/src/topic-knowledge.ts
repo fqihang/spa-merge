@@ -1,9 +1,13 @@
 import type {
   DomainKnowledgeRepoConfig,
+  Feedback,
   GitSubmitTask,
   GitSubmitTaskStatus,
   GitSubmitTaskType,
+  KnowledgeDistillationSession,
+  KnowledgeExperienceCard,
   PublishedReport,
+  Push,
   TopicGroup
 } from "./types";
 
@@ -229,12 +233,127 @@ export function renderWeeklyIndexMarkdown(periodLabel: string, reports: Publishe
   ].join("\n");
 }
 
+type DistillationInput = {
+  productLineKey: string;
+  domainKey: string;
+  topicKey: string;
+  startedBy: string;
+  sourceReports: PublishedReport[];
+  sourceSignals: Push[];
+  sourceFeedback: Feedback[];
+  currentMemoryMarkdown: string;
+  now: string;
+};
+
+export function createKnowledgeDistillationSession(input: DistillationInput): KnowledgeDistillationSession {
+  const primaryReport = input.sourceReports[0];
+  const sessionId = `knowledge-session-${hashId(`${input.topicKey}-${input.startedBy}-${input.now}`)}`;
+  const evidenceRefs = [
+    ...input.sourceReports.slice(0, 3).map((report) => ({
+      sourceType: "report" as const,
+      sourceId: report.id,
+      sourceRevisionId: `v${report.version}`,
+      quoteOrSummary: firstMeaningfulLine(report.markdownSource) ?? report.title
+    })),
+    ...input.sourceSignals.slice(0, 3).map((signal) => {
+      const latestRevision = signal.revisions[signal.revisions.length - 1];
+      return {
+        sourceType: "signal" as const,
+        sourceId: signal.id,
+        sourceRevisionId: latestRevision?.id,
+        quoteOrSummary: signal.title
+      };
+    }),
+    ...input.sourceFeedback.slice(0, 3).map((feedback) => ({
+      sourceType: "feedback" as const,
+      sourceId: feedback.id,
+      sourceRevisionId: feedback.targetRevisionId,
+      quoteOrSummary: feedback.body
+    }))
+  ];
+
+  const title = primaryReport == null ? "Topic operating lesson" : `${primaryReport.title} knowledge card`;
+  const summary =
+    primaryReport == null
+      ? "PIC started a knowledge distillation session from current Topic material."
+      : `Distilled from ${primaryReport.periodLabel}: ${primaryReport.title}.`;
+  const reusableLesson =
+    input.currentMemoryMarkdown.trim().length > 0
+      ? input.currentMemoryMarkdown.trim()
+      : "Capture the reusable product lesson from the published report.";
+
+  const card: KnowledgeExperienceCard = {
+    id: `knowledge-card-${hashId(`${input.topicKey}-${input.now}`)}`,
+    sessionId,
+    title,
+    scope: "topic_memory",
+    summary,
+    reusableLesson:
+      input.currentMemoryMarkdown.trim().length > 0
+        ? `Preserve existing memory and add the new weekly learning: ${input.currentMemoryMarkdown.trim()}`
+        : "Capture the reusable product lesson from the published report and supporting Topic evidence.",
+    evidenceRefs,
+    confidence: evidenceRefs.length >= 2 ? "high" : "medium",
+    conflictsOrOpenQuestions: [],
+    suggestedTargetPath: buildTopicCurrentMemoryPaths(input.topicKey).memoryPath,
+    status: "draft",
+    editedMarkdown: [`# ${title}`, "", `Summary: ${summary}`, "", `Reusable lesson: ${reusableLesson}`, ""].join("\n"),
+    updatedAt: input.now
+  };
+
+  return {
+    id: sessionId,
+    productLineKey: input.productLineKey,
+    domainKey: input.domainKey,
+    topicKey: input.topicKey,
+    startedBy: input.startedBy,
+    startedAt: input.now,
+    sourceReportIds: input.sourceReports.map((report) => report.id),
+    sourceSignalIds: input.sourceSignals.map((signal) => signal.id),
+    sourceFeedbackIds: input.sourceFeedback.map((feedback) => feedback.id),
+    status: "ready_for_pic",
+    cards: [card],
+    promptConfigId: "topic-knowledge-distillation-v0"
+  };
+}
+
+export function approveKnowledgeCardAsTopicMemory(
+  card: KnowledgeExperienceCard,
+  editedMarkdown: string,
+  now = "2026-05-26T00:00:00.000Z"
+): KnowledgeExperienceCard {
+  return {
+    ...card,
+    status: "approved_topic_memory",
+    editedMarkdown,
+    updatedAt: now
+  };
+}
+
+export function nominateKnowledgeCardToDomain(
+  card: KnowledgeExperienceCard,
+  now = "2026-05-26T00:00:00.000Z"
+): KnowledgeExperienceCard {
+  return {
+    ...card,
+    id: `${card.id}-domain-candidate`,
+    scope: "domain_candidate",
+    status: "nominated_domain_memory",
+    suggestedTargetPath: "domain-memory/current.md",
+    updatedAt: now
+  };
+}
+
 function slug(value: string): string {
   return value
     .trim()
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
+}
+
+function firstMeaningfulLine(markdown: string): string | undefined {
+  return markdown.split("\n").find((line) => line.trim().length > 0)?.trim();
 }
 
 function slugPeriod(value: string): string {

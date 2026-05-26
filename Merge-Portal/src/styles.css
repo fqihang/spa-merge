@@ -1585,6 +1585,73 @@ select.metric-cell-input[multiple] {
   white-space: pre-wrap;
 }
 
+.knowledge-card-list {
+  display: grid;
+  gap: 12px;
+}
+
+.knowledge-card-list h3 {
+  margin: 0;
+}
+
+.knowledge-card {
+  background: #ffffff;
+  border: 1px solid #d7e0ee;
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+}
+
+.knowledge-card h4,
+.knowledge-card p {
+  margin: 0;
+}
+
+.knowledge-card-head {
+  align-items: start;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.knowledge-card-status {
+  background: #eef4ff;
+  border: 1px solid #c7dbff;
+  border-radius: 999px;
+  color: #1d4ed8;
+  font-size: 11px;
+  font-weight: 900;
+  padding: 5px 8px;
+  white-space: nowrap;
+}
+
+.knowledge-card textarea {
+  border: 1px solid #d7e0ee;
+  border-radius: 8px;
+  color: #1f2937;
+  font: inherit;
+  min-height: 140px;
+  padding: 12px;
+  resize: vertical;
+}
+
+.knowledge-card-meta {
+  align-items: center;
+  color: #64748b;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.knowledge-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .topic-report-summary {
   align-items: center;
   background: #f7f9fc;
