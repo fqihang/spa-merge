@@ -50,7 +50,10 @@ describe("artifact proposal service", () => {
     const nextMeta = applyArtifactProposal(metaWithProposal, proposal.id);
 
     expect(listArtifactProposals(nextMeta)[0]?.status).toBe("applied");
-    expect(nextMeta?.artifact_rich_body).toEqual(proposal.suggested_body);
+    expect(nextMeta?.artifact_rich_body).toMatchObject({
+      ...proposal.suggested_body,
+      updated_at: expect.any(String)
+    });
   });
 
   it("applies a human-edited proposal comment into the rich body reason", () => {
