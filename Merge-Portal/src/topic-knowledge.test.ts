@@ -132,6 +132,29 @@ describe("Topic Domain knowledge helpers", () => {
     expect(task.targetPaths).not.toContain("signals");
     expect(isGitSubmitTerminal(task)).toBe(false);
   });
+
+  it("drops raw signal export paths from queued Git submit tasks", () => {
+    const reportPaths = Object.values(buildReportArtifactPaths(publishedReport));
+    const task = createGitSubmitTask({
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      topicKey: "payment-processing.routing",
+      taskType: "git_submit_report",
+      targetRepo: "git@gitlab.shopee.io:topic-knowledge-shopeepay-payment-processing.git",
+      targetPaths: [
+        ...reportPaths,
+        "topics/payment-processing/subtopics/routing/signals/raw-signals.json",
+        "signals/payment-processing.routing/raw.ndjson"
+      ],
+      sourceObjectType: "published_report",
+      sourceObjectId: publishedReport.id,
+      sourceRevisionId: "v1",
+      requestedBy: "mina@shopee.com",
+      now: "2026-05-24T10:05:01.000Z"
+    });
+
+    expect(task.targetPaths).toEqual(reportPaths);
+  });
 });
 
 describe("published report Git artifacts", () => {

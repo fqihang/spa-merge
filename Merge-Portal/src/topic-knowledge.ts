@@ -117,7 +117,7 @@ export function createGitSubmitTask(input: GitTaskInput): GitSubmitTask {
     taskType: input.taskType,
     status: "queued",
     targetRepo: input.targetRepo,
-    targetPaths: input.targetPaths,
+    targetPaths: sanitizeTargetPaths(input.targetPaths),
     sourceObjectType: input.sourceObjectType,
     sourceObjectId: input.sourceObjectId,
     sourceRevisionId: input.sourceRevisionId,
@@ -239,6 +239,14 @@ function slug(value: string): string {
 
 function slugPeriod(value: string): string {
   return value.trim().replace(/[^0-9A-Za-z-]+/g, "-");
+}
+
+function sanitizeTargetPaths(paths: string[]): string[] {
+  return paths.filter((path) => !isRawSignalExportPath(path));
+}
+
+function isRawSignalExportPath(path: string): boolean {
+  return path.startsWith("signals/") || path.includes("/signals/");
 }
 
 function hashId(value: string): string {
