@@ -2,8 +2,9 @@ import { Archive, BrainCircuit, Loader2, Save, Tags } from "lucide-react";
 import { useEffect, useState } from "react";
 import { leadStatuses } from "../../../shared/types";
 import { ArtifactTracePanel, LeadImagePreview, SystemDetails } from "../artifacts";
+import { deriveActionRunButtonState } from "../agent/use-action-run-state";
 import type { Translator } from "../../i18n";
-import type { Lead, MemoryEntry, Thread } from "../../types";
+import type { ActionRun, Lead, MemoryEntry, Thread } from "../../types";
 import { formatFullDate, leadStatusLabel } from "../../utils/display";
 import { evidenceEntryMatchesLead, inferLeadArtifactReason } from "../../utils/lead-utils";
 
@@ -15,6 +16,7 @@ export function LeadPanel({
   onSave,
   onArchive,
   onProcess,
+  actionRun,
   apiBase,
   t
 }: {
@@ -25,6 +27,7 @@ export function LeadPanel({
   onSave: (lead: Lead) => Promise<void>;
   onArchive: (lead: Lead) => Promise<void>;
   onProcess: (lead: Lead) => Promise<void>;
+  actionRun?: ActionRun;
   apiBase: string;
   t: Translator;
 }) {
@@ -37,6 +40,7 @@ export function LeadPanel({
   const activeThreads = threads.filter((thread) => thread.status !== "archived");
   const evidenceEntries = entries.filter((entry) => evidenceEntryMatchesLead(entry, draft));
   const artifactReason = inferLeadArtifactReason(draft, activeThreads, evidenceEntries);
+  const runTriageState = deriveActionRunButtonState(actionRun, t("common.runTriage"));
 
   return (
     <form
@@ -52,9 +56,9 @@ export function LeadPanel({
           <h2>{draft.summary || t("common.untitledLead")}</h2>
         </div>
         <div className="detail-actions">
-          <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
-            <BrainCircuit size={16} />
-            <span>{t("common.runPipeline")}</span>
+          <button className="mini-button" disabled={disabled || runTriageState.disabled} type="button" onClick={() => void onProcess(draft)}>
+            {runTriageState.spinning ? <Loader2 size={16} className="spin" /> : <BrainCircuit size={16} />}
+            <span>{runTriageState.label}</span>
           </button>
           <button className="primary-button" disabled={disabled} type="submit">
             {disabled ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
@@ -81,9 +85,9 @@ export function LeadPanel({
       <LeadImagePreview apiBase={apiBase} lead={draft} mode="detail" />
 
       <div className="action-grid">
-        <button className="mini-button" disabled={disabled} type="button" onClick={() => void onProcess(draft)}>
-          <Tags size={16} />
-          <span>{t("common.runTriage")}</span>
+        <button className="mini-button" disabled={disabled || runTriageState.disabled} type="button" onClick={() => void onProcess(draft)}>
+          {runTriageState.spinning ? <Loader2 size={16} className="spin" /> : <Tags size={16} />}
+          <span>{runTriageState.label}</span>
         </button>
         <button className="mini-button" disabled={disabled} type="button" onClick={() => void onArchive(draft)}>
           <Archive size={16} />

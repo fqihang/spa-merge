@@ -38,6 +38,7 @@ import {
   getApiBase,
   loadEntries,
   loadArchiveRecords,
+  loadBrainRuns,
   loadLeads,
   loadProductSettings,
   loadProjects,
@@ -56,6 +57,7 @@ import {
 import type {
   ArchiveObjectType,
   ArchiveRecord,
+  ActionRun,
   EntryStatus,
   EntryType,
   Lead,
@@ -101,6 +103,7 @@ import {
   usePreferredLanguage
 } from "./i18n";
 import { shouldShowLeadInActiveInbox } from "./inbox-filters";
+import { findActiveActionRun } from "./features/agent/use-action-run-state";
 
 import type {
   ViewKey,
@@ -218,6 +221,7 @@ function MainApp() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [whiteboards, setWhiteboards] = useState<Whiteboard[]>([]);
   const [archiveRecords, setArchiveRecords] = useState<ArchiveRecord[]>([]);
+  const [actionRuns, setActionRuns] = useState<ActionRun[]>([]);
   const [productSettings, setProductSettings] = useState<ProductSettings>({
     auto_compile_new_leads: false,
     archive_vault_path: "",
@@ -255,14 +259,15 @@ function MainApp() {
     setLoading(true);
     setError(undefined);
     try {
-      const [nextEntries, nextLeads, nextThreads, nextProjects, nextWhiteboards, nextArchiveRecords, nextProductSettings] = await Promise.all([
+      const [nextEntries, nextLeads, nextThreads, nextProjects, nextWhiteboards, nextArchiveRecords, nextProductSettings, nextBrainRuns] = await Promise.all([
         loadEntries(),
         loadLeads(),
         loadThreads(),
         loadProjects(),
         loadWhiteboards(),
         loadArchiveRecords(),
-        loadProductSettings()
+        loadProductSettings(),
+        loadBrainRuns({ limit: 100 })
       ]);
       setEntries(nextEntries);
       setLeads(nextLeads);
@@ -270,6 +275,7 @@ function MainApp() {
       setProjects(nextProjects);
       setWhiteboards(nextWhiteboards);
       setArchiveRecords(nextArchiveRecords);
+      setActionRuns(nextBrainRuns.runs);
       setProductSettings(nextProductSettings);
       setArchiveVaultDraft(nextProductSettings.archive_vault_path);
       setSelectedId((current) => current ?? nextEntries[0]?.id);
@@ -511,6 +517,7 @@ function MainApp() {
   const selectedEntry = filteredEntries.find((entry) => entry.id === selectedId) ?? filteredEntries[0];
   const selectedProject = realProjects.find((project) => project.id === selectedProjectId);
   const selectedLead = filteredLeads.find((lead) => lead.id === selectedLeadId) ?? filteredLeads[0];
+  const selectedLeadActionRun = selectedLead ? findActiveActionRun(actionRuns, "lead.compile", `lead:${selectedLead.id}`) : undefined;
   const selectedThread = filteredThreads.find((thread) => thread.id === selectedThreadId) ?? filteredThreads[0];
   const selectedWhiteboard = whiteboards.find((board) => board.id === selectedWhiteboardId) ?? whiteboards[0];
   const selectedArchiveRecord = filteredArchiveRecords.find((record) => record.id === selectedArchiveRecordId) ?? filteredArchiveRecords[0];
@@ -1241,6 +1248,7 @@ function MainApp() {
                 onSave={handleSaveLead}
                 onArchive={(lead) => handleArchiveObject("lead", lead.id)}
                 onProcess={handleProcessLead}
+                actionRun={selectedLeadActionRun}
                 apiBase={apiBase}
                 t={t}
               />
