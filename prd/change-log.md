@@ -2,6 +2,7 @@
 
 ## 2026-05-26
 
+- Approved the Metrics A2 Admin Workbench design: Metric Sets use a left selector, center L1/L2/L3 hierarchy tree, and right Metric Meta Drawer; Access Keys remain an independent tab; API/MCP uses access-key identity plus Metric Meta ACL; Metric View owns current values; Audit Log shows action metadata without exposing before/after values.
 - Approved the Topic Report Composer direction: Topic should be an output workbench, not a generic knowledge vault or another Inbox. The core flow is latest Topic signals -> user-selected report source set -> freeform report focus notes -> AI + human co-edited draft -> explicit save/submit/push.
 - Set the default Topic signal lane behavior: show latest 50 signals sorted by time descending, 10 per page, with checkboxes for source selection. Do not AI-rank by default, and remove redundant global `Select high value` / `Open source` actions.
 - Added manual `AI highlight` behavior for Topic reporting: only run on user action, use Topic knowledge and previous report context to temporarily rank/annotate the latest 50 signals, keep notes under 25 words or equivalent concise Chinese length, and never auto-select, mutate, or push source signals.

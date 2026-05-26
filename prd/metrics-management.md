@@ -40,7 +40,7 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 
 1. 建立独立于 Topic 的指标管理模块，使产品线可以先运行指标驱动模式。
 2. 让指标定义、当前值、层级、权限和更新历史有一个可信源。
-3. 让指标集维护以表格优先方式完成，支持整体查看和批量式编辑，而不是一条一条进入详情页。
+3. 让指标集维护以结构优先方式完成：左侧选择指标集，中间维护 L1/L2/L3 树，右侧 Metric Meta Drawer 编辑指标定义和权限，避免一条一条跳转详情页。
 4. 建立 email + access key 的鉴权方式，为 Codex、Merge Portal 和未来 agent skill 提供安全 API。
 
 ### Success Metrics
@@ -48,7 +48,7 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 | Metric | Current Baseline | Target | Timeline |
 |--------|------------------|--------|----------|
 | 指标集创建完成时间 | 依赖人工表格整理，无统一入口 | super admin 可在 10 分钟内创建指标集并指定 admin | V0 |
-| 指标集维护效率 | 逐条编辑或散落表格 | admin 可在一个表格界面完成 L1/L2/L3 调整并一次保存 | V0 |
+| 指标集维护效率 | 逐条编辑或散落表格 | admin 可在一个 tree + drawer 工作台完成 L1/L2/L3 调整、指标定义和权限维护 | V0 |
 | 指标审计覆盖率 | 无统一审计 | 100% 定义、值、权限、层级写操作产生 Metric Update | V0 |
 | 权限/API 安全覆盖 | 无统一指标 API 权限 | 100% API 请求通过 key scope + metric ACL 双重校验 | V0 |
 | Demo 可体验度 | 无指标产品体验 | ShopeePay demo 指标集可浏览层级和定义、新增行、新建指标集、查看指标值、查看 Audit Log、管理 key | V0 |
@@ -80,7 +80,7 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 
 - Standalone Metrics Management module and first-level product entry.
 - Same-page Metric Set and Metric definition editor.
-- Metric Set list and table-first Metric Set editor.
+- Metric Set list and A2 tree + Metric Meta Drawer editor.
 - L1 / L2 / L3 hierarchy management.
 - Metric definition fields: name, natural-language口径, SQL口径, value type, Domain, read-only ACL, read/write ACL.
 - Separate Metric View page for current value reading and authorized direct editing.
@@ -144,15 +144,17 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 #### Metric Set Admin Workbench
 
 - FR-16: Metrics must default to a Metric Set Admin workbench, not a documentation landing page.
-- FR-17: The Metric Set editor must use a tree-table layout so admins can maintain the whole hierarchy while editing.
+- FR-17: The Metric Set editor must use the approved A2 `Tree + Metric Meta Drawer` layout so admins can maintain hierarchy and edit selected Metric metadata without losing context.
 - FR-17a: The visible Metric Set hierarchy should expose only L1/L2/L3. Business Direction must not appear as a separate editable layer in the normal admin UI.
 - FR-17b: The expanded Metric meta editor must only show Metric-owned base metadata: metric name, key, value type, associated Domains, read-only people, read/write people, natural-language definition, SQL definition, updated time, and row actions. Business direction must not be prefixed into `Metric.definition_text`.
 - FR-17c: Metric Meta editing must not include Access Key creation/management or current-value editing.
-- FR-17d: A right-side Save Requirements panel may show concrete save blockers such as missing metric name, missing associated Domain, missing read/write person, invalid hierarchy placement, and audit coverage.
-- FR-18: The table must not include a current-value column or inline value editing; Metric Set editing belongs to hierarchy and definition management, while current values belong to Metric detail/value update surfaces.
-- FR-19: The table must support adding metric rows.
-- FR-20: The table must support search/filter.
-- FR-21: Each metric row must have an explicit save icon and delete icon.
+- FR-17d: Save requirements and validation blockers should live inside the Metric Meta Drawer near the Save action, not as a separate generic status panel.
+- FR-17e: The center hierarchy tree should show concise scan columns only: metric hierarchy, associated Domain summary, permission summary, and validity/status.
+- FR-17f: The center hierarchy tree must not become a full spreadsheet. Long fields, ACL editing, SQL, natural-language definition, save, and delete belong in the Metric Meta Drawer.
+- FR-18: The hierarchy tree must not include a current-value column or inline value editing; Metric Set editing belongs to hierarchy and definition management, while current values belong to Metric View.
+- FR-19: The hierarchy tree must support adding L1 metrics and child metrics.
+- FR-20: The hierarchy tree must support search/filter.
+- FR-21: Each selected metric must expose explicit save and delete actions in the Metric Meta Drawer.
 - FR-22: Row save must validate required fields: metric name, read/write ACL, valid hierarchy levels, and at least one configured Domain.
 - FR-22a: Hierarchy validation must allow lower levels to be blank only after higher levels are present: L1 may stand alone; L2 requires L1; L3 requires both L1 and L2.
 - FR-22b: Domain must be selected from the Product line Domain registry configured by Merge Portal / Organization setup, and multiple Domains must be stored as JSON.
@@ -187,7 +189,7 @@ The first screen of Metrics Management must look and behave like an operational 
 
 Primary surfaces:
 
-- `Metric Sets`: default entry; Metric Set Admin workbench with L1/L2/L3 tree-table and selected Metric Meta editor.
+- `Metric Sets`: default entry; A2 workbench with left Metric Set selector, center L1/L2/L3 tree, and right Metric Meta Drawer.
 - `Metric View`: permission-aware current value reader/editor.
 - `Access Keys`: employee-owned key management for API/agent access.
 - `Audit Log`: update action history for manual, API, MCP, and agent-skill changes.
@@ -195,10 +197,10 @@ Primary surfaces:
 
 Key UX decisions:
 
-- The hierarchy table is the primary surface.
+- The hierarchy tree is the primary surface.
 - Business Direction is not a normal editable UI layer; the user-facing hierarchy is L1/L2/L3.
 - Create Metric Set and add metric row are compact toolbar actions.
-- Metric Meta can exist as a side panel or detail section, but should not repeat editable hierarchy fields or include Access Key management.
+- Metric Meta should be a focused drawer and should not repeat editable hierarchy fields or include Access Key management.
 - Users should always see whether they are editing an owned/administered set and whether changes are saved.
 
 ### Testing Requirements
@@ -288,7 +290,7 @@ API capabilities:
 | Milestone | Description | Target Date |
 |-----------|-------------|-------------|
 | M1 PRD and model lock | Align on Metric, MetricUpdate, MetricSet, MetricSetItem, ACL, and key auth model. | 2026-05-24 |
-| M2 V0 local product experience | Metric Sets, table editor, Metric View, Access Keys, Audit Log, ShopeePay demo dataset. | V0 |
+| M2 V0 local product experience | Metric Sets, A2 tree + drawer editor, Metric View, Access Keys, Audit Log, ShopeePay demo dataset. | V0 |
 | M3 API and auth hardening | Key registration/revoke, scoped API auth, ACL enforcement, audit coverage. | V0+ |
 | M4 Merge Portal integration | Merge Portal reads metric references and Metric Sets through API. | V1 |
 | M5 Organization module extraction | Product line, Domain, admin, PIC, email identity, permissions become shared. | V1 |
@@ -314,6 +316,7 @@ API capabilities:
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
+| 1.7 | 2026-05-26 | Codex | Approved the A2 Tree + Metric Meta Drawer product design: left Metric Set selector, center L1/L2/L3 hierarchy tree, right Metric Meta Drawer, independent Access Keys, separate Metric View, and Audit Log without before/after value display. |
 | 1.6 | 2026-05-25 | Codex | Implemented the SPA renderer workbench boundary and connected UI actor email to Metrics API permission headers so real Metric Set reads/writes follow the same session identity rule as the backend policy. |
 | 1.5 | 2026-05-25 | Codex | Added the approved Metric Set Admin workbench direction: Metrics defaults to a workbench for admins, normal hierarchy UI exposes only L1/L2/L3, Metric Meta excludes current values and Access Key management, and MCP/API uses access-key identity plus Metric people-list permission rather than a UI preview drawer. |
 | 1.4 | 2026-05-25 | Codex | Corrected the Metric meta card boundary: hierarchy fields and business direction remain Metric Set context, while the expanded Metric card focuses on Metric-owned metadata only; business direction no longer belongs inside definition text. |
