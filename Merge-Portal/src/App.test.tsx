@@ -243,6 +243,39 @@ describe("Merge Portal App", () => {
     expect(screen.queryByText("{not valid json")).not.toBeInTheDocument();
   });
 
+  it("merges stored Topic setup overrides with newer seeded Domains", async () => {
+    const storedPaymentProcessing = {
+      ...topicGroups.find((group) => group.key === "payment-processing"),
+      name: "Payment Processing Local Override"
+    };
+    window.localStorage.setItem("merge-portal.topicGroups.v1", JSON.stringify([storedPaymentProcessing]));
+
+    renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com", { preserveStorage: true });
+
+    expect(await screen.findByText("Payment Processing Local Override")).toBeInTheDocument();
+    expect(screen.getByText("Acquire Services")).toBeInTheDocument();
+  });
+
+  it("does not claim Topic setup was saved when browser persistence fails", async () => {
+    const originalSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function setItem(this: Storage, key: string, value: string) {
+      if (key === "merge-portal.topicGroups.v1") {
+        throw new DOMException("Quota exceeded", "QuotaExceededError");
+      }
+      return originalSetItem.call(this, key, value);
+    });
+    const { user } = renderPortal("/shopeepay/super-admin?mock=qihang.feng@shopee.com");
+
+    await user.click(getTopicSelectButton(/Payment Processing/));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+    await user.clear(getAdminTextInput("Name"));
+    await user.type(getAdminTextInput("Name"), "Payment Processing Risk Ops");
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+
+    expect(screen.getByText("Couldn't save Topic setup locally. Free browser storage or disable private browsing, then try again.")).toBeInTheDocument();
+    expect(screen.queryByText("Saved Topic Group settings")).not.toBeInTheDocument();
+  });
+
   it("defaults Product line super admin to Topic Review and can narrow to My Work", async () => {
     pushes.push(
       makePortalPush({ id: "push-jenson", sourceContributorKey: "jenson", sourceDisplayName: "Jenson" }),

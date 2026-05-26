@@ -21,7 +21,7 @@ import {
   Upload,
   UserCircle
 } from "lucide-react";
-import { useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type ChangeEvent, type CSSProperties, type SetStateAction } from "react";
 import {
   buildGoogleOAuthAuthorizationUrl,
   clearAuthSession,
@@ -130,6 +130,10 @@ type InboxTab = "reports" | "signals";
 type ReportViewMode = "recent" | "topic";
 
 const TOPIC_GROUPS_STORAGE_KEY = "merge-portal.topicGroups.v1";
+const TOPIC_GROUPS_STORAGE_VERSION = 1;
+
+type TopicGroupsPersistenceResult = { ok: true } | { ok: false; error: string };
+type TopicGroupsChangeHandler = (action: SetStateAction<TopicGroup[]>) => TopicGroupsPersistenceResult;
 
 const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
   idea: "push.kind.idea",
@@ -197,7 +201,7 @@ export function App() {
   });
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(
-    () => readStoredTopicGroups() ?? cloneTopicGroups(seedTopicGroups)
+    () => readStoredTopicGroups(seedTopicGroups) ?? cloneTopicGroups(seedTopicGroups)
   );
   const [portalPushes, setPortalPushes] = useState<Push[]>(pushes);
   const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
@@ -239,10 +243,6 @@ export function App() {
   }, []);
 
   useEffect(() => { persistLanguage(language); }, [language]);
-
-  useEffect(() => {
-    writeStoredTopicGroups(topicGroups);
-  }, [topicGroups]);
 
   const currentProductLine = productLines.find((line) => line.key === productLineKey) ?? productLines[0];
   const isCurrentProductLineSuperAdmin = isProductLineSuperAdmin(authUser, currentProductLine);
@@ -385,13 +385,15 @@ export function App() {
     setSelectedPushId(null);
   }, [selectedTopicGroup?.key, topicActor.contributorKey, topicActor.defaultDeskMode]);
 
-  function updateProductLineTopicGroups(action: SetStateAction<TopicGroup[]>) {
-    setTopicGroups((current) => {
-      const scopedGroups = current.filter((group) => group.productLineKey === currentProductLine.key);
-      const otherGroups = current.filter((group) => group.productLineKey !== currentProductLine.key);
-      const nextScopedGroups = typeof action === "function" ? action(scopedGroups) : action;
-      return [...otherGroups, ...nextScopedGroups];
-    });
+  function updateProductLineTopicGroups(action: SetStateAction<TopicGroup[]>): TopicGroupsPersistenceResult {
+    const scopedGroups = topicGroups.filter((group) => group.productLineKey === currentProductLine.key);
+    const otherGroups = topicGroups.filter((group) => group.productLineKey !== currentProductLine.key);
+    const nextScopedGroups = typeof action === "function" ? action(scopedGroups) : action;
+    const nextTopicGroups = [...otherGroups, ...nextScopedGroups];
+    const persistenceResult = writeStoredTopicGroups(nextTopicGroups);
+    if (!persistenceResult.ok) return persistenceResult;
+    setTopicGroups(nextTopicGroups);
+    return persistenceResult;
   }
 
   const inboxPushes = useMemo(
@@ -4352,7 +4354,7 @@ function TopicGroupAdmin({
   initialSelectedKey?: string;
   launchToken?: number;
   mode: "topicSetup" | "superAdmin";
-  onGroupsChange: Dispatch<SetStateAction<TopicGroup[]>>;
+  onGroupsChange: TopicGroupsChangeHandler;
   onSelectedKeyChange: (key: string) => void;
   openDetailOnLaunch?: boolean;
   productLine: ProductLine;
@@ -4431,7 +4433,28 @@ function TopicGroupAdmin({
       });
       return;
     }
-    onGroupsChange((current) => [...current, group]);
+    const persistenceResult = onGroupsChange((current) => [...current, group]);
+    if (!persistenceResult.ok) {
+      setNotice({ key: "admin.notice.persistFailed" });
+      recordPortalEvent({
+        action: "topic_admin.domain.create",
+        actorRole: mode,
+        category: "topic_admin",
+        errorCode: "topic_setup_persist_failed",
+        level: "error",
+        message: persistenceResult.error,
+        objectId: group.id,
+        objectType: "topic_group",
+        productLineKey: productLine.key,
+        result: "failure",
+        sourceSystem: "merge_portal",
+        topicKey: group.key,
+        metadata: {
+          level: group.level
+        }
+      });
+      return;
+    }
     setSelectedKey(group.key);
     onSelectedKeyChange(group.key);
     setExpandedKeys((current) => new Set([...current, group.key]));
@@ -4579,7 +4602,7 @@ function TopicGroupAdmin({
             }
           : undefined
     };
-    onGroupsChange((current) => {
+    const persistenceResult = onGroupsChange((current) => {
       const renamed = isPendingCreatedGroup
         ? [...current, nextGroup]
         : current.map((g) => {
@@ -4592,6 +4615,28 @@ function TopicGroupAdmin({
           });
       return syncSubtopicContributors(recalculateTopicLevels(renamed));
     });
+    if (!persistenceResult.ok) {
+      setNotice({ key: "admin.notice.persistFailed" });
+      recordPortalEvent({
+        action: "topic_admin.topic.save",
+        actorRole: mode,
+        category: "topic_admin",
+        errorCode: "topic_setup_persist_failed",
+        level: "error",
+        message: persistenceResult.error,
+        objectId: nextGroup.id,
+        objectType: "topic_group",
+        productLineKey: productLine.key,
+        result: "failure",
+        sourceSystem: "merge_portal",
+        topicKey: nextGroup.key,
+        metadata: {
+          level: nextGroup.level,
+          oldKey
+        }
+      });
+      return;
+    }
     setPendingCreatedGroup(null);
     setSelectedKey(nextKey);
     onSelectedKeyChange(nextKey);
@@ -4794,7 +4839,29 @@ function TopicGroupAdmin({
     if (children.length > 0) { setNotice({ key: "admin.notice.deleteChildrenFirst" }); return; }
     const remaining = groups.filter((g) => g.id !== selectedGroup.id);
     const fallback = parentGroup ?? remaining[0];
-    onGroupsChange(remaining);
+    const persistenceResult = onGroupsChange(remaining);
+    if (!persistenceResult.ok) {
+      setNotice({ key: "admin.notice.persistFailed" });
+      recordPortalEvent({
+        action: "topic_admin.topic.delete",
+        actorRole: mode,
+        category: "topic_admin",
+        errorCode: "topic_setup_persist_failed",
+        level: "error",
+        message: persistenceResult.error,
+        objectId: selectedGroup.id,
+        objectType: "topic_group",
+        productLineKey: productLine.key,
+        result: "failure",
+        sourceSystem: "merge_portal",
+        topicKey: selectedGroup.key,
+        metadata: {
+          level: selectedGroup.level,
+          parentKey: selectedGroup.parentKey ?? null
+        }
+      });
+      return;
+    }
     setSelectedKey(fallback?.key ?? "");
     if (fallback) onSelectedKeyChange(fallback.key);
     setDetailOpen(false);
@@ -5799,33 +5866,75 @@ function latestPublishedReportForTopic(reports: PublishedReport[], topicKey: str
     .sort((a, b) => b.outputAt.localeCompare(a.outputAt))[0] ?? null;
 }
 
-function cloneTopicGroups(groups: TopicGroup[]): TopicGroup[] {
-  return groups.map((group) => ({
+function cloneTopicGroup(group: TopicGroup): TopicGroup {
+  return {
     ...group,
     metrics: [...group.metrics],
     contributors: group.contributors.map((contributor) => ({ ...contributor })),
     reportTemplate: group.reportTemplate ? { ...group.reportTemplate } : undefined,
     inboxStatus: { ...group.inboxStatus }
-  }));
+  };
 }
 
-function readStoredTopicGroups(): TopicGroup[] | undefined {
+function cloneTopicGroups(groups: TopicGroup[]): TopicGroup[] {
+  return groups.map(cloneTopicGroup);
+}
+
+function readStoredTopicGroups(seedGroups: TopicGroup[]): TopicGroup[] | undefined {
   try {
     const raw = window.localStorage.getItem(TOPIC_GROUPS_STORAGE_KEY);
     if (!raw) return undefined;
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return undefined;
-    return cloneTopicGroups(parsed as TopicGroup[]);
+    const storedGroups = parseStoredTopicGroupsPayload(parsed);
+    if (!storedGroups) return undefined;
+    return mergeStoredTopicGroups(seedGroups, storedGroups);
   } catch {
     return undefined;
   }
 }
 
-function writeStoredTopicGroups(groups: TopicGroup[]) {
+function parseStoredTopicGroupsPayload(parsed: unknown): TopicGroup[] | undefined {
+  if (Array.isArray(parsed)) return parsed as TopicGroup[];
+  if (!parsed || typeof parsed !== "object") return undefined;
+  const payload = parsed as { groups?: unknown; schemaVersion?: unknown };
+  if (payload.schemaVersion !== TOPIC_GROUPS_STORAGE_VERSION || !Array.isArray(payload.groups)) {
+    return undefined;
+  }
+  return payload.groups as TopicGroup[];
+}
+
+function mergeStoredTopicGroups(seedGroups: TopicGroup[], storedGroups: TopicGroup[]): TopicGroup[] {
+  const mergedGroups = cloneTopicGroups(seedGroups);
+  for (const storedGroup of cloneTopicGroups(storedGroups)) {
+    const existingIndex = mergedGroups.findIndex(
+      (seedGroup) =>
+        seedGroup.id === storedGroup.id ||
+        (seedGroup.productLineKey === storedGroup.productLineKey && seedGroup.key === storedGroup.key)
+    );
+    if (existingIndex >= 0) {
+      mergedGroups[existingIndex] = { ...mergedGroups[existingIndex], ...storedGroup };
+      continue;
+    }
+    mergedGroups.push(storedGroup);
+  }
+  return syncSubtopicContributors(recalculateTopicLevels(mergedGroups));
+}
+
+function writeStoredTopicGroups(groups: TopicGroup[]): TopicGroupsPersistenceResult {
   try {
-    window.localStorage.setItem(TOPIC_GROUPS_STORAGE_KEY, JSON.stringify(groups));
-  } catch {
-    // Persistence is best-effort in the prototype shell; session state stays authoritative.
+    window.localStorage.setItem(
+      TOPIC_GROUPS_STORAGE_KEY,
+      JSON.stringify({
+        schemaVersion: TOPIC_GROUPS_STORAGE_VERSION,
+        groups
+      })
+    );
+    return { ok: true };
+  } catch (error) {
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : "Failed to persist Topic setup."
+    };
   }
 }
 

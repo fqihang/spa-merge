@@ -1,7 +1,6 @@
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, writeFileSync } from "node:fs";
 import net from "node:net";
-import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -10,14 +9,44 @@ const repoRoot = path.resolve(fileURLToPath(new URL("../../", import.meta.url)))
 const requireFromMergePortal = createRequire(new URL("../../Merge-Portal/package.json", import.meta.url));
 const { chromium } = requireFromMergePortal("playwright");
 
-const runId = `2026-05-26-main-${process.env.GIT_COMMIT?.slice(0, 7) ?? "local"}-deep-acceptance`;
-const artifactDir = path.join(repoRoot, "test-plans", "runs", "assets-2026-05-26-main-a885235-deep-acceptance");
+const runStamp = process.env.ACCEPTANCE_RUN_STAMP ?? new Date().toISOString().replace(/[:.]/g, "-");
+const runCommit = process.env.GIT_COMMIT?.slice(0, 7) ?? "local";
+const runId = process.env.ACCEPTANCE_RUN_ID ?? `2026-05-26-main-${runCommit}-${runStamp}-deep-acceptance`;
+const artifactDir = process.env.ACCEPTANCE_ARTIFACT_DIR
+  ? path.resolve(process.env.ACCEPTANCE_ARTIFACT_DIR)
+  : path.join(repoRoot, "test-plans", "runs", `assets-${runId}`);
 mkdirSync(artifactDir, { recursive: true });
+const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
+const npxCommand = process.platform === "win32" ? "npx.cmd" : "npx";
 
 const screenshots = [];
 const steps = [];
 const failures = [];
 const childProcesses = [];
+let cleanupStarted = false;
+
+async function cleanupAndExit(reason, exitCode) {
+  if (cleanupStarted) return;
+  cleanupStarted = true;
+  failures.push(`Process interrupted by ${reason}`);
+  await stopProcesses();
+  process.exit(exitCode);
+}
+
+process.once("SIGINT", () => {
+  void cleanupAndExit("SIGINT", 130);
+});
+process.once("SIGTERM", () => {
+  void cleanupAndExit("SIGTERM", 143);
+});
+process.once("uncaughtException", (error) => {
+  console.error(error);
+  void cleanupAndExit(`uncaughtException: ${error instanceof Error ? error.message : String(error)}`, 1);
+});
+process.once("unhandledRejection", (reason) => {
+  console.error(reason);
+  void cleanupAndExit(`unhandledRejection: ${reason instanceof Error ? reason.message : String(reason)}`, 1);
+});
 
 function recordStep(name, status = "passed", detail = "") {
   steps.push({ name, status, detail });
@@ -58,6 +87,12 @@ async function waitForUrl(url, label, timeoutMs = 60_000) {
 function startProcess(label, command, args, env) {
   const logPath = path.join(artifactDir, `${label}.log`);
   const log = createWriteStream(logPath, { flags: "a" });
+  let logClosed = false;
+  const closeLog = () => {
+    if (logClosed) return;
+    logClosed = true;
+    log.end();
+  };
   const child = spawn(command, args, {
     cwd: repoRoot,
     env,
@@ -65,9 +100,14 @@ function startProcess(label, command, args, env) {
   });
   child.stdout.on("data", (chunk) => log.write(chunk));
   child.stderr.on("data", (chunk) => log.write(chunk));
+  child.on("error", (error) => {
+    failures.push(`${label} spawn failed: ${error.message}`);
+    log.write(`\n[error] ${error.stack ?? error.message}\n`);
+    closeLog();
+  });
   child.on("exit", (code, signal) => {
-    log.write(`\n[exit] code=${code ?? ""} signal=${signal ?? ""}\n`);
-    log.end();
+    if (!logClosed) log.write(`\n[exit] code=${code ?? ""} signal=${signal ?? ""}\n`);
+    closeLog();
   });
   childProcesses.push({ child, label, logPath });
   return child;
@@ -78,7 +118,7 @@ async function stopProcesses() {
     childProcesses.map(
       ({ child }) =>
         new Promise((resolve) => {
-          if (child.exitCode !== null || child.signalCode) {
+          if (child.exitCode !== null || child.signalCode || child.pid === undefined) {
             resolve();
             return;
           }
@@ -90,7 +130,12 @@ async function stopProcesses() {
             clearTimeout(timer);
             resolve();
           });
-          child.kill("SIGINT");
+          try {
+            child.kill("SIGINT");
+          } catch {
+            clearTimeout(timer);
+            resolve();
+          }
         })
     )
   );
@@ -264,9 +309,9 @@ async function main() {
     VITE_SPA_API_BASE: spaApiBase
   };
 
-  startProcess("spa-core", "npm", ["run", "core", "--", "--port", String(spaApiPort)], env);
-  startProcess("spa-vite", "npx", ["vite", "--host", "127.0.0.1", "--port", String(spaPort), "--strictPort"], env);
-  startProcess("merge-portal-vite", "npm", ["--prefix", "Merge-Portal", "run", "dev", "--", "--host", "127.0.0.1", "--port", String(mergePortalPort), "--strictPort"], env);
+  startProcess("spa-core", npmCommand, ["run", "core", "--", "--port", String(spaApiPort)], env);
+  startProcess("spa-vite", npxCommand, ["vite", "--host", "127.0.0.1", "--port", String(spaPort), "--strictPort"], env);
+  startProcess("merge-portal-vite", npmCommand, ["--prefix", "Merge-Portal", "run", "dev", "--", "--host", "127.0.0.1", "--port", String(mergePortalPort), "--strictPort"], env);
 
   try {
     await waitForUrl(`${spaApiBase}/health`, "SPA core");

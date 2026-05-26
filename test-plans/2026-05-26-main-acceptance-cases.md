@@ -2,7 +2,7 @@
 
 Date: 2026-05-26
 Branch under test: `main`
-Commit under test: `a885235`
+Commit under test: latest local `main` after 2026-05-26 acceptance hardening
 
 ## Scope Review
 
@@ -26,6 +26,8 @@ This acceptance pass targets the latest 2026-05-25 and 2026-05-26 product direct
 | MP-SETUP-001 | Merge Portal | Super Admin creates a Topic under Payment Processing and saves contributor route setup. | New Topic can set key/name, add PIC, generate route key, import template, save successfully. | Vitest `App.test.tsx`; Playwright `main-acceptance.mjs` |
 | MP-SETUP-002 | Merge Portal | Saved Topic setup survives reload in the prototype runtime. | Reload restores Topic key/name, PIC name, generated route key, template raw text. | Vitest `App.test.tsx`; Playwright `main-acceptance.mjs` |
 | MP-SETUP-003 | Merge Portal | Corrupt local Topic setup cache does not break Super Admin. | Invalid localStorage falls back to seeded Topic groups and Payment Processing remains visible. | Vitest `App.test.tsx`; Playwright `main-acceptance.mjs` |
+| MP-SETUP-004 | Merge Portal | A user with older local Topic setup opens Super Admin after seeded Domains changed. | Matching local overrides still apply, and newer seeded Domains/Topics remain visible instead of being hidden by stale local storage. | Vitest `App.test.tsx` |
+| MP-SETUP-005 | Merge Portal | Browser storage fails while saving Topic setup. | UI shows a local persistence failure notice and does not show saved-success copy. | Vitest `App.test.tsx` |
 | MP-KNOW-001 | Merge Portal | Topic PIC starts knowledge distillation from Reports and approves Topic memory. | Start distillation, approve Topic memory, return to Knowledge Audit, see `git_submit_topic_memory` and `current/memory.md`. | Vitest `App.test.tsx`; Playwright `main-acceptance.mjs` |
 
 ## Deferred Discussion Coverage
@@ -36,4 +38,3 @@ These cases remain intentionally outside automated pass/fail until product direc
 - Brain runtime table density: how to handle many runtimes, models, capabilities, health checks, and diagnostics.
 - Docs localization completeness: distinguish intentional stable product terms from accidental untranslated copy.
 - Reports multi-topic fixtures: richer report data across Domains, Topics, Subtopics, PICs, and Git states.
-
