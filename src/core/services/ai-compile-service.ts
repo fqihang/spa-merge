@@ -87,7 +87,7 @@ export class AiCompileService {
       agent_id: "inbox-compile-agent",
       runtime_id: "model-api-provider",
       skill_ids: ["source-normalize", "modality-understand", "route-transform", "materialize-trace"],
-      input_summary: lead.summary || lead.content || "Lead compile"
+      input_summary: lead.summary || lead.raw_content || "Lead compile"
     });
     const selected = this.selectChatProvider();
     if (!selected.configured) {

@@ -300,7 +300,7 @@ export async function loadBrainSkills(): Promise<BrainSkillsResponse> {
 }
 
 export async function loadBrainRuns(filters: ActionRunFilters = {}): Promise<BrainRunsResponse> {
-  return apiGet(`/brain/runs${buildQuery(filters)}`);
+  return apiGet(`/brain/runs${buildQuery({ ...filters })}`);
 }
 
 export async function loadBrainRun(id: string): Promise<ActionRun> {

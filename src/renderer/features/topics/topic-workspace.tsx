@@ -309,6 +309,7 @@ export function ProjectWorkspace({
             reports={reports}
             reportsLoading={reportsLoading}
             onReportsChange={setReports}
+            onActionRunsRefresh={onActionRunsRefresh}
           />
         ) : null}
 
@@ -369,13 +370,15 @@ function ProjectReportsPanel({
   threads,
   reports,
   reportsLoading,
-  onReportsChange
+  onReportsChange,
+  onActionRunsRefresh
 }: {
   project: Project;
   threads: Thread[];
   reports: WeeklyReport[];
   reportsLoading: boolean;
   onReportsChange: Dispatch<SetStateAction<WeeklyReport[]>>;
+  onActionRunsRefresh?: () => Promise<void>;
 }) {
   const [weekStart, setWeekStart] = useState(currentWeekStart());
   const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
