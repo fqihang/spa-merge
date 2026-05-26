@@ -45,6 +45,13 @@ export type TopicCurrentMemoryPaths = {
   snapshotManifestPath: string;
 };
 
+export type DomainMemoryPaths = {
+  currentMarkdownPath: string;
+  aiMemoryPath: string;
+  reviewLogPath: string;
+  snapshotManifestPath: string;
+};
+
 const DEFAULT_GITLAB_GROUP = "git@gitlab.shopee.io:merge-portal";
 
 export function domainKnowledgeRepoName(productLineKey: string, domainKey: string): string {
@@ -98,6 +105,15 @@ export function buildTopicCurrentMemoryPaths(topicKey: string): TopicCurrentMemo
     memoryPath: `${basePath}/memory.md`,
     aiMemoryPath: `${basePath}/ai-memory.json`,
     snapshotManifestPath: `${basePath}/snapshot-manifest.json`
+  };
+}
+
+export function buildDomainMemoryPaths(): DomainMemoryPaths {
+  return {
+    currentMarkdownPath: "domain-memory/current.md",
+    aiMemoryPath: "domain-memory/ai-memory.json",
+    reviewLogPath: "domain-memory/review-log.md",
+    snapshotManifestPath: "domain-memory/snapshot-manifest.json"
   };
 }
 

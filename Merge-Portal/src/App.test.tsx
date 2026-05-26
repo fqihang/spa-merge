@@ -474,6 +474,33 @@ describe("Merge Portal App", () => {
     expect(screen.getByRole("button", { name: "Nominate to Domain memory" })).toBeInTheDocument();
   });
 
+  it("enqueues Topic memory Git submit only after PIC approval", async () => {
+    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
+
+    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
+    await user.click(startButtons[0]);
+    await user.click(await screen.findByRole("button", { name: "Approve as Topic memory" }));
+
+    expect(screen.getByText("git_submit_topic_memory")).toBeInTheDocument();
+    expect(screen.getAllByText(/current\/memory\.md/).length).toBeGreaterThan(0);
+  });
+
+  it("keeps nominated Domain memory pending until Domain PIC approves it", async () => {
+    const { user } = renderPortal("/shopeepay/reports?mock=Jenson@shopee.com");
+
+    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
+    await user.click(startButtons[0]);
+    await user.click(await screen.findByRole("button", { name: "Nominate to Domain memory" }));
+
+    expect(screen.getByText("Pending Domain memory candidate")).toBeInTheDocument();
+    expect(screen.queryByText("git_submit_domain_memory")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Approve Domain memory" }));
+
+    expect(screen.getByText("git_submit_domain_memory")).toBeInTheDocument();
+    expect(screen.getAllByText(/domain-memory\/current\.md/).length).toBeGreaterThan(0);
+  });
+
   it("opens Docs as a product-line documentation directory with skill creation blueprints", async () => {
     const { user } = renderPortal();
 

@@ -1585,11 +1585,13 @@ select.metric-cell-input[multiple] {
   white-space: pre-wrap;
 }
 
+.domain-memory-candidates,
 .knowledge-card-list {
   display: grid;
   gap: 12px;
 }
 
+.domain-memory-candidates h3,
 .knowledge-card-list h3 {
   margin: 0;
 }

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   approveKnowledgeCardAsTopicMemory,
   buildDomainKnowledgeRepoConfig,
+  buildDomainMemoryPaths,
   buildReportArtifactPaths,
   buildTopicCurrentMemoryPaths,
   createKnowledgeDistillationSession,
@@ -249,5 +250,16 @@ describe("manual knowledge distillation", () => {
     expect(nominated.status).toBe("nominated_domain_memory");
     expect(nominated.scope).toBe("domain_candidate");
     expect(nominated.suggestedTargetPath).toBe("domain-memory/current.md");
+  });
+});
+
+describe("memory artifact paths", () => {
+  it("uses stable Domain memory paths", () => {
+    expect(buildDomainMemoryPaths()).toEqual({
+      currentMarkdownPath: "domain-memory/current.md",
+      aiMemoryPath: "domain-memory/ai-memory.json",
+      reviewLogPath: "domain-memory/review-log.md",
+      snapshotManifestPath: "domain-memory/snapshot-manifest.json"
+    });
   });
 });

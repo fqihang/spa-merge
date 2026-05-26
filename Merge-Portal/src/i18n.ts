@@ -341,6 +341,10 @@ const en = {
   "knowledge.cards.editMarkdown": "Edit knowledge markdown",
   "knowledge.cards.approveTopic": "Approve as Topic memory",
   "knowledge.cards.nominateDomain": "Nominate to Domain memory",
+  "knowledge.domainCandidates.title": "Domain memory candidates",
+  "knowledge.domainCandidates.empty": "No pending Domain memory candidates.",
+  "knowledge.domainCandidates.pending": "Pending Domain memory candidate",
+  "knowledge.domainCandidates.approve": "Approve Domain memory",
 
   "empty.noTopicGroupSelected": "No Topic Group selected",
   "empty.noSelection": "No selection",
@@ -787,6 +791,10 @@ const zh = {
   "knowledge.cards.editMarkdown": "编辑知识 Markdown",
   "knowledge.cards.approveTopic": "批准为 Topic memory",
   "knowledge.cards.nominateDomain": "提名到 Domain memory",
+  "knowledge.domainCandidates.title": "Domain memory 候选",
+  "knowledge.domainCandidates.empty": "暂无待审批 Domain memory 候选。",
+  "knowledge.domainCandidates.pending": "待 Domain memory 审批",
+  "knowledge.domainCandidates.approve": "批准 Domain memory",
 
   "empty.noTopicGroupSelected": "未选择 Topic Group",
   "empty.noSelection": "未选择",
@@ -1230,6 +1238,10 @@ const id = {
   "knowledge.cards.editMarkdown": "Edit knowledge markdown",
   "knowledge.cards.approveTopic": "Approve as Topic memory",
   "knowledge.cards.nominateDomain": "Nominate to Domain memory",
+  "knowledge.domainCandidates.title": "Domain memory candidates",
+  "knowledge.domainCandidates.empty": "No pending Domain memory candidates.",
+  "knowledge.domainCandidates.pending": "Pending Domain memory candidate",
+  "knowledge.domainCandidates.approve": "Approve Domain memory",
 
   "empty.noTopicGroupSelected": "Belum ada Topic Group yang dipilih",
   "empty.noSelection": "Belum ada pilihan",

@@ -36,6 +36,7 @@ import {
 } from "./auth";
 import {
   compiledReports,
+  domainKnowledgeRepos,
   feedbacks,
   gitSubmitTasks,
   knowledgeDistillationSessions,
@@ -56,6 +57,9 @@ import {
 import { recordPortalEvent } from "./portal-events";
 import {
   approveKnowledgeCardAsTopicMemory,
+  buildDomainMemoryPaths,
+  buildTopicCurrentMemoryPaths,
+  createGitSubmitTask,
   createKnowledgeDistillationSession,
   nominateKnowledgeCardToDomain
 } from "./topic-knowledge";
@@ -474,6 +478,16 @@ export function App() {
   }
 
   function approveTopicMemoryCard(cardId: string) {
+    const sourceSession = portalDistillationSessions.find((session) =>
+      session.cards.some((card) => card.id === cardId)
+    );
+    const repo = domainKnowledgeRepos.find(
+      (candidate) =>
+        sourceSession != null &&
+        candidate.productLineKey === sourceSession.productLineKey &&
+        candidate.domainKey === sourceSession.domainKey
+    );
+
     setPortalDistillationSessions((sessions) =>
       sessions.map((session) => ({
         ...session,
@@ -482,6 +496,25 @@ export function App() {
         )
       }))
     );
+
+    if (!sourceSession || !repo) {
+      return;
+    }
+
+    const task = createGitSubmitTask({
+      productLineKey: sourceSession.productLineKey,
+      domainKey: sourceSession.domainKey,
+      topicKey: sourceSession.topicKey,
+      taskType: "git_submit_topic_memory",
+      targetRepo: repo.repoUrl,
+      targetPaths: Object.values(buildTopicCurrentMemoryPaths(sourceSession.topicKey)),
+      sourceObjectType: "topic_memory",
+      sourceObjectId: cardId,
+      sourceRevisionId: sourceSession.id,
+      requestedBy: authUser?.email ?? sourceSession.startedBy,
+      now: new Date().toISOString()
+    });
+    setPortalGitSubmitTasks((tasks) => [task, ...tasks]);
   }
 
   function nominateDomainMemoryCard(cardId: string) {
@@ -493,6 +526,45 @@ export function App() {
         )
       }))
     );
+  }
+
+  function approveDomainMemoryCard(cardId: string) {
+    const sourceSession = portalDistillationSessions.find((session) =>
+      session.cards.some((card) => card.id === cardId)
+    );
+    const repo = domainKnowledgeRepos.find(
+      (candidate) =>
+        sourceSession != null &&
+        candidate.productLineKey === sourceSession.productLineKey &&
+        candidate.domainKey === sourceSession.domainKey
+    );
+
+    setPortalDistillationSessions((sessions) =>
+      sessions.map((session) => ({
+        ...session,
+        cards: session.cards.map((card) =>
+          card.id === cardId ? { ...card, status: "approved_domain_memory", updatedAt: new Date().toISOString() } : card
+        )
+      }))
+    );
+
+    if (!sourceSession || !repo) {
+      return;
+    }
+
+    const task = createGitSubmitTask({
+      productLineKey: sourceSession.productLineKey,
+      domainKey: sourceSession.domainKey,
+      taskType: "git_submit_domain_memory",
+      targetRepo: repo.repoUrl,
+      targetPaths: Object.values(buildDomainMemoryPaths()),
+      sourceObjectType: "domain_memory",
+      sourceObjectId: cardId,
+      sourceRevisionId: sourceSession.id,
+      requestedBy: authUser?.email ?? sourceSession.startedBy,
+      now: new Date().toISOString()
+    });
+    setPortalGitSubmitTasks((tasks) => [task, ...tasks]);
   }
 
   function retryGitSubmitTask(taskId: string) {
@@ -814,6 +886,7 @@ export function App() {
         <KnowledgeAuditSurface
           distillationSessions={portalDistillationSessions.filter((session) => session.topicKey === selectedTopicKey)}
           notice={knowledgeAuditNotice}
+          onApproveDomainMemoryCard={approveDomainMemoryCard}
           onApproveTopicMemoryCard={approveTopicMemoryCard}
           onKnowledgeCardMarkdownChange={updateKnowledgeCardMarkdown}
           onNominateDomainMemoryCard={nominateDomainMemoryCard}
@@ -3486,6 +3559,7 @@ function ReportGitSyncStatus({
 function KnowledgeAuditSurface({
   distillationSessions,
   notice,
+  onApproveDomainMemoryCard,
   onApproveTopicMemoryCard,
   onKnowledgeCardMarkdownChange,
   onNominateDomainMemoryCard,
@@ -3495,6 +3569,7 @@ function KnowledgeAuditSurface({
 }: {
   distillationSessions: KnowledgeDistillationSession[];
   notice: string;
+  onApproveDomainMemoryCard: (cardId: string) => void;
   onApproveTopicMemoryCard: (cardId: string) => void;
   onKnowledgeCardMarkdownChange: (cardId: string, markdown: string) => void;
   onNominateDomainMemoryCard: (cardId: string) => void;
@@ -3503,6 +3578,7 @@ function KnowledgeAuditSurface({
   t: TFunction;
 }) {
   const knowledgeCards = distillationSessions.flatMap((session) => session.cards);
+  const domainCandidates = knowledgeCards.filter((card) => card.status === "nominated_domain_memory");
 
   return (
     <section className="knowledge-audit-surface" aria-label={t("surface.knowledgeAudit.title")}>
@@ -3568,6 +3644,23 @@ function KnowledgeAuditSurface({
                   {t("knowledge.cards.nominateDomain")}
                 </button>
               </div>
+            </article>
+          ))
+        )}
+      </div>
+      <div className="domain-memory-candidates">
+        <h3>{t("knowledge.domainCandidates.title")}</h3>
+        {domainCandidates.length === 0 ? (
+          <div className="empty-state compact">{t("knowledge.domainCandidates.empty")}</div>
+        ) : (
+          domainCandidates.map((card) => (
+            <article className="knowledge-card" key={card.id}>
+              <p className="eyebrow">{t("knowledge.domainCandidates.pending")}</p>
+              <h4>{card.title}</h4>
+              <p>{card.reusableLesson}</p>
+              <button className="secondary-button" type="button" onClick={() => onApproveDomainMemoryCard(card.id)}>
+                {t("knowledge.domainCandidates.approve")}
+              </button>
             </article>
           ))
         )}
