@@ -1,10 +1,37 @@
-import { BrainCircuit, FileText, PlayCircle, RefreshCw, Sparkles } from "lucide-react";
+import { BrainCircuit, FileText, Loader2, PlayCircle, RefreshCw, Save, Sparkles } from "lucide-react";
 import { useEffect, useState } from "react";
-import { loadBrainAgents, loadBrainRuns, loadBrainRuntimes, loadBrainSkills } from "../../api";
+import {
+  loadBrainAgents,
+  loadBrainConfig,
+  loadBrainPrompts,
+  loadBrainRuns,
+  loadBrainRuntimes,
+  loadBrainSkills,
+  loadProductSettings,
+  testBrain,
+  updateBrainConfigs,
+  updateBrainPrompt,
+  updateProductSettings
+} from "../../api";
+import { brainFunctions, brainProviderLabels } from "../../app-constants";
 import type { Translator } from "../../i18n";
-import type { ActionRun, BrainAgentProfile, BrainRuntime, BrainSkillManifest } from "../../types";
+import { brainProviderTypes } from "../../../shared/types";
+import { PetSettingsPanel } from "../pet/pet-settings";
+import type {
+  ActionRun,
+  BrainAgentProfile,
+  BrainConfigResponse,
+  BrainLlmProviderPublicConfig,
+  BrainPromptConfig,
+  BrainPromptKey,
+  BrainProvider,
+  BrainRuntime,
+  BrainSkillManifest,
+  ProductSettings
+} from "../../types";
+import { selectInitialBrainProvider } from "../../utils/suggestions";
 
-type BrainWorkspaceTab = "runtimes" | "agents" | "skills" | "runs";
+type BrainWorkspaceTab = "runtimes" | "agents" | "skills" | "runs" | "model";
 
 export function BrainWorkspace({ t }: { t: Translator }) {
   const [activeTab, setActiveTab] = useState<BrainWorkspaceTab>("runtimes");
@@ -55,7 +82,8 @@ export function BrainWorkspace({ t }: { t: Translator }) {
           ["runtimes", "Runtimes", BrainCircuit],
           ["agents", "Agents", Sparkles],
           ["skills", "Skills", FileText],
-          ["runs", "Runs", PlayCircle]
+          ["runs", "Runs", PlayCircle],
+          ["model", "Model API", BrainCircuit]
         ].map(([key, label, Icon]) => (
           <button
             key={key as string}
@@ -72,6 +100,7 @@ export function BrainWorkspace({ t }: { t: Translator }) {
       {activeTab === "agents" ? <AgentProfiles agents={agents} skills={skills} /> : null}
       {activeTab === "skills" ? <SkillLibrary skills={skills} /> : null}
       {activeTab === "runs" ? <RunsList runs={runs} /> : null}
+      {activeTab === "model" ? <ModelProviderConfig t={t} /> : null}
     </div>
   );
 }
@@ -160,8 +189,342 @@ function SkillLibrary({ skills }: { skills: BrainSkillManifest[] }) {
           <strong>{skill.name}</strong>
           <p>{skill.summary}</p>
           <small>{skill.source} · v{skill.version}</small>
+          <div className="brain-v0-card-actions">
+            <button className="mini-button" type="button">
+              Open detail
+            </button>
+            <button className="mini-button" type="button">
+              Open with...
+            </button>
+            <button className="mini-button" type="button">
+              Reveal folder
+            </button>
+          </div>
         </article>
       ))}
+    </div>
+  );
+}
+
+function ModelProviderConfig({ t }: { t: Translator }) {
+  const [config, setConfig] = useState<BrainConfigResponse | undefined>();
+  const [productSettings, setProductSettings] = useState<ProductSettings | undefined>();
+  const [provider, setProvider] = useState<BrainProvider>("openai");
+  const [apiKeyInput, setApiKeyInput] = useState("");
+  const [apiKeyEditing, setApiKeyEditing] = useState(false);
+  const [prompts, setPrompts] = useState<Record<BrainPromptKey, BrainPromptConfig> | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | undefined>();
+
+  useEffect(() => {
+    let mounted = true;
+    async function load() {
+      try {
+        const [nextConfig, nextPrompts, nextProductSettings] = await Promise.all([loadBrainConfig(), loadBrainPrompts(), loadProductSettings()]);
+        if (!mounted) return;
+        setConfig(nextConfig);
+        setPrompts(nextPrompts);
+        setProductSettings(nextProductSettings);
+        setProvider(selectInitialBrainProvider(nextConfig));
+        setApiKeyInput("");
+        setApiKeyEditing(false);
+      } catch (error) {
+        if (!mounted) return;
+        setMessage(error instanceof Error ? error.message : "Failed to load brain settings.");
+      }
+    }
+    void load();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  const providerConfig = config?.providers[provider];
+
+  function patchProviderConfig(patch: Partial<BrainLlmProviderPublicConfig>) {
+    setConfig((current) => {
+      const currentProviderConfig = current?.providers[provider];
+      if (!current || !currentProviderConfig) return current;
+
+      return {
+        providers: {
+          ...current.providers,
+          [provider]: {
+            ...currentProviderConfig,
+            ...patch
+          }
+        }
+      };
+    });
+  }
+
+  async function saveConfig() {
+    const currentProviderConfig = config?.providers[provider];
+    if (!config || !currentProviderConfig) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const providerPatch = {
+        base_url: currentProviderConfig.base_url,
+        model: currentProviderConfig.model,
+        temperature: currentProviderConfig.temperature,
+        max_tokens: currentProviderConfig.max_tokens,
+        enabled: true,
+        ...(apiKeyEditing && apiKeyInput.trim() ? { api_key: apiKeyInput } : {})
+      };
+      const providerPatches = Object.fromEntries(
+        brainProviderTypes.map((item) => [item, item === provider ? providerPatch : { enabled: false }])
+      );
+      const updated = await updateBrainConfigs(providerPatches);
+      const savedProvider = updated.providers[provider];
+      setConfig(updated);
+      setProvider(savedProvider.provider);
+      setApiKeyInput("");
+      setApiKeyEditing(false);
+      setMessage(`${brainProviderLabels[provider]} config saved and active.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function changeApiKeyInput(value: string) {
+    const maskedApiKey = providerConfig?.api_key ?? "";
+    setApiKeyEditing(true);
+
+    if (maskedApiKey && value.startsWith(maskedApiKey)) {
+      setApiKeyInput(value.slice(maskedApiKey.length));
+      return;
+    }
+    if (maskedApiKey && maskedApiKey.startsWith(value)) {
+      setApiKeyInput("");
+      return;
+    }
+    setApiKeyInput(value);
+  }
+
+  function patchPrompt(key: BrainPromptKey, prompt: string) {
+    setPrompts((current) =>
+      current
+        ? {
+            ...current,
+            [key]: {
+              ...current[key],
+              prompt
+            }
+          }
+        : current
+    );
+  }
+
+  async function savePrompt(key: BrainPromptKey) {
+    const prompt = prompts?.[key];
+    if (!prompt) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const updated = await updateBrainPrompt(key, prompt.prompt);
+      setPrompts(updated);
+      setMessage(`${prompt.label} prompt saved.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Prompt save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function runTest() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const result = await testBrain(provider);
+      setMessage(result.ok ? "Brain provider is configured." : `Brain is not ready: ${result.reason ?? result.error ?? "unknown"}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Brain test failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function patchProductSettings(patch: Partial<ProductSettings>) {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const updated = await updateProductSettings(patch);
+      setProductSettings(updated);
+      setMessage("Product settings saved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Product settings save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!config || !providerConfig || !productSettings) {
+    return (
+      <div className="empty-detail">
+        <BrainCircuit size={28} />
+        <span>{message ?? t("brain.loading")}</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="brain-panel">
+      {message ? <div className="info-banner">{message}</div> : null}
+
+      <section className="brain-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-gap">{t("common.model")}</span>
+            <h2>Model API Provider</h2>
+          </div>
+          <div className="detail-actions">
+            <button className="mini-button" disabled={saving} type="button" onClick={() => void runTest()}>
+              <BrainCircuit size={16} />
+              <span>{t("common.test")}</span>
+            </button>
+            <button className="primary-button" disabled={saving} type="button" onClick={() => void saveConfig()}>
+              {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+              <span>{t("common.saveConfig")}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="field-grid model-config-grid">
+          <label>
+            <span>{t("common.provider")}</span>
+            <select
+              value={provider}
+              onChange={(event) => {
+                setProvider(event.target.value as BrainProvider);
+                setApiKeyInput("");
+                setApiKeyEditing(false);
+              }}
+            >
+              {brainProviderTypes.map((item) => (
+                <option key={item} value={item}>
+                  {brainProviderLabels[item]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>{t("common.baseUrl")}</span>
+            <input value={providerConfig.base_url} onChange={(event) => patchProviderConfig({ base_url: event.target.value })} />
+          </label>
+          <label>
+            <span>{t("common.model")}</span>
+            <input value={providerConfig.model} onChange={(event) => patchProviderConfig({ model: event.target.value })} />
+          </label>
+          <label>
+            <span>{t("common.apiKey")}</span>
+            <input
+              className={providerConfig.configured && !apiKeyEditing ? "api-key-masked" : undefined}
+              type={apiKeyEditing ? "password" : "text"}
+              value={apiKeyEditing ? apiKeyInput : providerConfig.api_key}
+              onFocus={(event) => {
+                if (!apiKeyEditing && providerConfig.api_key) event.currentTarget.select();
+              }}
+              onBlur={() => {
+                if (apiKeyEditing && !apiKeyInput.trim()) setApiKeyEditing(false);
+              }}
+              onChange={(event) => changeApiKeyInput(event.target.value)}
+              placeholder={providerConfig.configured ? t("brain.savedApiKey") : t("brain.pasteApiKey")}
+            />
+          </label>
+          <div className="provider-save-state">
+            <span>{providerConfig.enabled ? t("brain.activeProvider") : t("brain.selectedProvider")}</span>
+            <span>{providerConfig.configured || apiKeyInput.trim() ? t("brain.apiKeyConfigured") : t("brain.apiKeyMissing")}</span>
+          </div>
+          <label>
+            <span>{t("common.temperature")}</span>
+            <input
+              type="number"
+              min="0"
+              max="2"
+              step="0.1"
+              value={providerConfig.temperature}
+              onChange={(event) => patchProviderConfig({ temperature: Number(event.target.value) })}
+            />
+          </label>
+          <label>
+            <span>{t("common.maxTokens")}</span>
+            <input
+              type="number"
+              min="256"
+              step="256"
+              value={providerConfig.max_tokens}
+              onChange={(event) => patchProviderConfig({ max_tokens: Number(event.target.value) })}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="brain-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-verification">AI Compile</span>
+            <h2>Lead pipeline defaults</h2>
+          </div>
+        </div>
+        <label className="settings-toggle-row">
+          <input
+            type="checkbox"
+            checked={productSettings.auto_compile_new_leads}
+            disabled={saving}
+            onChange={(event) => void patchProductSettings({ auto_compile_new_leads: event.target.checked })}
+          />
+          <span>
+            <strong>Auto AI Compile new Leads</strong>
+            <small>Default is off. When enabled, new Inbox Leads are immediately distributed into follow-up, badcase, goodcase, idea, or insight artifacts.</small>
+          </span>
+        </label>
+      </section>
+
+      <PetSettingsPanel
+        settings={productSettings}
+        saving={saving}
+        onPatch={(patch) => void patchProductSettings(patch)}
+        onShowPet={() => void window.poa?.showPet?.()}
+        onHidePet={() => void window.poa?.hidePet?.()}
+      />
+
+      <section className="brain-section prompt-skill-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-decision">{t("brain.skills")}</span>
+            <h2>{t("brain.promptSkills")}</h2>
+          </div>
+        </div>
+
+        <div className="prompt-skill-list">
+          {brainFunctions.map((item) => (
+            <div className="prompt-skill-row" key={item.key}>
+              <div className="prompt-skill-summary">
+                <span className="type-pill type-decision">Skill</span>
+                <h3>{prompts?.[item.key]?.label ?? item.title}</h3>
+                <p>{item.description}</p>
+              </div>
+              <div className="prompt-skill-editor">
+                <div className="prompt-skill-actions">
+                  <span>{item.key.replace(/_/g, " ")}</span>
+                  <button className="primary-button" disabled={saving || !prompts?.[item.key]} type="button" onClick={() => void savePrompt(item.key)}>
+                    <Save size={16} />
+                    <span>{t("common.savePrompt")}</span>
+                  </button>
+                </div>
+                <textarea
+                  className="prompt-textarea"
+                  value={prompts?.[item.key]?.prompt ?? ""}
+                  onChange={(event) => patchPrompt(item.key, event.target.value)}
+                />
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
     </div>
   );
 }

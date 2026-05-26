@@ -6,9 +6,16 @@ import { BrainWorkspace } from "./brain-workspace";
 
 const api = vi.hoisted(() => ({
   loadBrainAgents: vi.fn(),
+  loadBrainConfig: vi.fn(),
+  loadBrainPrompts: vi.fn(),
   loadBrainRuntimes: vi.fn(),
   loadBrainRuns: vi.fn(),
-  loadBrainSkills: vi.fn()
+  loadBrainSkills: vi.fn(),
+  loadProductSettings: vi.fn(),
+  testBrain: vi.fn(),
+  updateBrainConfigs: vi.fn(),
+  updateBrainPrompt: vi.fn(),
+  updateProductSettings: vi.fn()
 }));
 
 vi.mock("../../api", () => api);
@@ -58,6 +65,18 @@ function mockBrainApi() {
     ]
   });
   api.loadBrainRuns.mockResolvedValue({ runs: [] });
+  api.loadBrainConfig.mockResolvedValue({
+    providers: {
+      openai: { provider: "openai", base_url: "https://api.openai.test/v1", api_key: "sk-t...test", configured: true, model: "gpt-test", temperature: 0.2, max_tokens: 1200, enabled: true },
+      deepseek: { provider: "deepseek", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false },
+      glm: { provider: "glm", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false },
+      custom: { provider: "custom", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false }
+    }
+  });
+  api.loadBrainPrompts.mockResolvedValue({
+    lead_triage: { key: "lead_triage", label: "Lead triage", prompt: "triage", default_prompt: "triage", updated_at: "2026-05-26T00:00:00.000Z" }
+  });
+  api.loadProductSettings.mockResolvedValue({ auto_compile_new_leads: false, archive_vault_path: "" });
 }
 
 describe("BrainWorkspace", () => {
@@ -91,5 +110,27 @@ describe("BrainWorkspace", () => {
     expect(within(detail).getByText("Inbox Compile Agent")).toBeTruthy();
     expect(within(detail).getByText("Open with...")).toBeTruthy();
     expect(within(detail).queryByText("stage JSON")).toBeNull();
+  });
+
+  it("shows Skill Detail with local-file editing actions", async () => {
+    const user = userEvent.setup();
+    render(<BrainWorkspace t={createTranslator("en")} />);
+
+    await user.click(await screen.findByRole("button", { name: "Skills" }));
+    const skillCard = await screen.findByText("Source normalize");
+
+    expect(skillCard).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Open with..." })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reveal folder" })).toBeTruthy();
+  });
+
+  it("keeps Model API Provider configuration reachable without making it the Brain default", async () => {
+    const user = userEvent.setup();
+    render(<BrainWorkspace t={createTranslator("en")} />);
+
+    await user.click(await screen.findByRole("button", { name: "Model API" }));
+
+    expect(screen.getByText("Model API Provider")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Save config/i })).toBeTruthy();
   });
 });
