@@ -39,7 +39,7 @@ export function TopicReportComposer({
   const [submitChecks, setSubmitChecks] = useState<TopicReportSubmitCheck[]>([]);
   const [busy, setBusy] = useState<"highlight" | "generate" | undefined>();
 
-  const baseSignals = useMemo(() => buildLatestTopicSignals(threads, project.name), [project.name, threads]);
+  const baseSignals = useMemo(() => buildLatestTopicSignals(threads, ""), [threads]);
   const visibleSignals = useMemo(() => (highlightRun ? applyTopicSignalHighlights(baseSignals, highlightRun) : baseSignals), [baseSignals, highlightRun]);
   const signalPage = useMemo(() => paginateTopicSignals(visibleSignals, page), [page, visibleSignals]);
   const selectedTemplate = templates[0];

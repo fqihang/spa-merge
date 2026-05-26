@@ -7,6 +7,7 @@
 - Added manual `AI highlight` behavior for Topic reporting: only run on user action, use Topic knowledge and previous report context to temporarily rank/annotate the latest 50 signals, keep notes under 25 words or equivalent concise Chinese length, and never auto-select, mutate, or push source signals.
 - Reframed freeform user input as `Report focus notes`: the user writes the points they want the report to express, this content always feeds the draft, and only a compact `Also push this as signal` option remains.
 - Removed the permanent Review Rail from the Topic report design. Readiness, route, evidence, privacy, and template checks should appear at submit/push time as compact warnings or blockers.
+- Implemented Topic Report Composer V0 in SPA: shared signal-lane utilities, weekly report metadata persistence, manual AI highlight API, renderer composer UI, and generate-time submit checks are now covered by focused tests plus full-suite verification.
 
 ## 2026-05-25
 
