@@ -1223,8 +1223,21 @@ h3 {
 
 .capture-controls {
   display: grid;
-  grid-template-columns: minmax(110px, 1fr) minmax(110px, 1fr) 130px auto;
+  grid-template-columns: minmax(110px, 1fr) minmax(110px, 1fr) 130px auto auto;
   gap: 10px;
+}
+
+.import-docx-button {
+  position: relative;
+}
+
+.file-input-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 
 .artifact-modal-overlay {
@@ -2579,6 +2592,23 @@ label span {
   color: #65706a;
   font-size: 12px;
   line-height: 1.35;
+}
+
+.proposal-edit-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  gap: 8px;
+  min-width: 0;
+}
+
+.proposal-edit-grid .full-field {
+  grid-column: 1 / -1;
+}
+
+.proposal-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .trace-grid {

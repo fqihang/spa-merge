@@ -26,6 +26,8 @@ import spaDoctorIcon from "../assets/spa-doctor-icon.png";
 import { defaultPetSettings } from "../shared/pet";
 import {
   archiveTypedObject,
+  compileDocumentProposal,
+  confirmDocumentProposalAsLead,
   createLead,
   createProject,
   createThread,
@@ -36,6 +38,8 @@ import {
   deleteWhiteboard,
   exportWhiteboard,
   getApiBase,
+  importDocxDocument,
+  ignoreDocumentProposal,
   loadEntries,
   loadArchiveRecords,
   loadBrainRuns,
@@ -48,6 +52,7 @@ import {
   recordCompileFeedback,
   scanSuggestions,
   updateEntry,
+  updateDocumentProposal,
   updateLead,
   updateProductSettings,
   updateProject,
@@ -158,7 +163,8 @@ import {
   formatInputDateShort,
   buildWeekDays,
   clampNumber,
-  base64ToArrayBuffer
+  base64ToArrayBuffer,
+  readFileAsBase64
 } from "./utils/display";
 import {
   isEvidenceEntry,
@@ -552,6 +558,28 @@ function MainApp() {
     }
   }
 
+  async function handleImportDocxLead(file: File | undefined) {
+    if (!file) return;
+    setSaving(true);
+    setError(undefined);
+    try {
+      const result = await importDocxDocument({
+        filename: file.name,
+        content_base64: await readFileAsBase64(file)
+      });
+      setSelectedLeadId(result.lead.id);
+      setActiveView("inbox");
+      setInboxCreateOpen(false);
+      setInboxDetailOpen(true);
+      setKnowledgeDetailOpen(false);
+      await refresh();
+    } catch (importError) {
+      setError(importError instanceof Error ? importError.message : "Import DOCX failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function handleInboxMergePortalRoutePaste(routeKey: string) {
     setMergePortalRouteHandoff({ id: createLocalId(), routeKey, source: "inbox-paste" });
     setActiveView("agent");
@@ -627,6 +655,75 @@ function MainApp() {
       }
     } catch (processError) {
       setError(processError instanceof Error ? processError.message : "Process lead failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleConfirmDocumentProposalAsLead(parentLeadId: string, proposalId: string) {
+    setSaving(true);
+    setError(undefined);
+    try {
+      await confirmDocumentProposalAsLead(parentLeadId, proposalId);
+      setSelectedLeadId(parentLeadId);
+      setInboxDetailOpen(true);
+      await refresh();
+      setSelectedLeadId(parentLeadId);
+    } catch (confirmError) {
+      setError(confirmError instanceof Error ? confirmError.message : "Confirm document proposal failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleUpdateDocumentProposal(
+    parentLeadId: string,
+    proposalId: string,
+    patch: { title?: string; summary?: string; suggested_target_type?: string; suggested_topic_id?: string; reason?: string }
+  ) {
+    setSaving(true);
+    setError(undefined);
+    try {
+      await updateDocumentProposal(parentLeadId, proposalId, patch);
+      setSelectedLeadId(parentLeadId);
+      setInboxDetailOpen(true);
+      await refresh();
+      setSelectedLeadId(parentLeadId);
+    } catch (updateError) {
+      setError(updateError instanceof Error ? updateError.message : "Update document proposal failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleIgnoreDocumentProposal(parentLeadId: string, proposalId: string) {
+    setSaving(true);
+    setError(undefined);
+    try {
+      await ignoreDocumentProposal(parentLeadId, proposalId);
+      setSelectedLeadId(parentLeadId);
+      setInboxDetailOpen(true);
+      await refresh();
+      setSelectedLeadId(parentLeadId);
+    } catch (ignoreError) {
+      setError(ignoreError instanceof Error ? ignoreError.message : "Ignore document proposal failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCompileDocumentProposal(parentLeadId: string, proposalId: string) {
+    setSaving(true);
+    setError(undefined);
+    try {
+      const result = await compileDocumentProposal(parentLeadId, proposalId);
+      setSelectedLeadId(parentLeadId);
+      setSelectedThreadId(result.threads[0]?.id);
+      setInboxDetailOpen(true);
+      await refresh();
+      setSelectedLeadId(parentLeadId);
+    } catch (compileError) {
+      setError(compileError instanceof Error ? compileError.message : "Compile document proposal failed.");
     } finally {
       setSaving(false);
     }
@@ -1240,6 +1337,7 @@ function MainApp() {
             disabled={saving}
             t={t}
             onMergePortalRoutePaste={handleInboxMergePortalRoutePaste}
+            onDocxImport={handleImportDocxLead}
             onSubmit={handleCreateLead}
           />
         ) : activeView === "inbox" && inboxDetailOpen ? (
@@ -1253,6 +1351,10 @@ function MainApp() {
                 onSave={handleSaveLead}
                 onArchive={(lead) => handleArchiveObject("lead", lead.id)}
                 onProcess={handleProcessLead}
+                onConfirmDocumentProposalAsLead={handleConfirmDocumentProposalAsLead}
+                onUpdateDocumentProposal={handleUpdateDocumentProposal}
+                onIgnoreDocumentProposal={handleIgnoreDocumentProposal}
+                onCompileDocumentProposal={handleCompileDocumentProposal}
                 actionRun={selectedLeadActionRun}
                 apiBase={apiBase}
                 t={t}

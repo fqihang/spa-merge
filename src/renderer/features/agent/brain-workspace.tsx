@@ -189,6 +189,16 @@ function SkillLibrary({ skills }: { skills: BrainSkillManifest[] }) {
           <strong>{skill.name}</strong>
           <p>{skill.summary}</p>
           <small>{skill.source} · v{skill.version}</small>
+          <div className="brain-v0-chip-row" aria-label={`${skill.name} capabilities`}>
+            {skill.required_capabilities.map((capability) => (
+              <span key={capability}>{capability.replaceAll("_", " ")}</span>
+            ))}
+          </div>
+          <div className="brain-v0-chip-row" aria-label={`${skill.name} agents`}>
+            {skill.used_by_agent_ids.map((agentId) => (
+              <span key={agentId}>{agentId}</span>
+            ))}
+          </div>
           <div className="brain-v0-card-actions">
             <button className="mini-button" type="button">
               Open detail

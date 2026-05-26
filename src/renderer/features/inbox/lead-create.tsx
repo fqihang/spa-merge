@@ -1,4 +1,4 @@
-import { Loader2, Plus } from "lucide-react";
+import { FileUp, Loader2, Plus } from "lucide-react";
 import { useState, type FormEvent, type RefObject } from "react";
 import { extractMergePortalRouteKeyFromPaste } from "../../../shared/merge-portal";
 import type { Translator } from "../../i18n";
@@ -14,12 +14,14 @@ export function LeadCreatePage({
   refElement,
   disabled,
   onMergePortalRoutePaste,
+  onDocxImport,
   onSubmit,
   t
 }: {
   refElement: RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
   onMergePortalRoutePaste?: (routeKey: string) => void;
+  onDocxImport?: (file: File | undefined) => Promise<void>;
   onSubmit: (input: LeadCaptureFormState) => Promise<void>;
   t: Translator;
 }) {
@@ -29,6 +31,7 @@ export function LeadCreatePage({
         refElement={refElement}
         disabled={disabled}
         onMergePortalRoutePaste={onMergePortalRoutePaste}
+        onDocxImport={onDocxImport}
         onSubmit={onSubmit}
         t={t}
       />
@@ -40,12 +43,14 @@ function LeadCaptureForm({
   refElement,
   disabled,
   onMergePortalRoutePaste,
+  onDocxImport,
   onSubmit,
   t
 }: {
   refElement: RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
   onMergePortalRoutePaste?: (routeKey: string) => void;
+  onDocxImport?: (file: File | undefined) => Promise<void>;
   onSubmit: (input: LeadCaptureFormState) => Promise<void>;
   t: Translator;
 }) {
@@ -93,6 +98,22 @@ function LeadCaptureForm({
           placeholder={t("common.projectTopicSuggestions")}
         />
         <input value={form.knowledgeTags} onChange={(event) => setForm({ ...form, knowledgeTags: event.target.value })} placeholder={t("common.artifactTags")} />
+        <label className="mini-button import-docx-button">
+          <FileUp size={16} />
+          <span>Import DOCX</span>
+          <input
+            aria-label="Import DOCX"
+            className="file-input-hidden"
+            disabled={disabled || !onDocxImport}
+            type="file"
+            accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              void onDocxImport?.(file);
+              event.currentTarget.value = "";
+            }}
+          />
+        </label>
         <button className="primary-button" disabled={disabled || !form.content.trim()} type="submit">
           {disabled ? <Loader2 size={16} className="spin" /> : <Plus size={16} />}
           <span>{t("common.saveToInbox")}</span>

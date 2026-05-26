@@ -48,8 +48,18 @@ describe("brain agent registry", () => {
         "modality-understand",
         "route-transform",
         "materialize-trace",
+        "document-parse",
+        "document-split",
         "topic-report-draft"
       ])
+    );
+  });
+
+  it("wires document import skills into the Inbox Compile Agent skill set", () => {
+    const inboxAgent = builtInBrainAgentProfiles.find((agent) => agent.id === "inbox-compile-agent");
+
+    expect(inboxAgent?.skill_ids).toEqual(
+      expect.arrayContaining(["source-normalize", "document-parse", "document-split", "route-transform", "materialize-trace"])
     );
   });
 });

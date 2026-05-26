@@ -57,6 +57,8 @@ describe("Brain agent API", () => {
 
       expect(agents.agents.map((agent) => agent.id)).toEqual(["spa-default-agent", "inbox-compile-agent", "topic-report-editor-agent"]);
       expect(skills.skills.some((skill) => skill.id === "modality-understand")).toBe(true);
+      expect(skills.skills.some((skill) => skill.id === "document-parse" && skill.name === "Document Parse Skill")).toBe(true);
+      expect(skills.skills.some((skill) => skill.id === "document-split" && skill.name === "Document Split Skill")).toBe(true);
     });
   });
 

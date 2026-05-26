@@ -538,6 +538,10 @@ export async function createLead(input: LeadInput): Promise<Lead> {
   return apiSend("/leads", "POST", input);
 }
 
+export async function importDocxDocument(input: { filename: string; content_base64: string }): Promise<{ lead: Lead }> {
+  return apiSend("/document-import/docx", "POST", input);
+}
+
 export async function createImageLead(input: ImageLeadInput): Promise<Lead> {
   return apiSend("/leads/image", "POST", input);
 }
@@ -552,6 +556,26 @@ export async function updateLead(id: string, patch: Partial<Lead>): Promise<Lead
 
 export async function processLead(id: string): Promise<{ lead: Lead; threads: Thread[]; entries: MemoryEntry[] }> {
   return apiSend(`/leads/${id}/process`, "POST", {});
+}
+
+export async function confirmDocumentProposalAsLead(parentLeadId: string, proposalId: string): Promise<{ lead: Lead }> {
+  return apiSend(`/leads/${parentLeadId}/document-proposals/${proposalId}/confirm-lead`, "POST", {});
+}
+
+export async function updateDocumentProposal(
+  parentLeadId: string,
+  proposalId: string,
+  patch: { title?: string; summary?: string; suggested_target_type?: string; suggested_topic_id?: string; reason?: string }
+): Promise<{ lead: Lead }> {
+  return apiSend(`/leads/${parentLeadId}/document-proposals/${proposalId}`, "PATCH", patch);
+}
+
+export async function ignoreDocumentProposal(parentLeadId: string, proposalId: string): Promise<{ lead: Lead }> {
+  return apiSend(`/leads/${parentLeadId}/document-proposals/${proposalId}/ignore`, "POST", {});
+}
+
+export async function compileDocumentProposal(parentLeadId: string, proposalId: string): Promise<{ parent: Lead; lead: Lead; threads: Thread[]; entries: MemoryEntry[] }> {
+  return apiSend(`/leads/${parentLeadId}/document-proposals/${proposalId}/compile-artifact`, "POST", {});
 }
 
 export async function createThread(input: ThreadInput): Promise<Thread> {

@@ -623,6 +623,65 @@ export interface Lead {
   classification_tags: string[];
 }
 
+export const documentImportSourceTypes = ["docx", "pdf", "markdown", "html", "google_doc_export"] as const;
+export const documentImportParseStatuses = ["pending", "parsed", "failed"] as const;
+export const documentImportSplitStatuses = ["not_started", "ready", "failed"] as const;
+export const documentSplitProposalStates = ["proposed", "confirmed_lead", "materialized_artifact", "ignored", "superseded"] as const;
+
+export type DocumentImportSourceType = (typeof documentImportSourceTypes)[number];
+export type DocumentImportParseStatus = (typeof documentImportParseStatuses)[number];
+export type DocumentImportSplitStatus = (typeof documentImportSplitStatuses)[number];
+export type DocumentSplitProposalState = (typeof documentSplitProposalStates)[number];
+
+export interface DocumentImportMetadata {
+  source_type: DocumentImportSourceType;
+  filename: string;
+  imported_at: string;
+  parse_skill_id: BrainSkillManifestId;
+  split_skill_id?: BrainSkillManifestId;
+  parse_status: DocumentImportParseStatus;
+  split_status: DocumentImportSplitStatus;
+  parser_adapter: string;
+  warnings: string[];
+}
+
+export interface DocumentTextBlock {
+  block_id: string;
+  kind: "heading" | "paragraph" | "table" | "list" | "unknown";
+  text: string;
+  heading_level?: number;
+  source_position?: string;
+}
+
+export interface DocumentTextPacket {
+  document_id: string;
+  title: string;
+  source_type: DocumentImportSourceType;
+  blocks: DocumentTextBlock[];
+  warnings: string[];
+}
+
+export interface DocumentSplitProposal {
+  id: string;
+  parent_lead_id: string;
+  title: string;
+  summary: string;
+  suggested_target_type: LeadCompileTargetType | "report_source_only";
+  suggested_topic_id?: string;
+  confidence: number;
+  reason: string;
+  source_block_ids: string[];
+  user_edited: boolean;
+  state: DocumentSplitProposalState;
+  created_object_ref?: { type: "lead" | "artifact"; id: string };
+}
+
+export interface DocumentImportLeadMeta {
+  document_import: DocumentImportMetadata;
+  document_text_packet?: DocumentTextPacket;
+  split_proposals?: DocumentSplitProposal[];
+}
+
 export interface LeadFilters {
   status?: LeadStatus;
   source?: string;
@@ -1597,6 +1656,8 @@ export const brainSkillManifestIds = [
   "modality-understand",
   "route-transform",
   "materialize-trace",
+  "document-parse",
+  "document-split",
   "topic-report-draft",
   "topic-ai-highlight",
   "skill-test"

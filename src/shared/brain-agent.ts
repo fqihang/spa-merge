@@ -36,7 +36,7 @@ export const builtInBrainAgentProfiles: BrainAgentProfile[] = [
     fallback_runtime_id: "model-api-provider",
     trigger_summary: "Run Triage or optional auto compile.",
     output_summary: "One primary artifact while the source Lead remains traceable.",
-    skill_ids: ["source-normalize", "modality-understand", "route-transform", "materialize-trace"],
+    skill_ids: ["source-normalize", "modality-understand", "document-parse", "document-split", "route-transform", "materialize-trace"],
     advanced_entrypoints: ["view_prompt", "open_with", "reveal_folder"]
   },
   {
@@ -85,6 +85,24 @@ export const builtInBrainSkillManifests: BrainSkillManifest[] = [
     id: "materialize-trace",
     name: "Materialize + trace",
     summary: "Creates the artifact, preserves source refs, and records correction-friendly trace.",
+    source: "factory",
+    version: "1.0.0",
+    required_capabilities: ["chat", "structured_output"],
+    used_by_agent_ids: ["inbox-compile-agent"]
+  },
+  {
+    id: "document-parse",
+    name: "Document Parse Skill",
+    summary: "Parses offline documents into structured text packets without making business judgments.",
+    source: "factory",
+    version: "1.0.0",
+    required_capabilities: ["filesystem", "local_only"],
+    used_by_agent_ids: ["inbox-compile-agent"]
+  },
+  {
+    id: "document-split",
+    name: "Document Split Skill",
+    summary: "Splits parsed document text into Topic-aware work asset proposals for Inbox review.",
     source: "factory",
     version: "1.0.0",
     required_capabilities: ["chat", "structured_output"],

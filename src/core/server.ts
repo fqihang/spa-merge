@@ -77,6 +77,7 @@ import { ArtifactService } from "./services/artifact-service";
 import { ActionRunService } from "./services/action-run-service";
 import { buildCaptureCenterSummary } from "./services/capture-center-service";
 import { CaptureIngestionService } from "./services/capture-ingestion-service";
+import { DocumentImportService } from "./services/document-import-service";
 import { PetNotificationService } from "./services/pet-notification-service";
 import { runSeaTalkGroupSyncScaffold } from "./services/seatalk-group-tracking";
 import { TaskManager } from "./services/task-manager";
@@ -443,6 +444,21 @@ const createLeadSchema = z.object({
   project: z.string().nullable().optional(),
   topics: z.array(z.string()).optional(),
   meta: z.record(z.string(), z.unknown()).optional()
+});
+
+const documentImportDocxSchema = z.object({
+  filename: z.string().min(1),
+  content_base64: z.string().min(1)
+});
+
+const documentProposalTargetTypeSchema = z.union([z.enum(leadCompileTargetTypes), z.literal("report_source_only")]);
+
+const documentProposalPatchSchema = z.object({
+  title: z.string().min(1).optional(),
+  summary: z.string().min(1).optional(),
+  suggested_target_type: documentProposalTargetTypeSchema.optional(),
+  suggested_topic_id: z.string().optional(),
+  reason: z.string().optional()
 });
 
 const createImageLeadSchema = z
@@ -1031,6 +1047,7 @@ export function createServer(store = new MemoryStore()) {
   const app = express();
   const artifacts = new ArtifactService(store);
   const archive = new ArchiveService(store);
+  const documentImport = new DocumentImportService(store);
   const petNotifications = new PetNotificationService(store);
   const notifyCaptureSuccess = (lead: Lead) => {
     petNotifications.enqueueCaptureSuccess({
@@ -2187,10 +2204,59 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.post("/document-import/docx", async (request, response, next) => {
+    try {
+      const input = documentImportDocxSchema.parse(request.body);
+      const result = await documentImport.importDocx(input);
+      notifyCaptureSuccess(result.lead);
+      response.status(201).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.patch("/leads/:id", (request, response, next) => {
     try {
       const patch = updateLeadSchema.parse(request.body);
       response.json(store.updateLead(request.params.id, patch));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/leads/:id/document-proposals/:proposalId/confirm-lead", (request, response, next) => {
+    try {
+      response.status(201).json({ lead: documentImport.confirmProposalAsLead(request.params.id, request.params.proposalId) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/leads/:id/document-proposals/:proposalId", (request, response, next) => {
+    try {
+      const patch = documentProposalPatchSchema.parse(request.body);
+      response.json({ lead: documentImport.updateProposal(request.params.id, request.params.proposalId, patch) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/leads/:id/document-proposals/:proposalId/ignore", (request, response, next) => {
+    try {
+      response.json({ lead: documentImport.ignoreProposal(request.params.id, request.params.proposalId) });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/leads/:id/document-proposals/:proposalId/compile-artifact", async (request, response, next) => {
+    try {
+      const childLead = documentImport.createProposalCompileLead(request.params.id, request.params.proposalId);
+      const result = await artifacts.processLead(childLead.id);
+      const artifactId = result.threads[0]?.id ?? result.entries[0]?.id;
+      if (!artifactId) throw new Error("document proposal did not create an artifact");
+      const parent = documentImport.markProposalMaterialized(request.params.id, request.params.proposalId, artifactId);
+      response.status(201).json({ ...result, parent });
     } catch (error) {
       next(error);
     }

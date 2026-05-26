@@ -46,7 +46,7 @@ function mockBrainApi() {
         fallback_runtime_id: "model-api-provider",
         trigger_summary: "Run Triage.",
         output_summary: "One primary artifact.",
-        skill_ids: ["source-normalize"],
+        skill_ids: ["source-normalize", "document-parse", "document-split"],
         advanced_entrypoints: ["view_prompt", "open_with", "reveal_folder"]
       }
     ]
@@ -57,6 +57,24 @@ function mockBrainApi() {
         id: "source-normalize",
         name: "Source normalize",
         summary: "Preserves provenance.",
+        source: "factory",
+        version: "1.0.0",
+        required_capabilities: ["chat", "structured_output"],
+        used_by_agent_ids: ["inbox-compile-agent"]
+      },
+      {
+        id: "document-parse",
+        name: "Document Parse Skill",
+        summary: "Parses offline documents into structured text packets.",
+        source: "factory",
+        version: "1.0.0",
+        required_capabilities: ["filesystem", "local_only"],
+        used_by_agent_ids: ["inbox-compile-agent"]
+      },
+      {
+        id: "document-split",
+        name: "Document Split Skill",
+        summary: "Splits parsed text into work asset proposals.",
         source: "factory",
         version: "1.0.0",
         required_capabilities: ["chat", "structured_output"],
@@ -108,6 +126,8 @@ describe("BrainWorkspace", () => {
     const detail = await screen.findByLabelText("Agent detail");
 
     expect(within(detail).getByText("Inbox Compile Agent")).toBeTruthy();
+    expect(within(detail).getByText("Document Parse Skill")).toBeTruthy();
+    expect(within(detail).getByText("Document Split Skill")).toBeTruthy();
     expect(within(detail).getByText("Open with...")).toBeTruthy();
     expect(within(detail).queryByText("stage JSON")).toBeNull();
   });
@@ -120,8 +140,12 @@ describe("BrainWorkspace", () => {
     const skillCard = await screen.findByText("Source normalize");
 
     expect(skillCard).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Open with..." })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Reveal folder" })).toBeTruthy();
+    expect(screen.getByText("Document Parse Skill")).toBeTruthy();
+    expect(screen.getByText("filesystem")).toBeTruthy();
+    expect(screen.getByText("local only")).toBeTruthy();
+    expect(screen.getAllByText("inbox-compile-agent").length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Open with..." }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole("button", { name: "Reveal folder" }).length).toBeGreaterThan(0);
   });
 
   it("keeps Model API Provider configuration reachable without making it the Brain default", async () => {
