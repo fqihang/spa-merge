@@ -98,17 +98,26 @@ export function applyTopicSignalHighlights(
   run: TopicSignalHighlightRun
 ): TopicSignalCandidate[] {
   const highlightsBySignalId = new Map(run.highlights.map((highlight) => [highlight.signal_id, highlight]));
-  return signals.map((signal) => {
-    const highlight = highlightsBySignalId.get(signal.id);
-    if (!highlight) {
-      return { ...signal, highlight_note: undefined, highlight_rank: undefined };
-    }
-    return {
-      ...signal,
-      highlight_note: clampHighlightNote(highlight.note),
-      highlight_rank: highlight.rank
-    };
-  });
+  return signals
+    .map((signal) => {
+      const highlight = highlightsBySignalId.get(signal.id);
+      if (!highlight) {
+        return { ...signal, highlight_note: undefined, highlight_rank: undefined };
+      }
+      return {
+        ...signal,
+        highlight_note: clampHighlightNote(highlight.note),
+        highlight_rank: highlight.rank
+      };
+    })
+    .sort((a, b) => {
+      const rankA = a.highlight_rank ?? Number.MAX_SAFE_INTEGER;
+      const rankB = b.highlight_rank ?? Number.MAX_SAFE_INTEGER;
+      if (rankA !== rankB) {
+        return rankA - rankB;
+      }
+      return Date.parse(b.updated_at) - Date.parse(a.updated_at);
+    });
 }
 
 export function clampHighlightNote(note: string, maxWords = HIGHLIGHT_NOTE_MAX_WORDS): string {

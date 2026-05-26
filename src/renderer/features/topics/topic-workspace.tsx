@@ -1,4 +1,4 @@
-import { BookOpen, CheckCircle2, CircleAlert, Copy, Download, FileText, FileUp, KeyRound, Loader2, Plus, Save, Trash2, Wand2 } from "lucide-react";
+import { BookOpen, CheckCircle2, CircleAlert, Copy, Download, FileText, FileUp, KeyRound, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type Dispatch, type FormEvent, type SetStateAction } from "react";
 import {
   createProjectAccessToken,
@@ -7,6 +7,7 @@ import {
   deleteProjectTopicKey,
   exportProjectWeeklyReports,
   exportWeeklyReport,
+  highlightTopicReportSignals,
   importWeeklyReport,
   importWeeklyTemplate,
   loadProjectAccessTokens,
@@ -50,7 +51,8 @@ import {
   threadTypeLabel
 } from "../../utils/display";
 import { leadMatchesProject, metaMatchesProject, tagsMatchProject } from "../../utils/lead-utils";
-import { buildMemberPushReadiness, isEntryInsideDateWindow, parsePushRouteKey, upsertWeeklyReport } from "../../utils/suggestions";
+import { parsePushRouteKey, upsertWeeklyReport } from "../../utils/suggestions";
+import { TopicReportComposer } from "./topic-report-composer";
 
 type TopicLens = "all" | "follow_up" | "cases" | "ideas" | "insights";
 
@@ -301,9 +303,9 @@ export function ProjectWorkspace({
         {activeTab === "reports" ? (
           <ProjectReportsPanel
             project={project}
+            threads={projectThreads}
             reports={reports}
             reportsLoading={reportsLoading}
-            entries={projectKnowledge}
             onReportsChange={setReports}
           />
         ) : null}
@@ -362,22 +364,21 @@ function ProjectReportCard({ report }: { report: WeeklyReport }) {
 
 function ProjectReportsPanel({
   project,
+  threads,
   reports,
   reportsLoading,
-  entries,
   onReportsChange
 }: {
   project: Project;
+  threads: Thread[];
   reports: WeeklyReport[];
   reportsLoading: boolean;
-  entries: MemoryEntry[];
   onReportsChange: Dispatch<SetStateAction<WeeklyReport[]>>;
 }) {
   const [weekStart, setWeekStart] = useState(currentWeekStart());
   const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
   const [knowledgeTo, setKnowledgeTo] = useState(addInputDays(currentWeekStart(), 6));
   const [templates, setTemplates] = useState<WeeklyTemplate[]>([]);
-  const [topicKeys, setTopicKeys] = useState<ProjectTopicKey[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState("");
   const [selectedReportId, setSelectedReportId] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
@@ -400,15 +401,10 @@ function ProjectReportsPanel({
   const selectedReport = reports.find((report) => report.id === selectedReportId);
   const selectedTemplate = templates.find((template) => template.id === selectedTemplateId);
   const selectedReportTemplate = templates.find((template) => template.id === selectedReport?.template_id);
-  const sourceEntries = useMemo(
-    () => entries.filter((entry) => isEntryInsideDateWindow(entry, knowledgeFrom, knowledgeTo)),
-    [entries, knowledgeFrom, knowledgeTo]
+  const orderedTemplates = useMemo(
+    () => (selectedTemplate ? [selectedTemplate, ...templates.filter((template) => template.id !== selectedTemplate.id)] : templates),
+    [selectedTemplate, templates]
   );
-  const pushReadiness = useMemo(
-    () => buildMemberPushReadiness(sourceEntries, weekReports, topicKeys),
-    [sourceEntries, weekReports, topicKeys]
-  );
-  const canGenerate = !busy && Boolean(selectedTemplateId);
 
   useEffect(() => {
     setWeekStart(currentWeekStart());
@@ -429,16 +425,6 @@ function ProjectReportsPanel({
       cancelled = true;
     };
   }, []);
-
-  useEffect(() => {
-    let cancelled = false;
-    void loadProjectTopicKeys(project.id).then((items) => {
-      if (!cancelled) setTopicKeys(items);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [project.id]);
 
   useEffect(() => {
     setSelectedReportId((current) => {
@@ -467,20 +453,17 @@ function ProjectReportsPanel({
     setKnowledgeTo(addInputDays(nextWeekStart, 6));
   }
 
-  async function generateReport() {
-    if (!selectedTemplateId) {
-      setMessage("Select or import a topic report template first.");
-      return;
-    }
+  async function generateComposerReport(input: Parameters<typeof createWeeklyDraft>[0]) {
     setBusy("generate");
     setMessage("");
     try {
       const report = await createWeeklyDraft({
+        ...input,
         weekStart,
         knowledgeFrom,
         knowledgeTo,
-        projects: [project.name],
-        template_id: selectedTemplateId
+        projects: input.projects?.length ? input.projects : [project.name],
+        template_id: input.template_id || selectedTemplateId || undefined
       });
       onReportsChange((current) => upsertWeeklyReport(current, report));
       setSelectedReportId(report.id);
@@ -637,10 +620,6 @@ function ProjectReportsPanel({
               <Download size={15} />
               <span>Export Project MD</span>
             </button>
-            <button className="primary-button" disabled={!canGenerate} type="button" onClick={() => void generateReport()}>
-              {busy === "generate" ? <Loader2 size={16} className="spin" /> : <Wand2 size={16} />}
-              <span>Generate</span>
-            </button>
           </div>
         </div>
         <div className="calendar-nav-row">
@@ -668,38 +647,22 @@ function ProjectReportsPanel({
         </div>
       </div>
 
-      <section className="push-readiness-panel" aria-label="Member Push Readiness">
-        <div className="section-head-row">
-          <div>
-            <span className="type-pill type-progress">Member Push Readiness</span>
-            <h3>{pushReadiness.title}</h3>
-          </div>
-          <span className={`readiness-badge ${pushReadiness.ready ? "ready" : "blocked"}`}>
-            {pushReadiness.ready ? "Ready for approval" : "Needs work"}
-          </span>
-        </div>
-        <div className="readiness-check-grid">
-          {pushReadiness.checks.map((check) => (
-            <article className={`readiness-check ${check.state}`} key={check.label}>
-              {check.state === "ready" ? <CheckCircle2 size={16} /> : <CircleAlert size={16} />}
-              <div>
-                <strong>{check.label}</strong>
-                <span>{check.detail}</span>
-              </div>
-            </article>
-          ))}
-        </div>
-        <div className="readiness-next-action">
-          <strong>Next action</strong>
-          <span>{pushReadiness.nextAction}</span>
-          {pushReadiness.route ? <code>{pushReadiness.route.topicGroupKey}/{pushReadiness.route.memberKey}</code> : null}
-        </div>
-        <p>
-          Readiness only means the local Project is prepared. SPA still requires an explicit future push approval before anything leaves this Mac.
-        </p>
-      </section>
-
       {message ? <div className="info-banner">{message}</div> : null}
+
+      <TopicReportComposer
+        project={project}
+        threads={threads}
+        reports={reports}
+        reportsLoading={reportsLoading}
+        templates={orderedTemplates}
+        disabled={Boolean(busy)}
+        onReportsChange={onReportsChange}
+        onHighlight={async (signalIds) => {
+          const result = await highlightTopicReportSignals(project.name, { signal_ids: signalIds, previous_report_id: selectedReportId });
+          return result.run;
+        }}
+        onGenerateDraft={generateComposerReport}
+      />
 
       <div className="project-report-layout">
         <aside className="project-report-side">
