@@ -5,6 +5,7 @@ import {
   feedbacks,
   gitSubmitTasks,
   knowledgeDistillationSessions,
+  knowledgeDistillationPromptConfigs,
   productLines,
   publishedReports,
   pushes,
@@ -100,6 +101,18 @@ describe("Merge Portal fixture data", () => {
 
   it("keeps DP without Domain knowledge repo fixtures until a Domain exists", () => {
     expect(domainKnowledgeRepos.some((repo) => repo.productLineKey === "dp")).toBe(false);
+  });
+
+  it("seeds one editable knowledge distillation prompt config per Domain repo", () => {
+    expect(knowledgeDistillationPromptConfigs.map((config) => config.domainKey).sort()).toEqual(
+      domainKnowledgeRepos.map((repo) => repo.domainKey).sort()
+    );
+    expect(knowledgeDistillationPromptConfigs.find((config) => config.domainKey === "payment-processing")).toMatchObject({
+      id: "knowledge-distillation-shopeepay-payment-processing",
+      version: 1,
+      status: "active",
+      updatedBy: "Jenson@shopee.com"
+    });
   });
 
   it("starts with no raw signal Git submit tasks", () => {

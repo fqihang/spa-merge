@@ -1,4 +1,5 @@
 import {
+  buildDefaultKnowledgeDistillationPromptConfig,
   buildDomainKnowledgeRepoConfig,
   buildReportArtifactPaths,
   createGitSubmitTask
@@ -9,6 +10,7 @@ import type {
   DomainKnowledgeRepoConfig,
   Feedback,
   GitSubmitTask,
+  KnowledgeDistillationPromptConfig,
   KnowledgeDistillationSession,
   ProductLine,
   PublishedReport,
@@ -178,6 +180,16 @@ export const domainKnowledgeRepos: DomainKnowledgeRepoConfig[] = topicGroups
       now: "2026-05-24T09:05:00.000Z"
     })
   );
+
+export const knowledgeDistillationPromptConfigs: KnowledgeDistillationPromptConfig[] = domainKnowledgeRepos.map((repo) =>
+  buildDefaultKnowledgeDistillationPromptConfig({
+    productLineKey: repo.productLineKey,
+    domainKey: repo.domainKey,
+    domainName: repo.domainName,
+    updatedBy: repo.ownerEmail,
+    now: repo.updatedAt
+  })
+);
 
 const firstPublishedReport = publishedReports[0];
 const firstReportRepo = domainKnowledgeRepos.find((repo) => repo.domainKey === firstPublishedReport.domainKey);

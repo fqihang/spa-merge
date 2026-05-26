@@ -4,6 +4,7 @@ import type {
   GitSubmitTask,
   GitSubmitTaskStatus,
   GitSubmitTaskType,
+  KnowledgeDistillationPromptConfig,
   KnowledgeDistillationSession,
   KnowledgeExperienceCard,
   PublishedReport,
@@ -259,7 +260,63 @@ type DistillationInput = {
   sourceFeedback: Feedback[];
   currentMemoryMarkdown: string;
   now: string;
+  promptConfig?: Pick<KnowledgeDistillationPromptConfig, "id" | "version">;
 };
+
+type PromptConfigInput = {
+  productLineKey: string;
+  domainKey: string;
+  domainName: string;
+  updatedBy: string;
+  now: string;
+};
+
+type PromptConfigPatch = Partial<Pick<KnowledgeDistillationPromptConfig, "systemPrompt" | "evidencePolicy" | "outputContract" | "status">>;
+
+export function buildDefaultKnowledgeDistillationPromptConfig(input: PromptConfigInput): KnowledgeDistillationPromptConfig {
+  return {
+    id: `knowledge-distillation-${slug(input.productLineKey)}-${slug(input.domainKey)}`,
+    productLineKey: input.productLineKey,
+    domainKey: input.domainKey,
+    domainName: input.domainName,
+    name: `${input.domainName} knowledge distillation`,
+    version: 1,
+    status: "active",
+    systemPrompt: [
+      "Run only after a manual PIC action starts knowledge distillation.",
+      "Read current Topic reports, signals, feedback, usage links, and approved memory as evidence.",
+      "Do not invent Product line, Domain, Topic, contributor, route key, metric, or Git path values.",
+      "Create concise reusable product knowledge for future SPA and Merge Portal agents."
+    ].join("\n"),
+    evidencePolicy: [
+      "Use reports, signals, feedback, usage links, and existing memory as source evidence.",
+      "Separate evidence from inference and mark uncertainty clearly.",
+      "Never include raw private SPA material or unapproved draft/proposal payloads in Git-bound output."
+    ].join("\n"),
+    outputContract: [
+      "Return knowledge experience cards with title, summary, reusable lesson, evidence refs, confidence, conflicts/open questions, and suggested target path.",
+      "Use Topic memory for immediately reusable Topic-specific knowledge.",
+      "Use Domain memory candidate only when the lesson generalizes beyond the current Topic."
+    ].join("\n"),
+    updatedBy: input.updatedBy,
+    updatedAt: input.now
+  };
+}
+
+export function updateKnowledgeDistillationPromptConfig(
+  config: KnowledgeDistillationPromptConfig,
+  patch: PromptConfigPatch,
+  updatedBy: string,
+  now: string
+): KnowledgeDistillationPromptConfig {
+  return {
+    ...config,
+    ...patch,
+    version: config.version + 1,
+    updatedBy,
+    updatedAt: now
+  };
+}
 
 export function createKnowledgeDistillationSession(input: DistillationInput): KnowledgeDistillationSession {
   const primaryReport = input.sourceReports[0];
@@ -329,7 +386,8 @@ export function createKnowledgeDistillationSession(input: DistillationInput): Kn
     sourceFeedbackIds: input.sourceFeedback.map((feedback) => feedback.id),
     status: "ready_for_pic",
     cards: [card],
-    promptConfigId: "topic-knowledge-distillation-v0"
+    promptConfigId: input.promptConfig?.id ?? "topic-knowledge-distillation-v0",
+    promptConfigVersion: input.promptConfig?.version ?? 1
   };
 }
 

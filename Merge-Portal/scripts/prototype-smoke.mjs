@@ -71,6 +71,7 @@ const requiredDataTerms = [
   "feedbacks",
   "compiledReports",
   "publishedReports",
+  "knowledgeDistillationPromptConfigs",
   "syncSubtopicContributors"
 ];
 
@@ -136,7 +137,9 @@ const requiredAppTerms = [
   "topicActor",
   "onQuickFeedback",
   "onCreateRevision",
-  "createUsageLink"
+  "createUsageLink",
+  "saveKnowledgePromptConfig",
+  "promptConfigVersion"
 ];
 
 const requiredI18nTerms = [
@@ -166,7 +169,10 @@ const requiredI18nTerms = [
   '"compile.generate"',
   '"compile.attachedSignals"',
   '"admin.contributors.pushRoute"',
-  '"admin.template.prompt"'
+  '"admin.template.prompt"',
+  '"knowledge.prompt.title"',
+  '"knowledge.prompt.version"',
+  '"knowledge.prompt.systemPrompt"'
 ];
 
 const requiredDecisionTerms = [];

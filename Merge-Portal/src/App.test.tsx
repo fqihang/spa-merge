@@ -446,8 +446,30 @@ describe("Merge Portal App", () => {
     await user.click(getKnowledgeAuditEntryButton());
 
     expect(await screen.findByRole("heading", { level: 1, name: "Knowledge Audit" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Knowledge distillation prompt config" })).toBeInTheDocument();
+    expect(screen.getByText("Prompt version v1")).toBeInTheDocument();
+    expect((screen.getByLabelText("Distillation prompt") as HTMLTextAreaElement).value).toContain("manual PIC action");
     expect(screen.getByText("git_submit_report")).toBeInTheDocument();
     expect(screen.getByText(/topics\/payment-processing\/history\/2026-W21\/report\.md/)).toBeInTheDocument();
+  });
+
+  it("saves distillation prompt config and uses the new version for later sessions", async () => {
+    const { user } = renderPortal("/shopeepay?mock=Jenson@shopee.com");
+
+    await user.click(getKnowledgeAuditEntryButton());
+    const promptInput = await screen.findByLabelText("Distillation prompt");
+    await user.clear(promptInput);
+    await user.type(promptInput, "Manual scan prompt for payment incidents.");
+    await user.click(screen.getByRole("button", { name: "Save prompt config" }));
+
+    expect(screen.getByText("Prompt config saved")).toBeInTheDocument();
+    expect(screen.getByText("Prompt version v2")).toBeInTheDocument();
+
+    await user.click(getReportsEntryButton());
+    const startButtons = await screen.findAllByRole("button", { name: "Start knowledge distillation" });
+    await user.click(startButtons[0]);
+
+    expect(await screen.findByText("Used prompt v2")).toBeInTheDocument();
   });
 
   it("lets Domain PIC retry a failed Git submit task without unpublishing the report", async () => {
@@ -468,7 +490,7 @@ describe("Merge Portal App", () => {
     await user.click(startButtons[0]);
 
     expect(await screen.findByRole("heading", { level: 1, name: "Knowledge Audit" })).toBeInTheDocument();
-    expect(screen.getByText(/knowledge experience cards/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Knowledge experience cards" })).toBeInTheDocument();
     expect(screen.getAllByText(/Payment Processing Weekly Report knowledge card/i).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "Approve as Topic memory" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Nominate to Domain memory" })).toBeInTheDocument();

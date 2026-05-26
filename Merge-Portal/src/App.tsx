@@ -40,6 +40,7 @@ import {
   feedbacks,
   gitSubmitTasks,
   knowledgeDistillationSessions,
+  knowledgeDistillationPromptConfigs,
   productLines,
   publishedReports,
   pushes,
@@ -62,7 +63,8 @@ import {
   createGitSubmitTask,
   createKnowledgeDistillationSession,
   nominateKnowledgeCardToDomain,
-  shouldWarnStaleDistillation
+  shouldWarnStaleDistillation,
+  updateKnowledgeDistillationPromptConfig
 } from "./topic-knowledge";
 import {
   canReviseContribution,
@@ -110,6 +112,7 @@ import {
 import type {
   Feedback,
   GitSubmitTask,
+  KnowledgeDistillationPromptConfig,
   KnowledgeDistillationSession,
   PublishedReport,
   ProductLine,
@@ -199,6 +202,9 @@ export function App() {
   const [portalDistillationSessions, setPortalDistillationSessions] = useState<KnowledgeDistillationSession[]>(
     () => knowledgeDistillationSessions
   );
+  const [portalKnowledgePromptConfigs, setPortalKnowledgePromptConfigs] = useState<KnowledgeDistillationPromptConfig[]>(
+    () => knowledgeDistillationPromptConfigs
+  );
   const [knowledgeAuditNotice, setKnowledgeAuditNotice] = useState("");
   const [selectedTopicKey, setSelectedTopicKey] = useState(
     () => productLines.find((line) => line.key === productLineKeyFromPath(window.location.pathname))?.defaultTopicKey ?? "growth.checkout"
@@ -258,6 +264,14 @@ export function App() {
   );
   const selectedTopicGroup =
     productLineTopicGroups.find((g) => g.key === selectedTopicKey) ?? productLineTopicGroups[0];
+  const selectedDomainKey = selectedTopicGroup ? domainKeyForGroup(selectedTopicGroup, productLineTopicGroups) : "";
+  const selectedKnowledgePromptConfig = useMemo(
+    () =>
+      portalKnowledgePromptConfigs.find(
+        (config) => config.productLineKey === currentProductLine.key && config.domainKey === selectedDomainKey
+      ),
+    [currentProductLine.key, portalKnowledgePromptConfigs, selectedDomainKey]
+  );
   const topicBreadcrumb = selectedTopicGroup
     ? topicGroupBreadcrumb(selectedTopicGroup, productLineTopicGroups).join(" / ")
     : selectedTopicKey;
@@ -465,16 +479,21 @@ export function App() {
     );
 
     if (!existing && topic) {
+      const domainKey = domainKeyForGroup(topic, topicGroups);
+      const promptConfig = portalKnowledgePromptConfigs.find(
+        (config) => config.productLineKey === topic.productLineKey && config.domainKey === domainKey
+      );
       const session = createKnowledgeDistillationSession({
         productLineKey: topic.productLineKey,
-        domainKey: domainKeyForGroup(topic, topicGroups),
+        domainKey,
         topicKey,
         startedBy: authUser?.email ?? "mock-user@shopee.com",
         sourceReports: portalPublishedReports.filter((report) => report.topicKey === topicKey && report.status === "published"),
         sourceSignals: portalPushes.filter((push) => push.topicKey === topicKey),
         sourceFeedback: portalFeedbacks.filter((feedback) => feedback.targetTopicKey === topicKey),
         currentMemoryMarkdown: "",
-        now: currentNow
+        now: currentNow,
+        promptConfig
       });
       setPortalDistillationSessions((sessions) => [session, ...sessions]);
     }
@@ -483,6 +502,25 @@ export function App() {
     setSelectedReportTopicKey(topicKey);
     setReportViewMode("topic");
     openSurface("knowledgeAudit");
+  }
+
+  function saveKnowledgePromptConfig(
+    configId: string,
+    patch: Partial<Pick<KnowledgeDistillationPromptConfig, "systemPrompt" | "evidencePolicy" | "outputContract">>
+  ) {
+    setPortalKnowledgePromptConfigs((configs) =>
+      configs.map((config) =>
+        config.id === configId
+          ? updateKnowledgeDistillationPromptConfig(
+              config,
+              patch,
+              authUser?.email ?? currentProductLine.superAdminEmail,
+              currentNow
+            )
+          : config
+      )
+    );
+    setKnowledgeAuditNotice(t("knowledge.prompt.saved"));
   }
 
   function updateKnowledgeCardMarkdown(cardId: string, markdown: string) {
@@ -907,7 +945,9 @@ export function App() {
           onApproveTopicMemoryCard={approveTopicMemoryCard}
           onKnowledgeCardMarkdownChange={updateKnowledgeCardMarkdown}
           onNominateDomainMemoryCard={nominateDomainMemoryCard}
+          onPromptConfigSave={saveKnowledgePromptConfig}
           onRetryGitSubmitTask={retryGitSubmitTask}
+          promptConfig={selectedKnowledgePromptConfig}
           staleTopics={staleKnowledgeTopics}
           tasks={portalGitSubmitTasks}
           t={t}
@@ -3581,7 +3621,9 @@ function KnowledgeAuditSurface({
   onApproveTopicMemoryCard,
   onKnowledgeCardMarkdownChange,
   onNominateDomainMemoryCard,
+  onPromptConfigSave,
   onRetryGitSubmitTask,
+  promptConfig,
   staleTopics,
   tasks,
   t
@@ -3592,13 +3634,33 @@ function KnowledgeAuditSurface({
   onApproveTopicMemoryCard: (cardId: string) => void;
   onKnowledgeCardMarkdownChange: (cardId: string, markdown: string) => void;
   onNominateDomainMemoryCard: (cardId: string) => void;
+  onPromptConfigSave: (
+    configId: string,
+    patch: Partial<Pick<KnowledgeDistillationPromptConfig, "systemPrompt" | "evidencePolicy" | "outputContract">>
+  ) => void;
   onRetryGitSubmitTask: (taskId: string) => void;
+  promptConfig?: KnowledgeDistillationPromptConfig;
   staleTopics: TopicGroup[];
   tasks: GitSubmitTask[];
   t: TFunction;
 }) {
-  const knowledgeCards = distillationSessions.flatMap((session) => session.cards);
-  const domainCandidates = knowledgeCards.filter((card) => card.status === "nominated_domain_memory");
+  const knowledgeCards = distillationSessions.flatMap((session) =>
+    session.cards.map((card) => ({ card, session }))
+  );
+  const domainCandidates = knowledgeCards.filter(({ card }) => card.status === "nominated_domain_memory");
+  const [promptDraft, setPromptDraft] = useState({
+    systemPrompt: promptConfig?.systemPrompt ?? "",
+    evidencePolicy: promptConfig?.evidencePolicy ?? "",
+    outputContract: promptConfig?.outputContract ?? ""
+  });
+
+  useEffect(() => {
+    setPromptDraft({
+      systemPrompt: promptConfig?.systemPrompt ?? "",
+      evidencePolicy: promptConfig?.evidencePolicy ?? "",
+      outputContract: promptConfig?.outputContract ?? ""
+    });
+  }, [promptConfig]);
 
   return (
     <section className="knowledge-audit-surface" aria-label={t("surface.knowledgeAudit.title")}>
@@ -3608,6 +3670,50 @@ function KnowledgeAuditSurface({
         <p>{t("knowledge.audit.subtitle")}</p>
       </div>
       {notice ? <div className="status-banner success">{notice}</div> : null}
+      {promptConfig ? (
+        <section className="knowledge-prompt-config" aria-label={t("knowledge.prompt.title")}>
+          <div className="knowledge-prompt-heading">
+            <div>
+              <h3>{t("knowledge.prompt.title")}</h3>
+              <p>{t("knowledge.prompt.subtitle")}</p>
+            </div>
+            <span>{t("knowledge.prompt.version", { version: promptConfig.version })}</span>
+          </div>
+          <label>
+            {t("knowledge.prompt.systemPrompt")}
+            <textarea
+              aria-label={t("knowledge.prompt.systemPrompt")}
+              value={promptDraft.systemPrompt}
+              onChange={(event) => setPromptDraft((current) => ({ ...current, systemPrompt: event.target.value }))}
+            />
+          </label>
+          <div className="knowledge-prompt-grid">
+            <label>
+              {t("knowledge.prompt.evidencePolicy")}
+              <textarea
+                aria-label={t("knowledge.prompt.evidencePolicy")}
+                value={promptDraft.evidencePolicy}
+                onChange={(event) => setPromptDraft((current) => ({ ...current, evidencePolicy: event.target.value }))}
+              />
+            </label>
+            <label>
+              {t("knowledge.prompt.outputContract")}
+              <textarea
+                aria-label={t("knowledge.prompt.outputContract")}
+                value={promptDraft.outputContract}
+                onChange={(event) => setPromptDraft((current) => ({ ...current, outputContract: event.target.value }))}
+              />
+            </label>
+          </div>
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={() => onPromptConfigSave(promptConfig.id, promptDraft)}
+          >
+            {t("knowledge.prompt.save")}
+          </button>
+        </section>
+      ) : null}
       <div className="stale-topic-list">
         <h3>{t("knowledge.stale.title")}</h3>
         {staleTopics.length === 0 ? (
@@ -3651,7 +3757,7 @@ function KnowledgeAuditSurface({
         {knowledgeCards.length === 0 ? (
           <div className="empty-state compact">{t("knowledge.cards.empty")}</div>
         ) : (
-          knowledgeCards.map((card) => (
+          knowledgeCards.map(({ card, session }) => (
             <article className="knowledge-card" key={card.id}>
               <p className="eyebrow">knowledge card</p>
               <div className="knowledge-card-head">
@@ -3668,6 +3774,7 @@ function KnowledgeAuditSurface({
               />
               <div className="knowledge-card-meta">
                 <span>{card.confidence}</span>
+                <span>{t("knowledge.prompt.sessionVersion", { version: session.promptConfigVersion })}</span>
                 <code>{card.suggestedTargetPath}</code>
               </div>
               <div className="knowledge-card-actions">
@@ -3687,7 +3794,7 @@ function KnowledgeAuditSurface({
         {domainCandidates.length === 0 ? (
           <div className="empty-state compact">{t("knowledge.domainCandidates.empty")}</div>
         ) : (
-          domainCandidates.map((card) => (
+          domainCandidates.map(({ card }) => (
             <article className="knowledge-card" key={card.id}>
               <p className="eyebrow">{t("knowledge.domainCandidates.pending")}</p>
               <h4>{card.title}</h4>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   approveKnowledgeCardAsTopicMemory,
+  buildDefaultKnowledgeDistillationPromptConfig,
   buildDomainKnowledgeRepoConfig,
   buildDomainMemoryPaths,
   buildReportArtifactPaths,
@@ -14,7 +15,8 @@ import {
   renderPublishedReportMarkdown,
   renderWeeklyIndexMarkdown,
   shouldWarnStaleDistillation,
-  topicKnowledgeBasePath
+  topicKnowledgeBasePath,
+  updateKnowledgeDistillationPromptConfig
 } from "./topic-knowledge";
 import type { PublishedReport, TopicGroup } from "./types";
 
@@ -201,7 +203,57 @@ describe("published report Git artifacts", () => {
 });
 
 describe("manual knowledge distillation", () => {
+  it("builds editable distillation prompt config for manual PIC-triggered scans", () => {
+    const config = buildDefaultKnowledgeDistillationPromptConfig({
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      domainName: "Payment Processing",
+      updatedBy: "Jenson@shopee.com",
+      now: "2026-05-24T10:00:00.000Z"
+    });
+
+    expect(config).toMatchObject({
+      id: "knowledge-distillation-shopeepay-payment-processing",
+      version: 1,
+      status: "active",
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing"
+    });
+    expect(config.systemPrompt).toContain("manual PIC action");
+    expect(config.evidencePolicy).toContain("reports, signals, feedback");
+    expect(config.outputContract).toContain("knowledge experience cards");
+  });
+
+  it("saves distillation prompt config as a new auditable version", () => {
+    const config = buildDefaultKnowledgeDistillationPromptConfig({
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      domainName: "Payment Processing",
+      updatedBy: "Jenson@shopee.com",
+      now: "2026-05-24T10:00:00.000Z"
+    });
+
+    const updated = updateKnowledgeDistillationPromptConfig(
+      config,
+      { systemPrompt: `${config.systemPrompt}\nPrioritize reusable settlement lessons.` },
+      "Jenson@shopee.com",
+      "2026-05-24T10:20:00.000Z"
+    );
+
+    expect(updated.version).toBe(2);
+    expect(updated.updatedBy).toBe("Jenson@shopee.com");
+    expect(updated.updatedAt).toBe("2026-05-24T10:20:00.000Z");
+    expect(updated.systemPrompt).toContain("Prioritize reusable settlement lessons.");
+  });
+
   it("creates evidence-backed cards only when a PIC starts a session", () => {
+    const promptConfig = buildDefaultKnowledgeDistillationPromptConfig({
+      productLineKey: "shopeepay",
+      domainKey: "payment-processing",
+      domainName: "Payment Processing",
+      updatedBy: "Jenson@shopee.com",
+      now: "2026-05-24T10:00:00.000Z"
+    });
     const session = createKnowledgeDistillationSession({
       productLineKey: "shopeepay",
       domainKey: "payment-processing",
@@ -211,10 +263,13 @@ describe("manual knowledge distillation", () => {
       sourceSignals: [],
       sourceFeedback: [],
       currentMemoryMarkdown: "Retry stability is a recurring concern.",
-      now: "2026-05-24T10:10:00.000Z"
+      now: "2026-05-24T10:10:00.000Z",
+      promptConfig
     });
 
     expect(session.status).toBe("ready_for_pic");
+    expect(session.promptConfigId).toBe(promptConfig.id);
+    expect(session.promptConfigVersion).toBe(1);
     expect(session.cards).toHaveLength(1);
     expect(session.cards[0]).toMatchObject({
       scope: "topic_memory",
@@ -303,7 +358,8 @@ describe("stale knowledge distillation warning", () => {
             sourceFeedbackIds: [],
             status: "completed",
             cards: [],
-            promptConfigId: "topic-knowledge-distillation-v0"
+            promptConfigId: "topic-knowledge-distillation-v0",
+            promptConfigVersion: 1
           }
         ],
         now: "2026-05-26T00:00:00.000Z",

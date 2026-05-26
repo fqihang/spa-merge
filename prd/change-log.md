@@ -6,6 +6,7 @@
 - Implemented the V0 Domain Knowledge Repo path for Merge Portal: published reports enqueue asynchronous Git submit tasks, Knowledge Audit exposes queue state, Topic PICs manually start knowledge distillation, and Domain PICs can approve Domain memory candidates.
 - Preserved the product constraint that raw signals, drafts, proposals, and local SPA private material do not enter Git.
 - Added SPA-side Domain Git repo filtering so local memory sync can include Domain memory, ongoing Topic current memory, and recent report history without a Memory Index API.
+- Added Domain-level knowledge distillation prompt configuration so PICs can tune scan instructions, evidence policy, and output contract, with each new distillation session recording the prompt version used.
 
 ## 2026-05-25
 

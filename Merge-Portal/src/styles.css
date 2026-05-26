@@ -1553,6 +1553,70 @@ select.metric-cell-input[multiple] {
   color: #166534;
 }
 
+.knowledge-prompt-config {
+  background: #ffffff;
+  border: 1px solid #d7e0ee;
+  border-radius: 8px;
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+}
+
+.knowledge-prompt-heading {
+  align-items: start;
+  display: flex;
+  gap: 16px;
+  justify-content: space-between;
+}
+
+.knowledge-prompt-heading h3,
+.knowledge-prompt-heading p {
+  margin: 0;
+}
+
+.knowledge-prompt-heading p {
+  color: #64748b;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.knowledge-prompt-heading span {
+  background: #f4f7fb;
+  border: 1px solid #dfe6f0;
+  border-radius: 999px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 900;
+  padding: 6px 10px;
+  white-space: nowrap;
+}
+
+.knowledge-prompt-config label {
+  color: #475569;
+  display: grid;
+  font-size: 12px;
+  font-weight: 900;
+  gap: 6px;
+  text-transform: uppercase;
+}
+
+.knowledge-prompt-config textarea {
+  border: 1px solid #d7e0ee;
+  border-radius: 8px;
+  color: #1f2937;
+  font: inherit;
+  min-height: 96px;
+  padding: 10px;
+  resize: vertical;
+  text-transform: none;
+}
+
+.knowledge-prompt-grid {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .stale-topic-list {
   display: grid;
   gap: 8px;

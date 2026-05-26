@@ -279,6 +279,23 @@ export type KnowledgeExperienceCard = {
   updatedAt: string;
 };
 
+export type KnowledgeDistillationPromptConfigStatus = "active" | "disabled";
+
+export type KnowledgeDistillationPromptConfig = {
+  id: string;
+  productLineKey: string;
+  domainKey: string;
+  domainName: string;
+  name: string;
+  version: number;
+  status: KnowledgeDistillationPromptConfigStatus;
+  systemPrompt: string;
+  evidencePolicy: string;
+  outputContract: string;
+  updatedBy: string;
+  updatedAt: string;
+};
+
 export type KnowledgeDistillationSession = {
   id: string;
   productLineKey: string;
@@ -292,4 +309,5 @@ export type KnowledgeDistillationSession = {
   status: "drafting" | "ready_for_pic" | "completed";
   cards: KnowledgeExperienceCard[];
   promptConfigId: string;
+  promptConfigVersion: number;
 };
