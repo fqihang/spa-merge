@@ -566,3 +566,17 @@ Inbox Compile prompts must produce one primary artifact with a compact `lean_art
 User-facing artifact content should stay lightweight and natural-language first. Do not expose separate `evidence_basis`, `implication`, `confidence`, `open_questions`, or `report_angle` fields in V0; compress the rationale into one short `reason`.
 
 Technical/model/asset/vision/JSON failures must be represented as retryable compile failures on the Lead. Business ambiguity should become `follow_up`.
+
+## 2026-05-26 - Topic Report Composer Prompt Contract
+
+Topic report generation prompts should treat the human-selected source set as authoritative. Use selected Topic signals, report focus notes, previous report context when available, and the synced Merge Portal member report template.
+
+AI should follow the template as much as possible but must not invent source material, outcomes, metrics, owners, or decisions to fill weak sections. If a section is unsupported, draft it cautiously or leave a concise human-editable placeholder.
+
+Report focus notes always belong in the report-draft input. If the user marks focus notes as `Also push this as signal`, AI may prepare a concise signal candidate from that text, but external push still requires human approval.
+
+AI highlight is a manual prompt, not an automatic page-load prompt. It should compare the latest 50 Topic signals against Topic knowledge and the previous Topic report, then return temporary ranking/annotation metadata for the current report session only.
+
+AI highlight notes must be short: at most 25 English words or an equivalent concise Chinese length. They should explain why a signal may matter for the current report, not rewrite the signal itself.
+
+AI highlight must not auto-select signals, mutate source signal records, create report content, or trigger Merge Portal push.

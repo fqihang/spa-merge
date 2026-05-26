@@ -1503,6 +1503,24 @@ Acceptance criteria:
 - User-facing artifacts use lean natural-language cards. Hidden provenance, stage trace, prompt/model metadata, and correction feedback live in metadata/Trace.
 - User corrections are recorded locally as compile feedback events and may inform future Admin prompt-quality workflows only after explicit opt-in and redaction.
 
+## 2026-05-26 - Topic Report Composer
+
+- Topic pages should evolve from passive aggregation into a Topic output workbench. The primary job is helping the user produce member reports, pushable signals, and durable conclusions from recent Topic material.
+- The default report composer uses a two-zone layout: a left `Latest 50 Signals` lane and a large `AI + Human Co-editor` draft surface with report focus notes above it.
+- The left signal lane shows the latest 50 Topic signals by time descending, paginated 10 per page. It is not AI-ranked by default.
+- Signal candidates include Follow-up, Badcase, Goodcase, Idea, Insight/Finding, SeaTalk digest outputs, Telegram/Agent capture-derived artifacts, and user-authored focus-note signals.
+- Users select report source material by checking signal cards. Checked signals feed the current report draft and become candidates for later signal push.
+- There should be no global `Select high value` or `Open source` action in the lane. Selection is done through checkboxes; source/provenance detail can be opened from an individual signal card.
+- Report focus notes are a freeform area where the user writes the points they want the report to express. The copy should not imply the user is merely filling system-missing thoughts.
+- Report focus notes always feed the report draft. There is no `Include in report` checkbox.
+- A compact optional `Also push this as signal` checkbox controls whether focus notes should become a pushable signal candidate.
+- AI highlight is a manual action. It may temporarily reorder, badge, or annotate the latest 50 signals using Topic knowledge and the previous Topic report, but it must not auto-select, modify source signals, or push anything.
+- AI highlight comment notes must be short: at most 25 English words or an equivalent concise Chinese length.
+- AI report generation should use selected signal snapshots, report focus notes, previous report context when available, and the synced Merge Portal member report template. It should follow the template as much as possible without inventing unsupported source material.
+- The main report draft must be directly editable by the user and support small AI writing actions such as sharper rewrite or concise rewrite.
+- Readiness, missing evidence, privacy, route, and template checks should appear only when the user saves/submits/pushes. Do not keep a permanent Review Rail in the normal composer.
+- External signal/report push requires explicit human approval and must preserve provenance and redaction boundaries.
+
 ## Open Questions
 
 - Should SPA treat `Capture` as always creating both a memory entry and a lead, or should the user choose the destination?

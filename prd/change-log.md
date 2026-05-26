@@ -1,5 +1,13 @@
 # PRD Change Log
 
+## 2026-05-26
+
+- Approved the Topic Report Composer direction: Topic should be an output workbench, not a generic knowledge vault or another Inbox. The core flow is latest Topic signals -> user-selected report source set -> freeform report focus notes -> AI + human co-edited draft -> explicit save/submit/push.
+- Set the default Topic signal lane behavior: show latest 50 signals sorted by time descending, 10 per page, with checkboxes for source selection. Do not AI-rank by default, and remove redundant global `Select high value` / `Open source` actions.
+- Added manual `AI highlight` behavior for Topic reporting: only run on user action, use Topic knowledge and previous report context to temporarily rank/annotate the latest 50 signals, keep notes under 25 words or equivalent concise Chinese length, and never auto-select, mutate, or push source signals.
+- Reframed freeform user input as `Report focus notes`: the user writes the points they want the report to express, this content always feeds the draft, and only a compact `Also push this as signal` option remains.
+- Removed the permanent Review Rail from the Topic report design. Readiness, route, evidence, privacy, and template checks should appear at submit/push time as compact warnings or blockers.
+
 ## 2026-05-25
 
 - Chose direct artifact materialization for V0 Inbox AI Compile: when the user runs compile on a Lead, SPA should normally create one primary Follow-up, Badcase, Goodcase, Idea, or Insight artifact immediately, with source trace preserved; only low-confidence, ambiguous, schema-incompatible, or unsupported-media cases stay as Lead/Follow-up with warnings or questions.
