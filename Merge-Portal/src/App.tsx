@@ -129,6 +129,8 @@ type Surface = "desk" | "reports" | "metrics" | "docs" | "topicSetup" | "superAd
 type InboxTab = "reports" | "signals";
 type ReportViewMode = "recent" | "topic";
 
+const TOPIC_GROUPS_STORAGE_KEY = "merge-portal.topicGroups.v1";
+
 const signalKindLabelKeys: Record<SignalKind, I18nKey> = {
   idea: "push.kind.idea",
   badcase: "push.kind.badcase",
@@ -194,7 +196,9 @@ export function App() {
     return readAuthSession();
   });
   const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(seedTopicGroups);
+  const [topicGroups, setTopicGroups] = useState<TopicGroup[]>(
+    () => readStoredTopicGroups() ?? cloneTopicGroups(seedTopicGroups)
+  );
   const [portalPushes, setPortalPushes] = useState<Push[]>(pushes);
   const [portalFeedbacks, setPortalFeedbacks] = useState<Feedback[]>(feedbacks);
   const [portalPublishedReports] = useState<PublishedReport[]>(() => publishedReports);
@@ -235,6 +239,10 @@ export function App() {
   }, []);
 
   useEffect(() => { persistLanguage(language); }, [language]);
+
+  useEffect(() => {
+    writeStoredTopicGroups(topicGroups);
+  }, [topicGroups]);
 
   const currentProductLine = productLines.find((line) => line.key === productLineKey) ?? productLines[0];
   const isCurrentProductLineSuperAdmin = isProductLineSuperAdmin(authUser, currentProductLine);
@@ -5742,6 +5750,8 @@ function surfaceFromPath(pathname: string): Surface {
   if (surfaceSegment === "docs") return "docs";
   if (surfaceSegment === "knowledge-audit") return "knowledgeAudit";
   if (surfaceSegment === "metrics") return "metrics";
+  if (surfaceSegment === "super-admin") return "superAdmin";
+  if (surfaceSegment === "topic-setup") return "topicSetup";
   return surfaceSegment === "reports" ? "reports" : "desk";
 }
 
@@ -5750,6 +5760,8 @@ function pathForSurface(productLineKey: string, surface: Surface): string {
   if (surface === "docs") return `/${productLineKey}/docs`;
   if (surface === "knowledgeAudit") return `/${productLineKey}/knowledge-audit`;
   if (surface === "metrics") return `/${productLineKey}/metrics`;
+  if (surface === "superAdmin") return `/${productLineKey}/super-admin`;
+  if (surface === "topicSetup") return `/${productLineKey}/topic-setup`;
   return surface === "reports" ? `/${productLineKey}/reports` : `/${productLineKey}`;
 }
 
@@ -5785,6 +5797,36 @@ function latestPublishedReportForTopic(reports: PublishedReport[], topicKey: str
   return reports
     .filter((report) => report.topicKey === topicKey && report.status === "published")
     .sort((a, b) => b.outputAt.localeCompare(a.outputAt))[0] ?? null;
+}
+
+function cloneTopicGroups(groups: TopicGroup[]): TopicGroup[] {
+  return groups.map((group) => ({
+    ...group,
+    metrics: [...group.metrics],
+    contributors: group.contributors.map((contributor) => ({ ...contributor })),
+    reportTemplate: group.reportTemplate ? { ...group.reportTemplate } : undefined,
+    inboxStatus: { ...group.inboxStatus }
+  }));
+}
+
+function readStoredTopicGroups(): TopicGroup[] | undefined {
+  try {
+    const raw = window.localStorage.getItem(TOPIC_GROUPS_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    return cloneTopicGroups(parsed as TopicGroup[]);
+  } catch {
+    return undefined;
+  }
+}
+
+function writeStoredTopicGroups(groups: TopicGroup[]) {
+  try {
+    window.localStorage.setItem(TOPIC_GROUPS_STORAGE_KEY, JSON.stringify(groups));
+  } catch {
+    // Persistence is best-effort in the prototype shell; session state stays authoritative.
+  }
 }
 
 function reportScopeMatches(group: TopicGroup, groups: TopicGroup[], scope: TopicLifecycleStatus): boolean {

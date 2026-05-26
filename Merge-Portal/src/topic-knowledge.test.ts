@@ -347,19 +347,8 @@ describe("stale knowledge distillation warning", () => {
         topic,
         sessions: [
           {
-            id: "session-recent",
-            productLineKey: "shopeepay",
-            domainKey: "payment-processing",
             topicKey: topic.key,
-            startedBy: "mina@shopee.com",
-            startedAt: "2026-05-10T00:00:00.000Z",
-            sourceReportIds: [],
-            sourceSignalIds: [],
-            sourceFeedbackIds: [],
-            status: "completed",
-            cards: [],
-            promptConfigId: "topic-knowledge-distillation-v0",
-            promptConfigVersion: 1
+            startedAt: "2026-05-10T00:00:00.000Z"
           }
         ],
         now: "2026-05-26T00:00:00.000Z",

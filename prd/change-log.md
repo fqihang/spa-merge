@@ -2,6 +2,11 @@
 
 ## 2026-05-26
 
+- Added a repeatable AI-assisted acceptance testing layer for the current main branch: detailed cases now live under `test-plans/`, and Playwright covers SPA Brain runtime/agent/skill visibility plus Merge Portal Super Admin, Topic Setup, saved setup reload, invalid setup-cache fallback, and Knowledge Audit report-to-memory flow.
+- Fixed the current main acceptance blockers from AI testing: Merge Portal typecheck now passes after aligning the stale-distillation test fixture with the narrowed session contract; Super Admin and Topic Setup now have route-aware deep links; saved Topic setup prototype state now survives reload for Topic key/name, contributors, route keys, and report template content.
+- Confirmed and documented that SPA must not retain Gaps as a user-facing navigation surface. Legacy `gap` data remains compatibility-only and routes into Follow-up/source-quality/report-warning flows.
+- Strengthened acceptance coverage for Topic setup persistence and Knowledge Audit: tests now cover saved setup reload behavior and the report -> distillation -> approved Topic memory -> queued Git task path.
+- Recorded deferred discussion TODOs for Brain runtime-to-agent assembly, Brain table density, Docs localization completeness, and richer Reports fixtures before implementation.
 - Designed the Topic Domain knowledge repo direction: Merge Portal DB remains the workflow state source while one Git repo per Domain stores only published weekly reports and reviewed Topic/Domain memory. Weekly report publish enqueues asynchronous Git submit tasks, signals/drafts/proposals do not enter Git, Knowledge Distillation is manually triggered by Topic PICs after publish, Domain PIC gets a Knowledge Audit page with 30-day stale Topic warnings, and SPA syncs Domain repo files directly with simple directory filtering instead of a Memory Index API.
 - Implemented the V0 Domain Knowledge Repo path for Merge Portal: published reports enqueue asynchronous Git submit tasks, Knowledge Audit exposes queue state, Topic PICs manually start knowledge distillation, and Domain PICs can approve Domain memory candidates.
 - Preserved the product constraint that raw signals, drafts, proposals, and local SPA private material do not enter Git.
