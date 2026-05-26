@@ -1,6 +1,6 @@
 # SPA Brain Prompt Requirements
 
-Last updated: 2026-05-25
+Last updated: 2026-05-26
 
 ## Purpose
 
@@ -50,7 +50,9 @@ The UI and API must allow editing and testing provider settings. API keys must b
 
 2026-05-25 runtime registry update:
 
-- Brain provider configuration should be represented as a runtime with model options, capability metadata, health/test state, and auth state.
+- Brain provider configuration should be represented as a model API provider/fallback runtime with model options, capability metadata, health/test state, and auth state.
+- User-facing default Brain runtime language should prioritize local agent runtimes such as Codex CLI and Claude Code CLI when available. Internal SPA orchestration and local DB ownership are not prompt/runtime product concepts and should stay in diagnostics or implementation docs.
+- Brain V0 default runtime order is `Codex CLI -> Claude Code CLI -> Model API Provider`; Prompt Compiler and Agent Profile copy should reflect this hierarchy instead of implying the model provider is the default Brain identity.
 - Runtime selection should happen at agent configuration time, not as one hidden global choice that silently controls every Brain behavior.
 - Existing single active provider behavior may remain as a compatibility fallback until Agent Builder V0 is complete.
 
@@ -74,6 +76,31 @@ The UI and API must allow editing and testing provider settings. API keys must b
 - SPA's built-in agent should have a default Soul that says it is a local-first personal work-intelligence assistant grounded in user-owned knowledge and configured connectors.
 - Capture-style agents or capture-triggered skills must preserve raw input and provenance before transformation. They should not collapse source evidence into a polished summary without retaining source refs.
 - Prompt pack pulls from Admin defaults may update factory Soul/Skill templates only through explicit user action and must preserve local custom overrides unless the user chooses to reset them.
+
+2026-05-26 dual flagship agent update:
+
+- The first Brain Agent Assembly design must serve both `Inbox Compile Agent` and `Topic Report Editor Agent`. These are peer flagship scenarios, not alternatives.
+- The two agents should reuse the same Prompt Compiler contract: product guardrails, Soul, task instruction, selected source/modality/target/report skills, runtime capability constraints, source context packet, output contract, and trace metadata.
+- Skill is the long-term managed optimization unit. Prompt Compiler should assemble versioned Skill contracts rather than treating each Agent as one large editable prompt.
+- Prompt text remains editable for advanced users, but improvements should be tracked at the Skill level: prompt fragment, input/output contract, examples, capability requirements, failure behavior, test cases, correction feedback, and release version.
+- Agent-level tuning should normally mean changing the selected Skill Set, Soul, runtime/model, approvals, or context scope. It should not fork hidden prompts for each product scenario unless the fork becomes an explicit Skill version.
+- Agent Profile UX should stay lightweight by default. Compiled prompt previews, skill prompt fragments, schema details, and local Skill file editing are advanced entry points; they should not dominate the default Agent Profile surface.
+- Advanced prompt/Skill editing should use local-file actions such as `Open with...` and `Reveal in Finder`, with SPA providing validation and local override detection rather than a heavy built-in prompt editor.
+- Brain V0 should give Skills their own management surface beside Agents and Runs. Prompt-quality work should happen from the Skill surface and be informed by Runs/corrections, rather than requiring users to open each Agent profile to tune hidden prompt fragments.
+- Skill management UX should follow two default panes plus local-file editing actions: `Skills Library` for discovery/status/actions, `Skill Detail` for readable capability explanation and quality/failure context, and `Open with...` / `Reveal in Finder` only when the user explicitly wants to edit Skill content. Do not make V0 a heavy prompt-platform workbench, built-in prompt editor, or persistent three-rail layout.
+- Skill prompts should support both default users and developer users. Default users should inherit cloud/factory skill packs without reading prompt internals. Developer users should be able to inspect Skill content, open the local Skill file/folder in their chosen editor, view examples/tests/failures/correction feedback when useful, and see a lightweight handoff tip that explains what context to mention or copy when asking Codex/Claude/other agents to debug or improve the Skill.
+- Handoff is only a side tip in V0, not a separate agent workflow. The prompt requirements should not assume SPA creates external debug sessions or pushes Skill data to another agent automatically.
+- Cloud/factory Skill updates must not silently overwrite local overrides. Prompt Compiler should record whether a Skill came from factory defaults, cloud-provided pack, local override, or developer fork.
+- Skill prompt files should use folder-based storage: `manifest.json` for stable metadata/contracts and `SKILL.md` for human-readable instructions. Optional `examples/` and `tests/` provide prompt-quality samples without overloading the main Markdown file.
+- Prompt Compiler must use the resolved Skill source when assembling a run: factory/cloud version, local override, or fork. The assembled run trace must record `skill_id`, version, source, and prompt fingerprint so cloud updates and local edits remain debuggable.
+- Prompt Compiler owns the Skill-to-runtime boundary. It sends the runtime a compiled packet for the current run, while SPA remains the source of truth for Skill content, versions, examples, tests, and correction feedback.
+- When the runtime is a local CLI, prompt/run metadata should be captured by SPA's wrapper rather than depending on runtime-owned Skill persistence. Run traces should record runtime id/kind, selected Skill ids/versions/sources, prompt fingerprint, output contract validation, warnings, and failure diagnostics.
+- User-triggered AI actions must be wrapped in a unified ActionRun lifecycle before prompt execution. Prompt/run traces should be linkable to `action_key`, `target_ref`, execution mode, optional TaskManager job, status, result reference, and error so UI buttons and diagnostics use one consistent state model.
+- Brain Runs V0 should present AI action history and failure recovery, not all connector/task operations. Prompt/run traces shown to users should stay compact and recovery-oriented by default, while prompt fingerprints, skill versions, stage JSON, stderr, task ids, and raw validation errors remain advanced diagnostics.
+- `Inbox Compile Agent` should prioritize source truth, modality understanding, target artifact transformation, and direct materialization with recoverable failure diagnostics.
+- `Topic Report Editor Agent` should prioritize selected-signal grounding, user report focus notes, template following, concise draft generation, AI rewrite assistance, and explicit human approval before push.
+- Agents V0 should remain built-in and inspectable rather than user-created. Prompt Compiler should support `SPA Default Agent`, `Inbox Compile Agent`, and `Topic Report Editor Agent` profiles first; custom Agent creation and free-form orchestration should wait until Skill contracts and Runs are stable.
+- Corrections from both agents should feed the same local prompt-quality memory. Inbox corrections teach routing/schema transformation; Topic Report corrections teach source selection, report framing, template adherence, and writing style.
 
 2026-05-25 compile workflow accuracy update:
 
