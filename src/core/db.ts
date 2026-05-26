@@ -17,6 +17,9 @@ import type {
   BrainPromptPatch,
   BrainPromptsResponse,
   BrainProvider,
+  BrainVisionProvider,
+  BrainVisionProviderConfig,
+  BrainVisionProviderPatch,
   ArchiveObjectType,
   ArchiveRecord,
   ArchiveRecordFilters,
@@ -134,6 +137,7 @@ import { defaultMergePortalOrigin, normalizeMergePortalOrigin } from "../shared/
 import {
   brainPromptKeys,
   brainProviderTypes,
+  brainVisionProviderTypes,
   inboundMessageStatuses,
   inboundRouteModes,
   leadCompileTargetTypes,
@@ -145,7 +149,7 @@ import {
   taskJobStatuses,
   taskTriggerSources
 } from "../shared/types";
-import { defaultBrainPrompts, defaultBrainProviderConfigs, maskApiKey } from "./brain";
+import { defaultBrainPrompts, defaultBrainProviderConfigs, defaultBrainVisionProviderConfigs, maskApiKey } from "./brain";
 import { classifyEntry, normalizeTopic } from "./classifier";
 import { addDays, fromDateInputValue, startOfLocalDay, startOfLocalWeek, toDateInputValue, toIsoBoundary } from "./date";
 import { buildWeeklyDraft } from "./reports";
@@ -171,6 +175,11 @@ type ThreadRow = Omit<Thread, "lead_id" | "meta" | "knowledge_tags" | "classific
   meta_json: string;
 };
 type BrainProviderRow = Omit<BrainLlmProviderConfig, "enabled"> & {
+  enabled: 0 | 1;
+  created_at: string;
+  updated_at: string;
+};
+type BrainVisionProviderRow = Omit<BrainVisionProviderConfig, "enabled"> & {
   enabled: 0 | 1;
   created_at: string;
   updated_at: string;
@@ -2887,7 +2896,8 @@ export class MemoryStore {
 
   getBrainConfig(): BrainConfigResponse {
     return {
-      providers: this.readBrainProviders(true)
+      providers: this.readBrainProviders(true),
+      vision_providers: this.readBrainVisionProviders(true)
     };
   }
 
@@ -2941,6 +2951,58 @@ export class MemoryStore {
   getBrainProviderConfig(provider: BrainProvider): BrainLlmProviderConfig {
     const row = this.db.prepare("SELECT * FROM brain_llm_providers WHERE provider = ?").get(provider) as BrainProviderRow | undefined;
     return row ? hydrateBrainProvider(row) : { ...defaultBrainProviderConfigs[provider] };
+  }
+
+  updateBrainVisionConfig(patches: Partial<Record<BrainVisionProvider, BrainVisionProviderPatch>>): BrainConfigResponse {
+    const now = new Date().toISOString();
+    const save = this.db.prepare(
+      `INSERT INTO brain_vision_providers (
+        provider, base_url, api_key, model, temperature, max_tokens, enabled, created_at, updated_at
+      ) VALUES (
+        @provider, @base_url, @api_key, @model, @temperature, @max_tokens, @enabled, @created_at, @updated_at
+      )
+      ON CONFLICT(provider) DO UPDATE SET
+        base_url = excluded.base_url,
+        api_key = excluded.api_key,
+        model = excluded.model,
+        temperature = excluded.temperature,
+        max_tokens = excluded.max_tokens,
+        enabled = excluded.enabled,
+        updated_at = excluded.updated_at`
+    );
+
+    const transaction = this.db.transaction(() => {
+      for (const provider of brainVisionProviderTypes) {
+        const patch = patches[provider];
+        if (!patch) continue;
+
+        const existing = this.getBrainVisionProviderConfig(provider);
+        const next: BrainVisionProviderConfig = {
+          provider,
+          base_url: patch.base_url === undefined ? existing.base_url : patch.base_url.trim(),
+          api_key: normalizeBrainApiKeyPatch(patch.api_key, existing.api_key),
+          model: patch.model === undefined ? existing.model : patch.model.trim(),
+          temperature: patch.temperature ?? existing.temperature,
+          max_tokens: patch.max_tokens ?? existing.max_tokens,
+          enabled: patch.enabled ?? existing.enabled
+        };
+
+        save.run({
+          ...next,
+          enabled: next.enabled ? 1 : 0,
+          created_at: now,
+          updated_at: now
+        });
+      }
+    });
+
+    transaction();
+    return this.getBrainConfig();
+  }
+
+  getBrainVisionProviderConfig(provider: BrainVisionProvider): BrainVisionProviderConfig {
+    const row = this.db.prepare("SELECT * FROM brain_vision_providers WHERE provider = ?").get(provider) as BrainVisionProviderRow | undefined;
+    return row ? hydrateBrainVisionProvider(row) : { ...defaultBrainVisionProviderConfigs[provider] };
   }
 
   getBrainPrompts(): BrainPromptsResponse {
@@ -3290,6 +3352,18 @@ export class MemoryStore {
         model TEXT NOT NULL DEFAULT '',
         temperature REAL NOT NULL DEFAULT 0.2,
         max_tokens INTEGER NOT NULL DEFAULT 1200,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS brain_vision_providers (
+        provider TEXT PRIMARY KEY,
+        base_url TEXT NOT NULL DEFAULT '',
+        api_key TEXT NOT NULL DEFAULT '',
+        model TEXT NOT NULL DEFAULT '',
+        temperature REAL NOT NULL DEFAULT 0,
+        max_tokens INTEGER NOT NULL DEFAULT 5000,
         enabled INTEGER NOT NULL DEFAULT 0,
         created_at TEXT NOT NULL,
         updated_at TEXT NOT NULL
@@ -3783,6 +3857,30 @@ export class MemoryStore {
     for (const provider of brainProviderTypes) {
       const row = byProvider.get(provider);
       const config = row ? hydrateBrainProvider(row) : defaultBrainProviderConfigs[provider];
+      providers[provider] = maskSecrets
+        ? {
+            ...config,
+            api_key: maskApiKey(config.api_key),
+            configured: Boolean(config.api_key.trim())
+          }
+        : config;
+    }
+
+    return providers;
+  }
+
+  private readBrainVisionProviders(maskSecrets: true): BrainConfigResponse["vision_providers"];
+  private readBrainVisionProviders(maskSecrets: false): Record<BrainVisionProvider, BrainVisionProviderConfig>;
+  private readBrainVisionProviders(
+    maskSecrets: boolean
+  ): BrainConfigResponse["vision_providers"] | Record<BrainVisionProvider, BrainVisionProviderConfig> {
+    const rows = this.db.prepare("SELECT * FROM brain_vision_providers").all() as BrainVisionProviderRow[];
+    const byProvider = new Map(rows.map((row) => [row.provider, row]));
+    const providers = {} as BrainConfigResponse["vision_providers"] | Record<BrainVisionProvider, BrainVisionProviderConfig>;
+
+    for (const provider of brainVisionProviderTypes) {
+      const row = byProvider.get(provider);
+      const config = row ? hydrateBrainVisionProvider(row) : defaultBrainVisionProviderConfigs[provider];
       providers[provider] = maskSecrets
         ? {
             ...config,
@@ -4344,6 +4442,13 @@ export class MemoryStore {
         @provider, @base_url, @api_key, @model, @temperature, @max_tokens, @enabled, @created_at, @updated_at
       )`
     );
+    const insertVisionProvider = this.db.prepare(
+      `INSERT OR IGNORE INTO brain_vision_providers (
+        provider, base_url, api_key, model, temperature, max_tokens, enabled, created_at, updated_at
+      ) VALUES (
+        @provider, @base_url, @api_key, @model, @temperature, @max_tokens, @enabled, @created_at, @updated_at
+      )`
+    );
     const insertPrompt = this.db.prepare(
       `INSERT OR IGNORE INTO brain_prompts (key, label, prompt, default_prompt, created_at, updated_at)
         VALUES (@key, @label, @prompt, @default_prompt, @created_at, @updated_at)`
@@ -4353,6 +4458,16 @@ export class MemoryStore {
       for (const provider of brainProviderTypes) {
         const config = defaultBrainProviderConfigs[provider];
         insertProvider.run({
+          ...config,
+          enabled: config.enabled ? 1 : 0,
+          created_at: now,
+          updated_at: now
+        });
+      }
+
+      for (const provider of brainVisionProviderTypes) {
+        const config = defaultBrainVisionProviderConfigs[provider];
+        insertVisionProvider.run({
           ...config,
           enabled: config.enabled ? 1 : 0,
           created_at: now,
@@ -4939,6 +5054,18 @@ function hydrateProjectAccessToken(row: ProjectAccessTokenRow): ProjectAccessTok
 }
 
 function hydrateBrainProvider(row: BrainProviderRow): BrainLlmProviderConfig {
+  return {
+    provider: row.provider,
+    base_url: row.base_url,
+    api_key: row.api_key,
+    model: row.model,
+    temperature: Number(row.temperature),
+    max_tokens: Number(row.max_tokens),
+    enabled: Boolean(row.enabled)
+  };
+}
+
+function hydrateBrainVisionProvider(row: BrainVisionProviderRow): BrainVisionProviderConfig {
   return {
     provider: row.provider,
     base_url: row.base_url,

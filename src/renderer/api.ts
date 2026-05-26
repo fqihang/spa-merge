@@ -10,6 +10,8 @@ import type {
   BrainPromptKey,
   BrainProvider,
   BrainTestResult,
+  BrainVisionProvider,
+  BrainVisionTestResult,
   ArchiveObjectType,
   ArchiveRecord,
   ArchiveRecordFilters,
@@ -113,6 +115,15 @@ import type {
 import type { TopicReportHighlightInput, TopicReportHighlightResponse } from "../shared/topic-report-composer";
 
 type BrainProviderConfigPatchInput = {
+  base_url?: string;
+  api_key?: string;
+  model?: string;
+  temperature?: number;
+  max_tokens?: number;
+  enabled?: boolean;
+};
+
+type BrainVisionProviderConfigPatchInput = {
   base_url?: string;
   api_key?: string;
   model?: string;
@@ -349,6 +360,19 @@ export async function updateBrainConfigs(
   return apiSend("/brain/config", "PATCH", { providers });
 }
 
+export async function updateBrainVisionConfig(
+  provider: BrainVisionProvider,
+  input: BrainVisionProviderConfigPatchInput
+): Promise<BrainConfigResponse> {
+  return apiSend("/brain/vision-config", "PATCH", { provider, ...input });
+}
+
+export async function updateBrainVisionConfigs(
+  providers: Partial<Record<BrainVisionProvider, BrainVisionProviderConfigPatchInput>>
+): Promise<BrainConfigResponse> {
+  return apiSend("/brain/vision-config", "PATCH", { providers });
+}
+
 export async function loadBrainPrompts(): Promise<Record<BrainPromptKey, BrainPromptConfig>> {
   const response = await apiGet<{ prompts: Record<BrainPromptKey, BrainPromptConfig> }>("/brain/prompts");
   return response.prompts;
@@ -361,6 +385,10 @@ export async function updateBrainPrompt(key: BrainPromptKey, prompt: string): Pr
 
 export async function testBrain(provider: BrainProvider): Promise<BrainTestResult> {
   return apiSend("/brain/test", "POST", { provider, dry_run: true });
+}
+
+export async function testBrainVision(provider: BrainVisionProvider): Promise<BrainVisionTestResult> {
+  return apiSend("/brain/vision-test", "POST", { provider, dry_run: true });
 }
 
 export async function sendChatMessage(input: ChatRequest): Promise<ChatResponse> {

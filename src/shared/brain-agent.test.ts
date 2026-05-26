@@ -13,10 +13,13 @@ describe("brain agent registry", () => {
       claudeCodeDetected: true,
       modelProviderConfigured: true,
       modelProviderName: "OpenAI",
-      model: "gpt-5"
+      model: "gpt-5",
+      visionProviderConfigured: true,
+      visionProviderName: "SiliconFlow",
+      visionModel: "Qwen/Qwen3.6-35B-A3B"
     });
 
-    expect(runtimes.map((runtime) => runtime.id)).toEqual(["codex-cli", "claude-code-cli", "model-api-provider"]);
+    expect(runtimes.map((runtime) => runtime.id)).toEqual(["codex-cli", "claude-code-cli", "model-api-provider", "vision-api-provider"]);
     expect(selectRecommendedBrainRuntime(runtimes)?.id).toBe("codex-cli");
   });
 
@@ -26,7 +29,10 @@ describe("brain agent registry", () => {
       claudeCodeDetected: false,
       modelProviderConfigured: true,
       modelProviderName: "Custom",
-      model: "local-model"
+      model: "local-model",
+      visionProviderConfigured: false,
+      visionProviderName: "SiliconFlow",
+      visionModel: "Qwen/Qwen3.6-35B-A3B"
     });
 
     expect(runtimes.some((runtime) => runtime.name.includes("SPA Core"))).toBe(false);

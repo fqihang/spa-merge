@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BrainLlmProviderConfig } from "../shared/types";
-import { defaultBrainProviderConfigs, defaultBrainPrompts, maskApiKey, runOpenAICompatibleChatCompletion } from "./brain";
+import { defaultBrainProviderConfigs, defaultBrainPrompts, defaultBrainVisionProviderConfigs, maskApiKey, runOpenAICompatibleChatCompletion } from "./brain";
 
 function config(overrides: Partial<BrainLlmProviderConfig> = {}): BrainLlmProviderConfig {
   return {
@@ -34,6 +34,19 @@ describe("brain defaults and OpenAI-compatible adapter", () => {
     expect(defaultBrainPrompts.suggestion_scan.prompt).toContain("最多选择 3 条");
   });
 
+  it("defines independent Vision Provider defaults for SiliconFlow Qwen models", () => {
+    expect(defaultBrainVisionProviderConfigs.siliconflow).toMatchObject({
+      provider: "siliconflow",
+      base_url: "https://api.siliconflow.cn/v1",
+      model: "Qwen/Qwen3.6-35B-A3B",
+      temperature: 0,
+      max_tokens: 5000,
+      enabled: false
+    });
+    expect(defaultBrainVisionProviderConfigs.custom.model).toBe("");
+    expect(defaultBrainPrompts.vision_understanding.prompt).toContain("spa_vision_understanding.v1");
+  });
+
   it("validates provider configuration before sending requests", async () => {
     await expect(runOpenAICompatibleChatCompletion(config({ base_url: " " }), [])).rejects.toThrow("base_url");
     await expect(runOpenAICompatibleChatCompletion(config({ api_key: " " }), [])).rejects.toThrow("api_key");
@@ -61,6 +74,38 @@ describe("brain defaults and OpenAI-compatible adapter", () => {
       max_tokens: 99
     });
     expect(result).toMatchObject({ id: "chat-1", model: "returned-model", content: "hello" });
+  });
+
+  it("can request JSON object output with a per-call max token budget and provider extra body", async () => {
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      new Response(
+        JSON.stringify({
+          id: "chat-json",
+          model: "returned-model",
+          choices: [{ finish_reason: "stop", message: { content: "{\"ok\":true}" } }],
+          usage: { completion_tokens: 12, completion_tokens_details: { reasoning_tokens: 3 } }
+        })
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runOpenAICompatibleChatCompletion(
+      config({ max_tokens: 99 }),
+      [{ role: "user", content: "Return JSON" }],
+      { responseFormat: "json_object", maxTokens: 2048, extraBody: { enable_thinking: false } }
+    );
+
+    const firstCall = fetchMock.mock.calls[0] as [string | URL | Request, RequestInit];
+    expect(JSON.parse(firstCall[1].body as string)).toMatchObject({
+      max_tokens: 2048,
+      response_format: { type: "json_object" },
+      enable_thinking: false
+    });
+    expect(result).toMatchObject({
+      content: "{\"ok\":true}",
+      finish_reason: "stop",
+      usage: { completion_tokens: 12 }
+    });
   });
 
   it("falls back to configured model and legacy text choices when response fields are absent", async () => {

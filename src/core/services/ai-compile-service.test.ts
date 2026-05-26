@@ -24,86 +24,158 @@ function openAIResponse(content: unknown): Response {
   );
 }
 
+function siliconFlowResponse(content: unknown): Response {
+  return new Response(
+    JSON.stringify({
+      id: "vision-test",
+      model: "Qwen/Qwen3.6-35B-A3B",
+      choices: [{ finish_reason: "stop", message: { content: JSON.stringify(content) } }],
+      usage: { prompt_tokens: 10, completion_tokens: 20, total_tokens: 30 }
+    }),
+    {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    }
+  );
+}
+
+function imageLead(store: MemoryStore, dir: string) {
+  const imagePath = path.join(dir, "telegram-photo.png");
+  fs.writeFileSync(imagePath, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=", "base64"));
+  return store.createLead({
+    source: "im:telegram",
+    content: "Captured photo from telegram",
+    summary: "Captured photo from telegram",
+    meta: {
+      modality: "image",
+      asset: {
+        kind: "image",
+        stored_filename: "telegram-photo.png",
+        relative_path: "2026/05/26/telegram-photo.png",
+        path: imagePath,
+        mime_type: "image/png",
+        byte_size: fs.statSync(imagePath).size,
+        sha256: "test",
+        original_filename: "telegram-photo.png",
+        captured_at: "2026-05-26T00:00:00.000Z"
+      }
+    }
+  });
+}
+
 describe("AiCompileService image lead distribution", () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
-  it("sends local image data to Brain and stores visual understanding for thread creation", async () => {
+  it("uses SiliconFlow Vision Provider before text compile for image leads", async () => {
     const { dir, store } = makeStore();
     try {
-      const imagePath = path.join(dir, "telegram-photo.png");
-      fs.writeFileSync(imagePath, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=", "base64"));
-
+      store.updateBrainVisionConfig({
+        siliconflow: {
+          base_url: "https://vision.test/v1",
+          api_key: "vision-key",
+          model: "Qwen/Qwen3.6-35B-A3B",
+          enabled: true
+        }
+      });
       store.updateBrainConfig({
-        openai: {
-          base_url: "https://brain.test/v1",
-          api_key: "test-key",
-          model: "vision-test",
+        deepseek: {
+          base_url: "https://text.test/v1",
+          api_key: "text-key",
+          model: "deepseek-chat",
           enabled: true
         }
       });
 
-      const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
-        openAIResponse({
-          target_type: "follow_up",
-          title: "",
-          description: "",
-          visual_description: "截图显示一段移动端 IM 对话和两张产品界面照片，用户希望把它保存到 SPA 作为后续处理素材。",
-          business_meaning: "这类图片 Lead 需要先被视觉理解，再整理成可 follow up 的待处理资料。",
-          problem: "",
-          question: "需要确认图片中的产品界面问题或结论是否要沉淀到某个 Topic。",
-          answer: "打开图片细看并补充业务上下文。",
-          knowledge_tags: ["image", "telegram"],
+      const fetchMock = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body));
+        if (body.model === "Qwen/Qwen3.6-35B-A3B") {
+          return siliconFlowResponse({
+            schema_version: "spa_vision_understanding.v1",
+            source_modality: "image",
+            visual_description: "Screenshot shows a payment error modal.",
+            ocr_text: ["Payment failed"],
+            ui_or_scene_type: "mobile app screenshot",
+            visible_entities: ["error modal", "payment button"],
+            visible_evidence: ["The modal title reads Payment failed."],
+            work_relevance: "This is a negative payment UX case.",
+            uncertainty: [],
+            recommended_target_hint: "badcase"
+          });
+        }
+        return openAIResponse({
+          target_type: "badcase",
+          title: "Payment failed modal",
+          description: "Screenshot shows a payment error modal.",
+          problem: "The payment flow blocks the user.",
+          question: "",
+          answer: "Investigate payment failure copy and retry path.",
+          knowledge_tags: ["payment", "badcase"],
           classification_tags: [],
-          reason: "图片内容更像待处理资料，先进入 follow-up。"
-        })
-      );
+          reason: "Vision packet shows a negative payment case."
+        });
+      });
       vi.stubGlobal("fetch", fetchMock);
 
-      const lead = store.createLead({
-        source: "im:telegram",
-        content: "Captured photo from telegram",
-        summary: "Captured photo from telegram",
-        meta: {
-          modality: "image",
-          requested_target_type: "follow_up",
-          asset: {
-            kind: "image",
-            stored_filename: "telegram-photo.png",
-            relative_path: "2026/05/23/telegram-photo.png",
-            path: imagePath,
-            mime_type: "image/png",
-            byte_size: fs.statSync(imagePath).size,
-            sha256: "test",
-            original_filename: "telegram-photo.png",
-            captured_at: "2026-05-23T00:00:00.000Z"
-          }
+      const lead = imageLead(store, dir);
+      const updated = await new AiCompileService(store).prepareLeadDistributionCompile(lead.id);
+
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      const visionBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body));
+      expect(fetchMock.mock.calls[0]?.[0]).toBe("https://vision.test/v1/chat/completions");
+      expect(visionBody).toMatchObject({
+        model: "Qwen/Qwen3.6-35B-A3B",
+        enable_thinking: false,
+        response_format: { type: "json_object" }
+      });
+      expect(visionBody.messages[1].content[0]).toMatchObject({ type: "image_url" });
+
+      const textBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body));
+      expect(fetchMock.mock.calls[1]?.[0]).toBe("https://text.test/v1/chat/completions");
+      expect(JSON.stringify(textBody.messages)).toContain("spa_vision_understanding.v1");
+      expect(JSON.stringify(textBody.messages)).not.toContain("\"image_url\"");
+
+      expect(updated?.meta.vision_understanding).toMatchObject({
+        provider: "siliconflow",
+        model: "Qwen/Qwen3.6-35B-A3B",
+        visual_description: "Screenshot shows a payment error modal."
+      });
+      expect(updated?.meta.lead_distribution_compile).toMatchObject({
+        provider: "deepseek",
+        model: "vision-test",
+        target_type: "badcase"
+      });
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps image Leads retryable when Vision Provider is missing", async () => {
+    const { dir, store } = makeStore();
+    try {
+      store.updateBrainConfig({
+        deepseek: {
+          base_url: "https://text.test/v1",
+          api_key: "text-key",
+          model: "deepseek-chat",
+          enabled: true
         }
       });
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
 
+      const lead = imageLead(store, dir);
       const updated = await new AiCompileService(store).prepareLeadDistributionCompile(lead.id);
-      const requestBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
-        messages: Array<{ content: string | Array<{ type: string; text?: string; image_url?: { url: string } }> }>;
-      };
-      const userContent = requestBody.messages[1]?.content;
 
-      expect(Array.isArray(userContent)).toBe(true);
-      expect(userContent).toEqual(expect.arrayContaining([expect.objectContaining({ type: "image_url" })]));
-      expect(JSON.stringify(userContent)).toContain("image_lead_instruction");
-
-      expect(updated?.summary).toContain("截图显示一段移动端 IM 对话");
-      expect(updated?.meta.requested_target_type).toBe("follow_up");
-      expect(updated?.meta.lead_distribution_compile).toMatchObject({
-        visual_description: "截图显示一段移动端 IM 对话和两张产品界面照片，用户希望把它保存到 SPA 作为后续处理素材。",
-        description: "截图显示一段移动端 IM 对话和两张产品界面照片，用户希望把它保存到 SPA 作为后续处理素材。"
-      });
-
-      const processed = store.processLead(lead.id);
-      expect(processed.threads[0]).toMatchObject({
-        type: "follow_up",
-        description: "截图显示一段移动端 IM 对话和两张产品界面照片，用户希望把它保存到 SPA 作为后续处理素材。"
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(updated?.status).toBe("inbox");
+      expect(updated?.meta.compile_failed).toMatchObject({
+        retryable: true,
+        stage: "understand",
+        reason: "missing_vision_provider"
       });
     } finally {
       store.close();
@@ -169,8 +241,13 @@ describe("AiCompileService lean lead distribution", () => {
       });
 
       const updated = await new AiCompileService(store).prepareLeadDistributionCompile(lead.id);
+      const requestBody = JSON.parse(String((globalThis.fetch as unknown as { mock: { calls: Array<[unknown, RequestInit]> } }).mock.calls[0]?.[1]?.body));
 
       expect(updated?.meta.requested_target_type).toBe("badcase");
+      expect(requestBody).toMatchObject({
+        response_format: { type: "json_object" },
+        max_tokens: 2048
+      });
       expect(updated?.meta.lead_distribution_compile).toMatchObject({
         source: "llm",
         target_type: "badcase",
@@ -182,6 +259,67 @@ describe("AiCompileService lean lead distribution", () => {
           version: "inbox-compile-v1",
           stages: expect.arrayContaining([expect.objectContaining({ stage: "normalize", status: "ok" })])
         }
+      });
+    } finally {
+      store.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("records truncated JSON-mode responses as output truncation diagnostics", async () => {
+    const { dir, store } = makeStore();
+    try {
+      store.updateBrainConfig({
+        deepseek: {
+          base_url: "https://brain.test/v1",
+          api_key: "test-key",
+          model: "deepseek-v4-pro",
+          max_tokens: 1200,
+          enabled: true
+        }
+      });
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () =>
+          new Response(
+            JSON.stringify({
+              id: "chatcmpl-truncated",
+              model: "deepseek-v4-pro",
+              choices: [{ finish_reason: "length", message: { content: "", reasoning_content: "reasoning consumed the budget" } }],
+              usage: {
+                completion_tokens: 1200,
+                completion_tokens_details: { reasoning_tokens: 1200 }
+              }
+            })
+          )
+        )
+      );
+
+      const lead = store.createLead({
+        source: "manual",
+        content: "Runtime selection should warn when Codex CLI is unavailable.",
+        summary: "Runtime selection should warn"
+      });
+
+      const updated = await new AiCompileService(store).prepareLeadDistributionCompile(lead.id);
+      const compileFailed = updated?.meta.compile_failed as Record<string, unknown> | undefined;
+      const compile = updated?.meta.lead_distribution_compile as Record<string, unknown> | undefined;
+
+      expect(compileFailed).toMatchObject({
+        retryable: true,
+        stage: "route_transform",
+        reason: "llm_output_truncated",
+        provider: "deepseek",
+        model: "deepseek-v4-pro",
+        finish_reason: "length",
+        output_content_length: 0,
+        reasoning_tokens: 1200
+      });
+      expect(compile).toMatchObject({
+        reason: "llm_output_truncated",
+        finish_reason: "length",
+        output_content_length: 0,
+        reasoning_tokens: 1200
       });
     } finally {
       store.close();
@@ -225,10 +363,9 @@ describe("AiCompileService lean lead distribution", () => {
         }
       });
       const lead = store.createLead({
-        source: "im:telegram",
-        content: "Captured photo from telegram",
-        summary: "Captured photo from telegram",
-        meta: { modality: "image" }
+        source: "manual",
+        content: "Runtime selection should warn when Codex CLI is unavailable.",
+        summary: "Runtime selection should warn"
       });
       const service = new AiCompileService(store);
 

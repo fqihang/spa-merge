@@ -20,6 +20,7 @@ import {
 import type {
   BrainPromptKey,
   BrainProvider,
+  BrainVisionProvider,
   ChatMode,
   EntryStatus,
   EntryType,
@@ -249,6 +250,7 @@ export const brainFunctions: Array<{ key: BrainPromptKey; title: string; descrip
   { key: "lead_triage", title: "Lead Triage", description: "给 Leads 打知识类型 tag 和归类 tag。" },
   { key: "clipboard_judge", title: "Clipboard Judge", description: "保存剪贴板前判断标题、知识标签和项目/主题标签。" },
   { key: "lead_distribution_compile", title: "Lead Distribution Compile", description: "把 Inbox Lead 分流并转换为目标 Thread 结构。" },
+  { key: "vision_understanding", title: "Vision Understanding", description: "把图片/截图转换为结构化视觉理解包，供文本模型继续编译。" },
   { key: "thread_proposal", title: "Thread Proposal", description: "从 Lead 中派生 follow-up、badcase、goodcase、idea、insight 等 artifact。" },
   { key: "follow_up_compile", title: "Follow-up Compile", description: "把普通知识点、待办或兜底信号整理为 follow-up。" },
   { key: "badcase_compile", title: "Badcase Compile", description: "把负向案例整理为可复盘的问题分析。" },
@@ -265,6 +267,11 @@ export const brainProviderLabels: Record<BrainProvider, string> = {
   deepseek: "DeepSeek",
   glm: "GLM",
   custom: "Custom"
+};
+
+export const brainVisionProviderLabels: Record<BrainVisionProvider, string> = {
+  siliconflow: "SiliconFlow",
+  custom: "Custom vision"
 };
 
 export const chatModeLabelKeys: Record<ChatMode, TranslationKey> = {

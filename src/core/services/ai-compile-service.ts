@@ -1,12 +1,13 @@
-import fs from "node:fs";
 import { normalizeLeanArtifactCard, type CompileStageTrace, type CompileWorkflowTrace, type LeanArtifactCard } from "../../shared/lean-artifacts";
 import type { BrainPromptKey, BrainProvider, Lead, Thread, ThreadInput, ThreadType } from "../../shared/types";
 import { brainProviderTypes, leadCompileTargetTypes } from "../../shared/types";
 import { runOpenAICompatibleChatCompletion } from "../brain";
-import type { OpenAICompatibleChatMessage } from "../brain";
+import type { OpenAICompatibleChatMessage, OpenAICompatibleChatResult } from "../brain";
 import type { MemoryStore } from "../db";
 import { coreLogger, timedFields } from "../diagnostics";
 import { ActionRunService } from "./action-run-service";
+import { describeLeadAssetForPrompt, isImageLead, readLeadImageDataUrl } from "./lead-image-data";
+import { VisionUnderstandingService } from "./vision-understanding-service";
 
 interface SelectedBrainProvider {
   provider: BrainProvider;
@@ -89,6 +90,51 @@ export class AiCompileService {
       skill_ids: ["source-normalize", "modality-understand", "route-transform", "materialize-trace"],
       input_summary: lead.summary || lead.raw_content || "Lead compile"
     });
+    let leadForCompile = lead;
+    if (isImageLead(lead)) {
+      const vision = await new VisionUnderstandingService(this.store).understandLeadImage(lead);
+      if (!vision.ok) {
+        coreLogger.warn(
+          "ai_compile",
+          "lead_distribution.vision_failed",
+          timedFields(startedAt, { lead_id: leadId, provider: vision.provider, model: vision.model, reason: vision.reason })
+        );
+        actionRuns.fail(actionRun.id, vision.reason, {
+          compact_trace: ["Normalize: lead source preserved", "Understand: image understanding failed", "Result: kept as retryable Lead"],
+          advanced_diagnostics: {
+            provider: vision.provider,
+            model: vision.model,
+            error: vision.error
+          }
+        });
+        return this.store.updateLead(lead.id, {
+          meta: {
+            ...lead.meta,
+            compile_failed: buildCompileFailure("understand", vision.reason, {
+              provider: vision.provider,
+              model: vision.model,
+              error: vision.error
+            })
+          }
+        });
+      }
+
+      const nextMeta = {
+        ...lead.meta,
+        vision_understanding: vision.understanding
+      };
+      leadForCompile = this.store.updateLead(lead.id, {
+        meta: nextMeta
+      });
+      leadForCompile = {
+        ...leadForCompile,
+        meta: {
+          ...leadForCompile.meta,
+          ...nextMeta
+        }
+      };
+    }
+
     const selected = this.selectChatProvider();
     if (!selected.configured) {
       coreLogger.warn(
@@ -103,9 +149,9 @@ export class AiCompileService {
           provider_reason: selected.reason ?? "provider_not_configured"
         }
       });
-      return this.store.updateLead(lead.id, {
+      return this.store.updateLead(leadForCompile.id, {
         meta: {
-          ...lead.meta,
+          ...leadForCompile.meta,
           compile_failed: buildCompileFailure("route_transform", "provider_not_configured", {
             provider: selected.provider,
             provider_reason: selected.reason ?? "provider_not_configured"
@@ -121,44 +167,61 @@ export class AiCompileService {
         config,
         [
           { role: "system", content: prompts.prompts.lead_distribution_compile.prompt },
-          this.buildLeadDistributionCompileUserMessage(lead)
+          this.buildLeadDistributionCompileUserMessage(leadForCompile)
         ],
-        { timeoutMs: 30_000 }
+        {
+          timeoutMs: 45_000,
+          responseFormat: "json_object",
+          maxTokens: Math.max(config.max_tokens, 2048)
+        }
       );
       const compile = parseLeadDistributionCompileResult(result.content);
       if (!compile) {
+        const diagnostics = buildJsonFailureDiagnostics(result);
         coreLogger.warn(
           "ai_compile",
           "lead_distribution.invalid_json",
-          timedFields(startedAt, { lead_id: leadId, provider: config.provider, model: result.model })
+          timedFields(startedAt, {
+            lead_id: leadId,
+            provider: config.provider,
+            model: result.model,
+            reason: diagnostics.reason,
+            finish_reason: diagnostics.finish_reason,
+            output_content_length: diagnostics.output_content_length,
+            reasoning_tokens: diagnostics.reasoning_tokens
+          })
         );
-        actionRuns.fail(actionRun.id, "invalid_llm_json", {
+        actionRuns.fail(actionRun.id, diagnostics.reason, {
           compact_trace: ["Normalize: lead source preserved", "Understand: source content analyzed", "Route+Transform: invalid model JSON", "Result: kept as retryable Lead"],
           advanced_diagnostics: {
             provider: config.provider,
-            model: result.model
+            model: result.model,
+            ...diagnostics
           }
         });
-        return this.store.updateLead(lead.id, {
+        const { reason, ...failureDiagnostics } = diagnostics;
+        return this.store.updateLead(leadForCompile.id, {
           meta: {
-            ...lead.meta,
-            compile_failed: buildCompileFailure("route_transform", "invalid_llm_json", {
+            ...leadForCompile.meta,
+            compile_failed: buildCompileFailure("route_transform", reason, {
               provider: config.provider,
-              model: result.model
+              model: result.model,
+              ...failureDiagnostics
             }),
             lead_distribution_compile: {
               source: "llm",
               provider: config.provider,
               model: result.model,
-              reason: "invalid_llm_json",
+              reason,
               raw_response: result.content,
+              ...failureDiagnostics,
               generated_at: new Date().toISOString()
             }
           }
         });
       }
 
-      const normalizedCompile = normalizeLeadDistributionCompile(lead, compile);
+      const normalizedCompile = normalizeLeadDistributionCompile(leadForCompile, compile);
 
       coreLogger.info(
         "ai_compile",
@@ -184,12 +247,12 @@ export class AiCompileService {
           target_type: normalizedCompile.target_type
         }
       });
-      return this.store.updateLead(lead.id, {
-        summary: normalizedCompile.title || lead.summary,
-        knowledge_tags: normalizeCompileTags([...lead.knowledge_tags, ...normalizedCompile.knowledge_tags, normalizedCompile.target_type]),
-        classification_tags: normalizeCompileTags([...lead.classification_tags, ...normalizedCompile.classification_tags]),
+      return this.store.updateLead(leadForCompile.id, {
+        summary: normalizedCompile.title || leadForCompile.summary,
+        knowledge_tags: normalizeCompileTags([...leadForCompile.knowledge_tags, ...normalizedCompile.knowledge_tags, normalizedCompile.target_type]),
+        classification_tags: normalizeCompileTags([...leadForCompile.classification_tags, ...normalizedCompile.classification_tags]),
         meta: {
-          ...lead.meta,
+          ...leadForCompile.meta,
           requested_target_type: normalizedCompile.target_type,
           lead_distribution_compile: {
             ...normalizedCompile,
@@ -215,9 +278,9 @@ export class AiCompileService {
           provider: selected.provider
         }
       });
-      return this.store.updateLead(lead.id, {
+      return this.store.updateLead(leadForCompile.id, {
         meta: {
-          ...lead.meta,
+          ...leadForCompile.meta,
           compile_failed: buildCompileFailure("route_transform", error instanceof Error ? error.message : "lead_distribution_compile_failed", {
             provider: selected.provider
           }),
@@ -446,14 +509,16 @@ export class AiCompileService {
 
   private buildLeadDistributionCompileUserMessage(lead: Lead): OpenAICompatibleChatMessage {
     const topicCandidates = this.store.listProjects().map((project) => project.name).filter(Boolean);
-    const imageDataUrl = readLeadImageDataUrl(lead);
-    const imageInstruction = imageDataUrl
+    const visionUnderstanding = readMetaObject(lead.meta, "vision_understanding");
+    const imageDataUrl = visionUnderstanding ? undefined : readLeadImageDataUrl(lead);
+    const imageInstruction = isImageLead(lead)
       ? [
           "image_lead_instruction:",
           "- 这是图片/截图 Lead；图片本身是一手证据，必须先做视觉理解/OCR/UI/场景判断，再决定 target_type。",
           "- 不要把 Captured photo from telegram、Captured image、Clipboard screenshot、Image lead 这类占位文本当成内容描述。",
           "- description 必须描述图片里具体可见的内容以及它对工作/知识管理的意义。",
           "- visual_description 必须只写你从图片中看到/读到的内容；business_meaning 写基于图片内容的工作含义或下一步。",
+          "- 如果 vision_understanding_packet 已提供，请只基于该结构化视觉理解包和 Lead 文本做分流，不要要求再次看图。",
           "- 如果图片显示问题/错误/异常，优先 badcase；显示成功路径/正向结果，优先 goodcase；显示改进想法/方案，优先 idea；只是待处理资料/知识点/普通 todo，优先 follow_up；如果已经能提炼出关键结论、证据判断或汇报 finding，使用 verification（产品语义为 Insight）。"
         ].join("\n")
       : "";
@@ -465,7 +530,8 @@ export class AiCompileService {
       `topic_candidates: ${topicCandidates.join(", ") || "none"}`,
       `source: ${lead.source}`,
       `modality: ${isImageLead(lead) ? "image" : "text"}`,
-      `image_asset: ${imageDataUrl ? describeLeadAssetForPrompt(lead) : "none"}`,
+      `image_asset: ${isImageLead(lead) ? describeLeadAssetForPrompt(lead) : "none"}`,
+      visionUnderstanding ? `vision_understanding_packet: ${JSON.stringify(visionUnderstanding)}` : "",
       imageInstruction,
       `summary: ${lead.summary}`,
       `knowledge_tags: ${lead.knowledge_tags.join(", ")}`,
@@ -650,6 +716,43 @@ function buildCompileFailure(stage: string, reason: string, extra: Record<string
     failed_at: new Date().toISOString(),
     ...extra
   };
+}
+
+function buildJsonFailureDiagnostics(result: OpenAICompatibleChatResult): {
+  reason: "llm_output_truncated" | "empty_llm_response" | "invalid_llm_json";
+  finish_reason?: string;
+  output_content_length: number;
+  completion_tokens?: number;
+  reasoning_tokens?: number;
+} {
+  const outputContentLength = result.content.length;
+  const completionTokens = readUsageNumber(result.usage, "completion_tokens");
+  const reasoningTokens = readNestedUsageNumber(result.usage, "completion_tokens_details", "reasoning_tokens");
+  const reason =
+    result.finish_reason === "length"
+      ? "llm_output_truncated"
+      : result.content.trim()
+        ? "invalid_llm_json"
+        : "empty_llm_response";
+  return {
+    reason,
+    finish_reason: result.finish_reason,
+    output_content_length: outputContentLength,
+    completion_tokens: completionTokens,
+    reasoning_tokens: reasoningTokens
+  };
+}
+
+function readUsageNumber(usage: Record<string, unknown> | undefined, key: string): number | undefined {
+  const value = usage?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function readNestedUsageNumber(usage: Record<string, unknown> | undefined, objectKey: string, key: string): number | undefined {
+  const objectValue = usage?.[objectKey];
+  if (!objectValue || typeof objectValue !== "object" || Array.isArray(objectValue)) return undefined;
+  const value = (objectValue as Record<string, unknown>)[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function normalizeCompileTrace(
@@ -1049,29 +1152,6 @@ function isGenericThreadTitle(title: string): boolean {
   return /^(clipboard:)?(Clipboard screenshot|Image lead|Untitled idea)/i.test(title.trim()) || isGenericImageCaptureText(title);
 }
 
-function isImageLead(lead?: Lead): boolean {
-  return readLeadAsset(lead)?.kind === "image" || lead?.meta.modality === "image";
-}
-
-function readLeadAsset(lead?: Lead): Record<string, unknown> | undefined {
-  const asset = lead?.meta.asset;
-  return asset && typeof asset === "object" && !Array.isArray(asset) ? (asset as Record<string, unknown>) : undefined;
-}
-
-function describeLeadAssetForPrompt(lead: Lead): string {
-  const asset = readLeadAsset(lead);
-  if (!asset) return "none";
-  const filename =
-    typeof asset.original_filename === "string"
-      ? asset.original_filename
-      : typeof asset.relative_path === "string"
-        ? asset.relative_path.split("/").pop()
-        : "image";
-  const mimeType = typeof asset.mime_type === "string" ? asset.mime_type : "unknown";
-  const byteSize = typeof asset.byte_size === "number" ? `${asset.byte_size} bytes` : "unknown size";
-  return `${filename || "image"} (${mimeType}, ${byteSize})`;
-}
-
 function firstSpecificText(...values: Array<string | undefined>): string {
   for (const value of values) {
     const normalized = value?.trim();
@@ -1092,18 +1172,6 @@ function isGenericImageCaptureText(value: string): boolean {
     /^captured\s+(photo|image|picture|screenshot)(\s+from\s+[\w:-]+)?$/i.test(normalized) ||
     /^image\s+content\s+needs\s+.*(?:vision|visual|image asset|summariz)/i.test(normalized)
   );
-}
-
-function readLeadImageDataUrl(lead: Lead): string | undefined {
-  const asset = readLeadAsset(lead);
-  if (!asset || asset.kind !== "image" || typeof asset.path !== "string") return undefined;
-  const mimeType = typeof asset.mime_type === "string" ? asset.mime_type : "image/png";
-  try {
-    const bytes = fs.readFileSync(asset.path);
-    return `data:${mimeType};base64,${bytes.toString("base64")}`;
-  } catch {
-    return undefined;
-  }
 }
 
 function extractFirstJsonObject(content: string): string | undefined {

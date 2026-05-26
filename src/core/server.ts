@@ -10,6 +10,8 @@ import type {
   BrainPromptKey,
   BrainPromptPatch,
   BrainProvider,
+  BrainVisionProvider,
+  BrainVisionProviderPatch,
   CaptureEventInput,
   ClipboardJudgeInput,
   ClipboardJudgeResponse,
@@ -100,6 +102,7 @@ import {
   brainAgentProfileIds,
   brainPromptKeys,
   brainProviderTypes,
+  brainVisionProviderTypes,
   archiveObjectTypes,
   chatModes,
   compileFeedbackEventTypes,
@@ -814,6 +817,33 @@ const brainConfigPatchSchema = z.union([
     .strict()
 ]);
 
+const brainVisionProviderPatchSchema = z
+  .object({
+    base_url: z.string().optional(),
+    api_key: z.string().optional(),
+    model: z.string().optional(),
+    temperature: z.coerce.number().min(0).max(2).optional(),
+    max_tokens: z.coerce.number().int().positive().max(200_000).optional(),
+    enabled: z.boolean().optional()
+  })
+  .strict();
+
+const brainVisionConfigProvidersPatchSchema = z
+  .object({
+    siliconflow: brainVisionProviderPatchSchema.optional(),
+    custom: brainVisionProviderPatchSchema.optional()
+  })
+  .strict();
+
+const brainVisionConfigPatchSchema = z.union([
+  brainVisionProviderPatchSchema.extend({ provider: z.enum(brainVisionProviderTypes) }),
+  z
+    .object({
+      providers: brainVisionConfigProvidersPatchSchema
+    })
+    .strict()
+]);
+
 const brainPromptPatchValueSchema = z.union([
   z.string().min(1),
   z
@@ -829,6 +859,7 @@ const brainPromptMapPatchSchema = z
     lead_triage: brainPromptPatchValueSchema.optional(),
     clipboard_judge: brainPromptPatchValueSchema.optional(),
     lead_distribution_compile: brainPromptPatchValueSchema.optional(),
+    vision_understanding: brainPromptPatchValueSchema.optional(),
     thread_proposal: brainPromptPatchValueSchema.optional(),
     gap_question: brainPromptPatchValueSchema.optional(),
     follow_up_compile: brainPromptPatchValueSchema.optional(),
@@ -856,6 +887,14 @@ const brainTestSchema = z
     provider: z.enum(brainProviderTypes).optional(),
     prompt_key: z.enum(brainPromptKeys).optional(),
     message: z.string().optional(),
+    dry_run: z.boolean().optional()
+  })
+  .strict()
+  .optional();
+
+const brainVisionTestSchema = z
+  .object({
+    provider: z.enum(brainVisionProviderTypes).optional(),
     dry_run: z.boolean().optional()
   })
   .strict()
@@ -1301,6 +1340,15 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = brainConfigPatchSchema.parse(request.body);
       response.json(store.updateBrainConfig(normalizeBrainConfigPatch(input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/brain/vision-config", (request, response, next) => {
+    try {
+      const input = brainVisionConfigPatchSchema.parse(request.body);
+      response.json(store.updateBrainVisionConfig(normalizeBrainVisionConfigPatch(input)));
     } catch (error) {
       next(error);
     }
@@ -1826,6 +1874,50 @@ export function createServer(store = new MemoryStore()) {
         { timeoutMs: 15_000 }
       );
       response.json({ ...baseResult, configured: true, ok: true, response_text: result.content });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/brain/vision-test", async (request, response, next) => {
+    try {
+      const input = brainVisionTestSchema.parse(request.body) ?? {};
+      const publicConfig = store.getBrainConfig();
+      const provider =
+        input.provider ??
+        brainVisionProviderTypes.find((item) => publicConfig.vision_providers[item].enabled) ??
+        "siliconflow";
+      const config = store.getBrainVisionProviderConfig(provider);
+      const dryRun = input.dry_run ?? true;
+      const baseResult = {
+        provider,
+        model: config.model,
+        base_url: config.base_url,
+        dry_run: dryRun
+      };
+
+      if (!config.enabled) {
+        response.json({ ...baseResult, configured: false, ok: false, reason: "provider_disabled" });
+        return;
+      }
+      if (!config.api_key.trim()) {
+        response.json({ ...baseResult, configured: false, ok: false, reason: "missing_api_key" });
+        return;
+      }
+      if (!config.base_url.trim()) {
+        response.json({ ...baseResult, configured: false, ok: false, reason: "missing_base_url" });
+        return;
+      }
+      if (!config.model.trim()) {
+        response.json({ ...baseResult, configured: false, ok: false, reason: "missing_model" });
+        return;
+      }
+      if (dryRun) {
+        response.json({ ...baseResult, configured: true, ok: true, reason: "dry_run" });
+        return;
+      }
+
+      response.json({ ...baseResult, configured: true, ok: true, reason: "live_vision_test_not_run_without_fixture" });
     } catch (error) {
       next(error);
     }
@@ -3346,6 +3438,22 @@ function normalizeBrainConfigPatch(input: z.infer<typeof brainConfigPatchSchema>
   if ("providers" in input) {
     const patches: Partial<Record<BrainProvider, BrainLlmProviderPatch>> = {};
     for (const provider of brainProviderTypes) {
+      const patch = input.providers[provider];
+      if (patch) patches[provider] = patch;
+    }
+    return patches;
+  }
+
+  const { provider, ...patch } = input;
+  return { [provider]: patch };
+}
+
+function normalizeBrainVisionConfigPatch(
+  input: z.infer<typeof brainVisionConfigPatchSchema>
+): Partial<Record<BrainVisionProvider, BrainVisionProviderPatch>> {
+  if ("providers" in input) {
+    const patches: Partial<Record<BrainVisionProvider, BrainVisionProviderPatch>> = {};
+    for (const provider of brainVisionProviderTypes) {
       const patch = input.providers[provider];
       if (patch) patches[provider] = patch;
     }

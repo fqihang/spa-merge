@@ -26,6 +26,7 @@ function canRunConfiguredCli(envName: string, executableName: string): boolean {
 export function buildBrainRuntimes(store: MemoryStore): BrainRuntimeCatalogResponse {
   const config = store.getBrainConfig();
   const activeProvider = Object.values(config.providers).find((provider) => provider.enabled && provider.configured);
+  const activeVisionProvider = Object.values(config.vision_providers).find((provider) => provider.enabled && provider.configured);
   return {
     runtimes: buildBrainRuntimeCatalog({
       codexDetected: canRunConfiguredCli("SPA_CODEX_CLI_PATH", "codex"),
@@ -33,7 +34,11 @@ export function buildBrainRuntimes(store: MemoryStore): BrainRuntimeCatalogRespo
       modelProviderConfigured: Boolean(activeProvider),
       modelProviderName: activeProvider?.provider ?? "Model API",
       model: activeProvider?.model ?? "",
-      provider: activeProvider?.provider
+      provider: activeProvider?.provider,
+      visionProviderConfigured: Boolean(activeVisionProvider),
+      visionProviderName: activeVisionProvider?.provider ?? "Vision API",
+      visionModel: activeVisionProvider?.model ?? "",
+      visionProvider: activeVisionProvider?.provider
     })
   };
 }

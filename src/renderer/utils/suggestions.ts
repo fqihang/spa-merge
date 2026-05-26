@@ -1,6 +1,7 @@
 import type {
   BrainConfigResponse,
   BrainProvider,
+  BrainVisionProvider,
   Lead,
   MemoryEntry,
   Project,
@@ -21,6 +22,14 @@ export function selectInitialBrainProvider(config: BrainConfigResponse): BrainPr
     Object.values(config.providers).find((item) => item.enabled)?.provider ??
     Object.values(config.providers).find((item) => item.configured)?.provider ??
     "openai"
+  );
+}
+
+export function selectInitialBrainVisionProvider(config: BrainConfigResponse): BrainVisionProvider {
+  return (
+    Object.values(config.vision_providers).find((item) => item.enabled)?.provider ??
+    Object.values(config.vision_providers).find((item) => item.configured)?.provider ??
+    "siliconflow"
   );
 }
 

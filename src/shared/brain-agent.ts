@@ -13,6 +13,10 @@ export interface BrainRuntimeCatalogInput {
   modelProviderName: string;
   model: string;
   provider?: BrainRuntime["provider"];
+  visionProviderConfigured: boolean;
+  visionProviderName: string;
+  visionModel: string;
+  visionProvider?: BrainRuntime["provider"];
   checkedAt?: string;
 }
 
@@ -180,6 +184,20 @@ export function buildBrainRuntimeCatalog(input: BrainRuntimeCatalogInput): Brain
       capabilities: ["chat", "structured_output"],
       assigned_agent_ids: ["spa-default-agent", "inbox-compile-agent", "topic-report-editor-agent"],
       detail: `${input.modelProviderName} provider fallback for lighter inline AI actions.`,
+      last_checked_at: checkedAt
+    },
+    {
+      id: "vision-api-provider",
+      name: "Vision API Provider",
+      kind: "model_api",
+      status: input.visionProviderConfigured ? "ready" : "needs_setup",
+      recommended: false,
+      source: "provider_config",
+      provider: input.visionProvider,
+      model: input.visionModel,
+      capabilities: ["vision", "structured_output"],
+      assigned_agent_ids: ["inbox-compile-agent"],
+      detail: `${input.visionProviderName} provider for image and screenshot understanding before text compile.`,
       last_checked_at: checkedAt
     }
   ];

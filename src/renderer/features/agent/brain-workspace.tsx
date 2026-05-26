@@ -9,13 +9,15 @@ import {
   loadBrainSkills,
   loadProductSettings,
   testBrain,
+  testBrainVision,
   updateBrainConfigs,
+  updateBrainVisionConfigs,
   updateBrainPrompt,
   updateProductSettings
 } from "../../api";
-import { brainFunctions, brainProviderLabels } from "../../app-constants";
+import { brainFunctions, brainProviderLabels, brainVisionProviderLabels } from "../../app-constants";
 import type { Translator } from "../../i18n";
-import { brainProviderTypes } from "../../../shared/types";
+import { brainProviderTypes, brainVisionProviderTypes } from "../../../shared/types";
 import { PetSettingsPanel } from "../pet/pet-settings";
 import type {
   ActionRun,
@@ -27,9 +29,11 @@ import type {
   BrainProvider,
   BrainRuntime,
   BrainSkillManifest,
+  BrainVisionProvider,
+  BrainVisionProviderPublicConfig,
   ProductSettings
 } from "../../types";
-import { selectInitialBrainProvider } from "../../utils/suggestions";
+import { selectInitialBrainProvider, selectInitialBrainVisionProvider } from "../../utils/suggestions";
 
 type BrainWorkspaceTab = "runtimes" | "agents" | "skills" | "runs" | "model";
 
@@ -220,8 +224,11 @@ function ModelProviderConfig({ t }: { t: Translator }) {
   const [config, setConfig] = useState<BrainConfigResponse | undefined>();
   const [productSettings, setProductSettings] = useState<ProductSettings | undefined>();
   const [provider, setProvider] = useState<BrainProvider>("openai");
+  const [visionProvider, setVisionProvider] = useState<BrainVisionProvider>("siliconflow");
   const [apiKeyInput, setApiKeyInput] = useState("");
   const [apiKeyEditing, setApiKeyEditing] = useState(false);
+  const [visionApiKeyInput, setVisionApiKeyInput] = useState("");
+  const [visionApiKeyEditing, setVisionApiKeyEditing] = useState(false);
   const [prompts, setPrompts] = useState<Record<BrainPromptKey, BrainPromptConfig> | undefined>();
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | undefined>();
@@ -236,8 +243,11 @@ function ModelProviderConfig({ t }: { t: Translator }) {
         setPrompts(nextPrompts);
         setProductSettings(nextProductSettings);
         setProvider(selectInitialBrainProvider(nextConfig));
+        setVisionProvider(selectInitialBrainVisionProvider(nextConfig));
         setApiKeyInput("");
         setApiKeyEditing(false);
+        setVisionApiKeyInput("");
+        setVisionApiKeyEditing(false);
       } catch (error) {
         if (!mounted) return;
         setMessage(error instanceof Error ? error.message : "Failed to load brain settings.");
@@ -250,6 +260,7 @@ function ModelProviderConfig({ t }: { t: Translator }) {
   }, []);
 
   const providerConfig = config?.providers[provider];
+  const visionProviderConfig = config?.vision_providers[visionProvider];
 
   function patchProviderConfig(patch: Partial<BrainLlmProviderPublicConfig>) {
     setConfig((current) => {
@@ -257,9 +268,28 @@ function ModelProviderConfig({ t }: { t: Translator }) {
       if (!current || !currentProviderConfig) return current;
 
       return {
+        ...current,
         providers: {
           ...current.providers,
           [provider]: {
+            ...currentProviderConfig,
+            ...patch
+          }
+        }
+      };
+    });
+  }
+
+  function patchVisionProviderConfig(patch: Partial<BrainVisionProviderPublicConfig>) {
+    setConfig((current) => {
+      const currentProviderConfig = current?.vision_providers[visionProvider];
+      if (!current || !currentProviderConfig) return current;
+
+      return {
+        ...current,
+        vision_providers: {
+          ...current.vision_providers,
+          [visionProvider]: {
             ...currentProviderConfig,
             ...patch
           }
@@ -299,6 +329,37 @@ function ModelProviderConfig({ t }: { t: Translator }) {
     }
   }
 
+  async function saveVisionConfig() {
+    const currentProviderConfig = config?.vision_providers[visionProvider];
+    if (!config || !currentProviderConfig) return;
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const providerPatch = {
+        base_url: currentProviderConfig.base_url,
+        model: currentProviderConfig.model,
+        temperature: currentProviderConfig.temperature,
+        max_tokens: currentProviderConfig.max_tokens,
+        enabled: true,
+        ...(visionApiKeyEditing && visionApiKeyInput.trim() ? { api_key: visionApiKeyInput } : {})
+      };
+      const providerPatches = Object.fromEntries(
+        brainVisionProviderTypes.map((item) => [item, item === visionProvider ? providerPatch : { enabled: false }])
+      );
+      const updated = await updateBrainVisionConfigs(providerPatches);
+      const savedProvider = updated.vision_providers[visionProvider];
+      setConfig(updated);
+      setVisionProvider(savedProvider.provider);
+      setVisionApiKeyInput("");
+      setVisionApiKeyEditing(false);
+      setMessage(`${brainVisionProviderLabels[visionProvider]} vision config saved and active.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Vision config save failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   function changeApiKeyInput(value: string) {
     const maskedApiKey = providerConfig?.api_key ?? "";
     setApiKeyEditing(true);
@@ -312,6 +373,21 @@ function ModelProviderConfig({ t }: { t: Translator }) {
       return;
     }
     setApiKeyInput(value);
+  }
+
+  function changeVisionApiKeyInput(value: string) {
+    const maskedApiKey = visionProviderConfig?.api_key ?? "";
+    setVisionApiKeyEditing(true);
+
+    if (maskedApiKey && value.startsWith(maskedApiKey)) {
+      setVisionApiKeyInput(value.slice(maskedApiKey.length));
+      return;
+    }
+    if (maskedApiKey && maskedApiKey.startsWith(value)) {
+      setVisionApiKeyInput("");
+      return;
+    }
+    setVisionApiKeyInput(value);
   }
 
   function patchPrompt(key: BrainPromptKey, prompt: string) {
@@ -357,6 +433,19 @@ function ModelProviderConfig({ t }: { t: Translator }) {
     }
   }
 
+  async function runVisionTest() {
+    setSaving(true);
+    setMessage(undefined);
+    try {
+      const result = await testBrainVision(visionProvider);
+      setMessage(result.ok ? "Vision provider is configured." : `Vision provider is not ready: ${result.reason ?? result.error ?? "unknown"}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Vision provider test failed.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function patchProductSettings(patch: Partial<ProductSettings>) {
     setSaving(true);
     setMessage(undefined);
@@ -371,7 +460,7 @@ function ModelProviderConfig({ t }: { t: Translator }) {
     }
   }
 
-  if (!config || !providerConfig || !productSettings) {
+  if (!config || !providerConfig || !visionProviderConfig || !productSettings) {
     return (
       <div className="empty-detail">
         <BrainCircuit size={28} />
@@ -467,6 +556,94 @@ function ModelProviderConfig({ t }: { t: Translator }) {
               step="256"
               value={providerConfig.max_tokens}
               onChange={(event) => patchProviderConfig({ max_tokens: Number(event.target.value) })}
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="brain-section">
+        <div className="brain-section-head">
+          <div>
+            <span className="type-pill type-verification">Vision</span>
+            <h2>Vision API Provider</h2>
+          </div>
+          <div className="detail-actions">
+            <button className="mini-button" disabled={saving} type="button" onClick={() => void runVisionTest()}>
+              <PlayCircle size={16} />
+              <span>{t("common.test")}</span>
+            </button>
+            <button className="primary-button" disabled={saving} type="button" onClick={() => void saveVisionConfig()}>
+              {saving ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+              <span>{t("common.saveConfig")}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="field-grid model-config-grid">
+          <label>
+            <span>{t("common.provider")}</span>
+            <select
+              value={visionProvider}
+              onChange={(event) => {
+                setVisionProvider(event.target.value as BrainVisionProvider);
+                setVisionApiKeyInput("");
+                setVisionApiKeyEditing(false);
+              }}
+            >
+              {brainVisionProviderTypes.map((item) => (
+                <option key={item} value={item}>
+                  {brainVisionProviderLabels[item]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            <span>{t("common.baseUrl")}</span>
+            <input value={visionProviderConfig.base_url} onChange={(event) => patchVisionProviderConfig({ base_url: event.target.value })} />
+          </label>
+          <label>
+            <span>{t("common.model")}</span>
+            <input value={visionProviderConfig.model} onChange={(event) => patchVisionProviderConfig({ model: event.target.value })} />
+          </label>
+          <label>
+            <span>{t("common.apiKey")}</span>
+            <input
+              className={visionProviderConfig.configured && !visionApiKeyEditing ? "api-key-masked" : undefined}
+              type={visionApiKeyEditing ? "password" : "text"}
+              value={visionApiKeyEditing ? visionApiKeyInput : visionProviderConfig.api_key}
+              onFocus={(event) => {
+                if (!visionApiKeyEditing && visionProviderConfig.api_key) event.currentTarget.select();
+              }}
+              onBlur={() => {
+                if (visionApiKeyEditing && !visionApiKeyInput.trim()) setVisionApiKeyEditing(false);
+              }}
+              onChange={(event) => changeVisionApiKeyInput(event.target.value)}
+              placeholder={visionProviderConfig.configured ? t("brain.savedApiKey") : t("brain.pasteApiKey")}
+            />
+          </label>
+          <div className="provider-save-state">
+            <span>{visionProviderConfig.enabled ? t("brain.activeProvider") : t("brain.selectedProvider")}</span>
+            <span>{visionProviderConfig.configured || visionApiKeyInput.trim() ? t("brain.apiKeyConfigured") : t("brain.apiKeyMissing")}</span>
+          </div>
+          <label>
+            <span>{t("common.temperature")}</span>
+            <input
+              type="number"
+              min="0"
+              max="2"
+              step="0.1"
+              value={visionProviderConfig.temperature}
+              onChange={(event) => patchVisionProviderConfig({ temperature: Number(event.target.value) })}
+            />
+          </label>
+          <label>
+            <span>{t("common.maxTokens")}</span>
+            <input
+              type="number"
+              min="256"
+              step="256"
+              value={visionProviderConfig.max_tokens}
+              onChange={(event) => patchVisionProviderConfig({ max_tokens: Number(event.target.value) })}
             />
           </label>
         </div>

@@ -1,6 +1,5 @@
 # SPA Brain Prompt Requirements
 
-Last updated: 2026-05-25
 Last updated: 2026-05-26
 
 ## Purpose
@@ -57,6 +56,14 @@ The UI and API must allow editing and testing provider settings. API keys must b
 - Brain V0 default runtime order is `Codex CLI -> Claude Code CLI -> Model API Provider`; Prompt Compiler and Agent Profile copy should reflect this hierarchy instead of implying the model provider is the default Brain identity.
 - Runtime selection should happen at agent configuration time, not as one hidden global choice that silently controls every Brain behavior.
 - Existing single active provider behavior may remain as a compatibility fallback until Agent Builder V0 is complete.
+
+2026-05-26 Vision Provider update:
+
+- SPA must distinguish the main text/reasoning `Model API Provider` from an independent `Vision API Provider`.
+- The launch Vision Provider should default to SiliconFlow at `https://api.siliconflow.cn/v1`, using OpenAI-compatible `/chat/completions`.
+- Default vision model should be `Qwen/Qwen3.6-35B-A3B`; optional candidates are `Qwen/Qwen3-VL-8B-Instruct` and `Qwen/Qwen3-VL-32B-Instruct`.
+- Vision calls should use image-capable request content with `image_url`, JSON-only output, low temperature, and thinking disabled when the provider supports `enable_thinking: false`.
+- Text-only providers such as DeepSeek may remain active for downstream reasoning and compile after the vision packet exists, but must not be presented as direct image-understanding providers.
 
 2026-05-13 layout behavior:
 
@@ -210,6 +217,8 @@ Behavior requirements:
 - 2026-05-22 superseding update: if a lead has no confident specific target, prefer `follow_up` instead of generic Note. Follow-up can represent fallback notes, ordinary knowledge points, lightweight todo-like messages, or items that may later receive due dates/reminders.
 - 2026-05-15 image lead update: when the Lead modality is `image`, use only provided caption, source URL/filename, OCR, or explicit extracted visual description as evidence. If no visual extraction exists yet, do not infer image contents from the filename alone; tag it as an image/visual signal and ask for context or queue future vision/OCR processing.
 - 2026-05-23 superseding image compile update: when a local image asset is available and the active Brain provider receives vision input, Lead triage/distribution must treat the image as primary evidence. The model should first produce a visual description/OCR-style reading, then classify and transform the Lead into follow-up, badcase, goodcase, idea, or verification. Placeholder text such as `Captured photo from telegram`, `Captured image`, `Clipboard screenshot`, or `Image lead` is provenance only and must not become the artifact description.
+- 2026-05-26 superseding provider-routing update: image Lead understanding should not depend on the active text provider. If a Vision Provider is configured, first produce a structured vision packet containing visual description, exact OCR, visible evidence, work relevance, uncertainty, and an advisory target hint. The text compile prompt then consumes that packet for final routing and artifact writing.
+- If no Vision Provider or local image asset is available, image triage should preserve the Lead as retryable with missing-capability diagnostics. It must not infer image contents from capture placeholder text or filenames.
 
 ### Lead Distribution Compile
 
@@ -232,6 +241,7 @@ Behavior requirements:
 - Optional secondary suggestions may be returned, but they must not be auto-created.
 - 2026-05-25 uncertainty fallback decision: business/content uncertainty should materialize as `follow_up` with a concise question, warning, and suggested next action. Technical failures such as model unavailable, invalid JSON, missing local asset, image download failure, unsupported vision, or compile runtime errors should keep the item as `lead` with `compile_failed` diagnostics so the user can retry after the system issue is fixed.
 - 2026-05-26 document split input update: Lead Distribution Compile may receive one or more user-selected `SplitProposal` inputs from a parent document Lead. In this case, preserve the parent Lead, split proposal id, source document metadata, and source paragraph/block ids in the created child Lead or artifact. Use user-edited proposal content when present. Do not rerun document parsing or splitting inside this skill.
+- 2026-05-26 vision packet input update: for image Leads, Lead Distribution Compile may receive a prior `spa_vision_understanding.v1` packet from the Vision Provider. Treat that packet as structured source evidence, keep the original capture provenance, and record both vision model and text model in run diagnostics.
 
 Target structure requirements:
 

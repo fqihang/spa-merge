@@ -1,7 +1,9 @@
 import type {
   BrainLlmProviderConfig,
   BrainPromptKey,
-  BrainProvider
+  BrainProvider,
+  BrainVisionProvider,
+  BrainVisionProviderConfig
 } from "../shared/types";
 
 export const defaultBrainProviderConfigs: Record<BrainProvider, BrainLlmProviderConfig> = {
@@ -39,6 +41,27 @@ export const defaultBrainProviderConfigs: Record<BrainProvider, BrainLlmProvider
     model: "",
     temperature: 0.2,
     max_tokens: 1200,
+    enabled: false
+  }
+};
+
+export const defaultBrainVisionProviderConfigs: Record<BrainVisionProvider, BrainVisionProviderConfig> = {
+  siliconflow: {
+    provider: "siliconflow",
+    base_url: "https://api.siliconflow.cn/v1",
+    api_key: "",
+    model: "Qwen/Qwen3.6-35B-A3B",
+    temperature: 0,
+    max_tokens: 5000,
+    enabled: false
+  },
+  custom: {
+    provider: "custom",
+    base_url: "",
+    api_key: "",
+    model: "",
+    temperature: 0,
+    max_tokens: 5000,
     enabled: false
   }
 };
@@ -91,6 +114,17 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
       "只输出 JSON，不要解释。格式：{\"target_type\":\"follow_up|badcase|goodcase|idea|verification\",\"title\":\"\",\"lean_artifact\":{\"type\":\"follow_up|badcase|goodcase|idea|verification\",\"title\":\"\",\"sections\":[{\"key\":\"\",\"label\":\"\",\"value\":\"\"}],\"topic_names\":[\"\"],\"next_action\":\"\",\"due_date\":\"\",\"reason\":\"\"},\"compile_trace\":{\"stages\":[{\"stage\":\"normalize|understand|route_transform|materialize\",\"status\":\"ok|warning|failed\",\"summary\":\"\",\"warnings\":[\"\"]}]},\"knowledge_tags\":[\"\"],\"classification_tags\":[\"\"],\"reason\":\"\"}。",
       "section key 只使用这些：follow_up 用 note,next_action,due_date；badcase 用 what_happened,why_it_matters,lesson_or_next_action；goodcase 用 what_worked,why_it_matters,reusable_hint；idea 用 idea,why_it_matters,next_action；verification 用 finding,reason。",
       "reason 是给用户看的简短判断理由，一句话即可。"
+    ].join("\n")
+  },
+  vision_understanding: {
+    label: "Vision understanding",
+    prompt: [
+      "You are SPA's image understanding skill for work-memory capture.",
+      "Read the image or screenshot as primary evidence. Ignore capture placeholders such as Captured photo, Captured image, Clipboard screenshot, or Image lead as content.",
+      "Return exactly one valid JSON object and no markdown.",
+      "Output schema: {\"schema_version\":\"spa_vision_understanding.v1\",\"source_modality\":\"image\",\"visual_description\":\"\",\"ocr_text\":[\"\"],\"ui_or_scene_type\":\"\",\"visible_entities\":[\"\"],\"visible_evidence\":[\"\"],\"work_relevance\":\"\",\"uncertainty\":[\"\"],\"recommended_target_hint\":\"follow_up|badcase|goodcase|idea|verification|null\"}.",
+      "visual_description must only describe visible content. ocr_text must contain exact readable text only. Put uncertain readings into uncertainty.",
+      "Separate visible facts from work interpretation. Do not guess private identities or unsupported business facts."
     ].join("\n")
   },
   thread_proposal: {
@@ -201,12 +235,17 @@ export interface OpenAICompatibleChatResult {
   id?: string;
   model: string;
   content: string;
+  finish_reason?: string;
+  usage?: Record<string, unknown>;
   raw: Record<string, unknown>;
 }
 
 export interface OpenAICompatibleChatOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  maxTokens?: number;
+  responseFormat?: "json_object";
+  extraBody?: Record<string, unknown>;
 }
 
 export function maskApiKey(apiKey: string): string {
@@ -217,7 +256,7 @@ export function maskApiKey(apiKey: string): string {
 }
 
 export async function runOpenAICompatibleChatCompletion(
-  config: BrainLlmProviderConfig,
+  config: BrainLlmProviderConfig | BrainVisionProviderConfig,
   messages: OpenAICompatibleChatMessage[],
   options: OpenAICompatibleChatOptions = {}
 ): Promise<OpenAICompatibleChatResult> {
@@ -248,7 +287,9 @@ export async function runOpenAICompatibleChatCompletion(
         model: config.model,
         messages,
         temperature: config.temperature,
-        max_tokens: config.max_tokens
+        max_tokens: options.maxTokens ?? config.max_tokens,
+        ...(options.responseFormat ? { response_format: { type: options.responseFormat } } : {}),
+        ...(options.extraBody ?? {})
       }),
       signal: controller.signal
     });
@@ -263,6 +304,8 @@ export async function runOpenAICompatibleChatCompletion(
       id: typeof data.id === "string" ? data.id : undefined,
       model: typeof data.model === "string" ? data.model : config.model,
       content: readAssistantContent(data),
+      finish_reason: readAssistantFinishReason(data),
+      usage: readUsage(data),
       raw: data
     };
   } finally {
@@ -299,4 +342,16 @@ function readAssistantContent(data: Record<string, unknown>): string {
   if (typeof first?.message?.content === "string") return first.message.content;
   if (typeof first?.text === "string") return first.text;
   return "";
+}
+
+function readAssistantFinishReason(data: Record<string, unknown>): string | undefined {
+  const choices = data.choices;
+  if (!Array.isArray(choices)) return undefined;
+  const first = choices[0] as { finish_reason?: unknown } | undefined;
+  return typeof first?.finish_reason === "string" ? first.finish_reason : undefined;
+}
+
+function readUsage(data: Record<string, unknown>): Record<string, unknown> | undefined {
+  const usage = data.usage;
+  return usage && typeof usage === "object" && !Array.isArray(usage) ? (usage as Record<string, unknown>) : undefined;
 }

@@ -1704,12 +1704,14 @@ export interface ObsidianSyncResult {
 }
 
 export const brainProviderTypes = ["openai", "deepseek", "glm", "custom"] as const;
+export const brainVisionProviderTypes = ["siliconflow", "custom"] as const;
 
 export const brainPromptKeys = [
   "chat_assistant",
   "lead_triage",
   "clipboard_judge",
   "lead_distribution_compile",
+  "vision_understanding",
   "thread_proposal",
   "gap_question",
   "follow_up_compile",
@@ -1757,6 +1759,7 @@ export const actionRunStatuses = ["idle", "starting", "running", "succeeded", "f
 export const actionRunExecutionModes = ["inline", "task"] as const;
 
 export type BrainProvider = (typeof brainProviderTypes)[number];
+export type BrainVisionProvider = (typeof brainVisionProviderTypes)[number];
 export type BrainPromptKey = (typeof brainPromptKeys)[number];
 export type BrainRuntimeKind = (typeof brainRuntimeKinds)[number];
 export type BrainRuntimeStatus = (typeof brainRuntimeStatuses)[number];
@@ -1785,7 +1788,25 @@ export type BrainLlmProviderPatch = Partial<Omit<BrainLlmProviderConfig, "provid
 
 export interface BrainConfigResponse {
   providers: Record<BrainProvider, BrainLlmProviderPublicConfig>;
+  vision_providers: Record<BrainVisionProvider, BrainVisionProviderPublicConfig>;
 }
+
+export interface BrainVisionProviderConfig {
+  provider: BrainVisionProvider;
+  base_url: string;
+  api_key: string;
+  model: string;
+  temperature: number;
+  max_tokens: number;
+  enabled: boolean;
+}
+
+export interface BrainVisionProviderPublicConfig extends Omit<BrainVisionProviderConfig, "api_key"> {
+  api_key: string;
+  configured: boolean;
+}
+
+export type BrainVisionProviderPatch = Partial<Omit<BrainVisionProviderConfig, "provider">>;
 
 export interface BrainPromptConfig {
   key: BrainPromptKey;
@@ -1821,6 +1842,23 @@ export interface BrainTestResult {
   error?: string;
 }
 
+export interface BrainVisionTestInput {
+  provider?: BrainVisionProvider;
+  dry_run?: boolean;
+}
+
+export interface BrainVisionTestResult {
+  provider: BrainVisionProvider;
+  configured: boolean;
+  ok: boolean;
+  model: string;
+  base_url: string;
+  dry_run: boolean;
+  reason?: string;
+  response_text?: string;
+  error?: string;
+}
+
 export interface BrainRuntime {
   id: "codex-cli" | "claude-code-cli" | "model-api-provider" | string;
   name: string;
@@ -1829,7 +1867,7 @@ export interface BrainRuntime {
   recommended: boolean;
   source: "safe_cli_detection" | "provider_config" | "manual";
   model?: string;
-  provider?: BrainProvider;
+  provider?: BrainProvider | BrainVisionProvider;
   capabilities: BrainRuntimeCapability[];
   assigned_agent_ids: BrainAgentProfileId[];
   detail: string;

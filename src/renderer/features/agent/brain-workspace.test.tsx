@@ -13,7 +13,9 @@ const api = vi.hoisted(() => ({
   loadBrainSkills: vi.fn(),
   loadProductSettings: vi.fn(),
   testBrain: vi.fn(),
+  testBrainVision: vi.fn(),
   updateBrainConfigs: vi.fn(),
+  updateBrainVisionConfigs: vi.fn(),
   updateBrainPrompt: vi.fn(),
   updateProductSettings: vi.fn()
 }));
@@ -89,6 +91,19 @@ function mockBrainApi() {
       deepseek: { provider: "deepseek", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false },
       glm: { provider: "glm", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false },
       custom: { provider: "custom", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false }
+    },
+    vision_providers: {
+      siliconflow: {
+        provider: "siliconflow",
+        base_url: "https://api.siliconflow.cn/v1",
+        api_key: "",
+        configured: false,
+        model: "Qwen/Qwen3.6-35B-A3B",
+        temperature: 0,
+        max_tokens: 5000,
+        enabled: false
+      },
+      custom: { provider: "custom", base_url: "", api_key: "", configured: false, model: "", temperature: 0, max_tokens: 5000, enabled: false }
     }
   });
   api.loadBrainPrompts.mockResolvedValue({
@@ -154,8 +169,54 @@ describe("BrainWorkspace", () => {
 
     await user.click(await screen.findByRole("button", { name: "Model API" }));
 
-    expect(screen.getByText("Model API Provider")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Save config/i })).toBeTruthy();
+    const modelSection = screen.getByRole("heading", { name: "Model API Provider" }).closest("section");
+    expect(modelSection).not.toBeNull();
+    expect(within(modelSection as HTMLElement).getByRole("button", { name: /Save config/i })).toBeTruthy();
+  });
+
+  it("saves Vision API Provider config separately from the Model API Provider", async () => {
+    api.updateBrainVisionConfigs.mockResolvedValueOnce({
+      providers: {
+        openai: { provider: "openai", base_url: "https://api.openai.test/v1", api_key: "sk-t...test", configured: true, model: "gpt-test", temperature: 0.2, max_tokens: 1200, enabled: true },
+        deepseek: { provider: "deepseek", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false },
+        glm: { provider: "glm", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false },
+        custom: { provider: "custom", base_url: "", api_key: "", configured: false, model: "", temperature: 0.2, max_tokens: 1200, enabled: false }
+      },
+      vision_providers: {
+        siliconflow: {
+          provider: "siliconflow",
+          base_url: "https://vision.test/v1",
+          api_key: "visi...-key",
+          configured: true,
+          model: "Qwen/Qwen3.6-35B-A3B",
+          temperature: 0,
+          max_tokens: 5000,
+          enabled: true
+        },
+        custom: { provider: "custom", base_url: "", api_key: "", configured: false, model: "", temperature: 0, max_tokens: 5000, enabled: false }
+      }
+    });
+    const user = userEvent.setup();
+    render(<BrainWorkspace t={createTranslator("en")} />);
+
+    await user.click(await screen.findByRole("button", { name: "Model API" }));
+    const visionSection = screen.getByRole("heading", { name: "Vision API Provider" }).closest("section");
+    expect(visionSection).not.toBeNull();
+
+    await user.clear(within(visionSection as HTMLElement).getByLabelText("Base URL"));
+    await user.type(within(visionSection as HTMLElement).getByLabelText("Base URL"), "https://vision.test/v1");
+    await user.type(within(visionSection as HTMLElement).getByLabelText("API Key"), "vision-key");
+    await user.click(within(visionSection as HTMLElement).getByRole("button", { name: /Save config/i }));
+
+    expect(api.updateBrainVisionConfigs).toHaveBeenCalledWith({
+      siliconflow: expect.objectContaining({
+        base_url: "https://vision.test/v1",
+        api_key: "vision-key",
+        enabled: true
+      }),
+      custom: { enabled: false }
+    });
+    expect(api.updateBrainConfigs).not.toHaveBeenCalled();
   });
 
   it("shows failed Run recovery and collapsed advanced diagnostics", async () => {

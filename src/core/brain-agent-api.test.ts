@@ -4,7 +4,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { BrainAgentProfilesResponse, BrainRunsResponse, BrainRuntimeCatalogResponse, BrainSkillsResponse } from "../shared/types";
+import type {
+  BrainAgentProfilesResponse,
+  BrainConfigResponse,
+  BrainRunsResponse,
+  BrainRuntimeCatalogResponse,
+  BrainSkillsResponse,
+  BrainVisionTestResult
+} from "../shared/types";
 import { MemoryStore } from "./db";
 import { createServer } from "./server";
 
@@ -47,6 +54,101 @@ describe("Brain agent API", () => {
 
       expect(body.runtimes.map((runtime) => runtime.id)).toContain("model-api-provider");
       expect(body.runtimes.some((runtime) => runtime.name.includes("SPA Core"))).toBe(false);
+    });
+  });
+
+  it("persists Vision Provider config separately from the active text provider", async () => {
+    await withBrainApi(async ({ baseUrl, store }) => {
+      store.updateBrainConfig({
+        openai: { base_url: "https://text.test/v1", api_key: "text-key", model: "text-model", enabled: true }
+      });
+
+      const saveResponse = await fetch(`${baseUrl}/brain/vision-config`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          providers: {
+            siliconflow: {
+              base_url: "https://vision.test/v1",
+              api_key: "vision-key",
+              model: "Qwen/Qwen3.6-35B-A3B",
+              temperature: 0,
+              max_tokens: 5000,
+              enabled: true
+            }
+          }
+        })
+      });
+      expect(saveResponse.ok).toBe(true);
+
+      const config = await readJson<BrainConfigResponse>(await fetch(`${baseUrl}/brain/config`));
+      expect(config.providers.openai).toMatchObject({ enabled: true, model: "text-model" });
+      expect(config.vision_providers.siliconflow).toMatchObject({
+        enabled: true,
+        configured: true,
+        base_url: "https://vision.test/v1",
+        api_key: "visi...-key",
+        model: "Qwen/Qwen3.6-35B-A3B"
+      });
+    });
+  });
+
+  it("dry-runs Vision Provider health without touching the text provider", async () => {
+    await withBrainApi(async ({ baseUrl, store }) => {
+      store.updateBrainConfig({
+        openai: { base_url: "https://text.test/v1", api_key: "text-key", model: "text-model", enabled: true }
+      });
+      store.updateBrainVisionConfig({
+        siliconflow: {
+          base_url: "https://vision.test/v1",
+          api_key: "vision-key",
+          model: "Qwen/Qwen3.6-35B-A3B",
+          enabled: true
+        }
+      });
+
+      const result = await readJson<BrainVisionTestResult>(
+        await fetch(`${baseUrl}/brain/vision-test`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ provider: "siliconflow", dry_run: true })
+        })
+      );
+
+      expect(result).toMatchObject({
+        provider: "siliconflow",
+        configured: true,
+        ok: true,
+        model: "Qwen/Qwen3.6-35B-A3B",
+        dry_run: true,
+        reason: "dry_run"
+      });
+      expect(store.getBrainProviderConfig("openai").model).toBe("text-model");
+    });
+  });
+
+  it("shows Vision API Provider as a separate runtime when configured", async () => {
+    await withBrainApi(async ({ baseUrl, store }) => {
+      store.updateBrainVisionConfig({
+        siliconflow: {
+          base_url: "https://vision.test/v1",
+          api_key: "vision-key",
+          model: "Qwen/Qwen3.6-35B-A3B",
+          enabled: true
+        }
+      });
+
+      const body = await readJson<BrainRuntimeCatalogResponse>(await fetch(`${baseUrl}/brain/runtimes`));
+      const visionRuntime = body.runtimes.find((runtime) => runtime.id === "vision-api-provider");
+
+      expect(visionRuntime).toMatchObject({
+        name: "Vision API Provider",
+        kind: "model_api",
+        status: "ready",
+        provider: "siliconflow",
+        model: "Qwen/Qwen3.6-35B-A3B"
+      });
+      expect(visionRuntime?.capabilities).toEqual(expect.arrayContaining(["vision", "structured_output"]));
     });
   });
 
