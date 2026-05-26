@@ -536,11 +536,11 @@ Behavior requirements:
 - Preserve privacy boundaries: do not add raw private local Leads, notes, chat transcripts, or unrelated Project context into the compiled output unless the user explicitly approves sharing it.
 - Treat merge-up events as valid feedback context even when no free-form comment exists. If a signal was merged upward by a named user or topic route, preserve that provenance so the human understands that the signal gained attention and moved scope.
 
-### Metric Read And Update Assistant
+### Metric Read, Update, And Question Assistant
 
 Goal:
 
-- Help authorized users, Codex skills, Merge Portal, and future agents read or update Metrics through the Metrics Management API while preserving metric口径, permissions, and auditability.
+- Help authorized users, Codex skills, Merge Portal, and future agents read, update, and reason about Metrics through the Metrics Management API while preserving metric口径, permissions, provenance, and auditability.
 
 Behavior requirements:
 
@@ -548,6 +548,10 @@ Behavior requirements:
 - Use Metric API responses as source of truth for metric name, natural-language口径, SQL口径, value type, current value, Domain relationship, Metric Set hierarchy, and permissions.
 - Do not invent metric definitions, SQL, values, Domain links, or hierarchy relationships.
 - When explaining a metric, distinguish natural-language口径, SQL口径, current value, value type, as-of time, related Domains, and open uncertainty.
+- When answering questions about metrics, default to the user's followed/readable metrics when no broader scope is specified. If the user asks about "my metrics" or "我关注的指标", use followed metrics, owned metrics, recently edited metrics, and readable Metric Set context as the first scope.
+- Metric answers should cover practical work questions: current status, what changed, plausible reasons, risk/abnormal signals, priority for attention, report wording, suggested follow-up/action, owner, and definition/口径. Do not answer broad BI exploration questions as if unsupported slices, forecasts, or root-cause analysis already exist.
+- Separate source facts, observed MetricUpdate/value changes, model inference, confidence, and missing context. If there is no trend history, source event, SQL execution result, or Topic/report evidence, say so and ask for the smallest useful clarification or data source.
+- Prefer concise answer cards with references to metric id/key, Metric Set path, current/as-of value, last update reason, source/provenance, and relevant Topic/report link when available.
 - When asked to update a metric, require an authenticated principal and respect both key scope and Metric write permission. If permission evidence is missing, produce a blocked response rather than a draft that implies the update succeeded.
 - Follow `prd/metrics-permission-rules.md` as the canonical policy for read-only ACL, read/write ACL, public-readable metrics, access-key scope, Domain validation, and Audit Log expectations. Do not create a parallel permission interpretation in skill prompts.
 - Metric value updates should preserve both display value and raw comparable value when available. Do not coerce strings such as `120K`, `3.5 million`, or currency descriptions into plain numbers unless the API explicitly provides a raw numeric field.

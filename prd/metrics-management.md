@@ -73,6 +73,8 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 | US-5 | As an employee, I want to maintain my own email-bound access key so that agents or tools can access metrics under my identity and permissions. | P0 |
 | US-6 | As Codex or Merge Portal, I want to call Metrics APIs with a scoped key so that I can read/update metrics without bypassing ACLs. | P0 |
 | US-7 | As a Topic PIC, I want to reference metric ids or metric sets later so that Topic can use metrics while Metrics remains source of truth. | P1 |
+| US-8 | As an employee or PIC, I want a focused view of the metrics I personally care about so that SPA helps me monitor my responsibilities without turning Metrics into a broad BI dashboard. | P1 |
+| US-9 | As an employee or PIC, I want SPA to answer grounded questions about my followed metrics so that I can understand status, changes, risks, report angles, and next actions using trusted metric definitions and updates. | P1 |
 
 ## Scope
 
@@ -84,6 +86,8 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 - L1 / L2 / L3 hierarchy management.
 - Metric definition fields: name, natural-language口径, SQL口径, value type, Domain, read-only ACL, read/write ACL.
 - Separate Metric View page for current value reading and authorized direct editing.
+- Personal Metric Focus / My Metrics layer that lets users follow readable metrics and defaults the read experience to personally watched metrics before broad browsing.
+- Metric question-answering support for personally followed or otherwise readable metrics, grounded in metric definition, current value, MetricUpdate history, Metric Set hierarchy, Topic/report references, and source provenance where available.
 - Metric value support for number, percent, string, compact display value such as `120K` / `3.5 million`, and currency-like display.
 - Audit Log page for action metadata; before/after values are stored but hidden from normal UI.
 - Product line super admin creates Metric Set and assigns Metric Set admin.
@@ -100,6 +104,7 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 - Full approval workflow for metric changes.
 - Organization-wide group/LDAP sync.
 - Charting dashboard as primary experience.
+- Broad BI dashboard exploration as the primary personal metric experience.
 - Topic-owned metric setup or duplicated metric definitions in Topic.
 
 ### Future Considerations
@@ -183,6 +188,17 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 - FR-34: Codex, Merge Portal, and future skills must use the same API/auth path rather than private bypasses.
 - FR-34a: MCP/API exposure should not require a dedicated preview drawer inside the Metric Meta editor. Agent builders should learn exact MCP/API usage from Docs and skill blueprints, while the product UI maintains Access Keys and Metric ACLs.
 
+#### Personal Metric Focus And Question Answering
+
+- FR-35: Metric View should evolve into a `My Metrics`-style focused read layer. The default view should prioritize metrics the current user follows, owns, edits, or recently used, while still allowing search across readable metrics.
+- FR-36: Users must be able to follow or unfollow any metric they can read. Following a metric is a personal preference and must not change Metric Set hierarchy, ACLs, or canonical metric definitions.
+- FR-37: A followed metric card or row should expose the metric name, current display value, value type, freshness/update time, owner or write ACL summary, Domain, definition shortcut, and last update reason when available.
+- FR-38: SPA metric answers must be permission-aware. They may use only metrics readable by the current session or access-key principal and must preserve the same ACL behavior as Metric View and Metrics APIs.
+- FR-39: SPA metric answers must separate facts, observed changes, inference, and missing context. If SQL refresh data, historical trend, source evidence, or business reason is missing, SPA should say what is missing instead of inventing causality.
+- FR-40: SPA should answer these primary metric question scenarios: current status, what changed, why it may have changed, what is risky or abnormal, which metric deserves attention first, what to write in a report, what action/follow-up is suggested, who owns the metric, and how the metric is defined.
+- FR-41: Metric Q&A should cite or link the relevant Metric, Metric Set path, MetricUpdate, Topic/report source, or Audit Log entry when available.
+- FR-42: V0 question answering does not require automated SQL execution, anomaly detection, forecasting, or full BI slicing. Those capabilities may be added later after the metric source of truth and focused watch layer are stable.
+
 ### User Experience
 
 The first screen of Metrics Management must look and behave like an operational product workspace, not documentation.
@@ -190,7 +206,7 @@ The first screen of Metrics Management must look and behave like an operational 
 Primary surfaces:
 
 - `Metric Sets`: default entry; A2 workbench with left Metric Set selector, center L1/L2/L3 tree, and right Metric Meta Drawer.
-- `Metric View`: permission-aware current value reader/editor.
+- `Metric View` / `My Metrics`: permission-aware current value reader/editor, with a personal followed-metric focus as the default read path once follow support exists.
 - `Access Keys`: employee-owned key management for API/agent access.
 - `Audit Log`: update action history for manual, API, MCP, and agent-skill changes.
 - Future `Admin`: shared organization management for product line, Domain, admin, PIC, and role setup.
@@ -284,6 +300,7 @@ API capabilities:
 | Value typing becomes too rigid | Medium | Medium | Store display value and optional raw value; do not force all metrics into numbers. |
 | API key scope is mistaken for full authorization | Medium | High | Enforce key scope plus metric ACL in every API handler. |
 | Metric definitions are copied into Topic/report data | Medium | High | Require references by metric id/key and API read-through. |
+| Personal Metrics drifts into generic dashboarding | Medium | Medium | Default to followed/readable metrics, question answering, report/action support, and links to source updates rather than broad chart exploration. |
 
 ## Timeline & Milestones
 
@@ -316,6 +333,7 @@ API capabilities:
 
 | Version | Date | Author | Changes |
 |---------|------|--------|---------|
+| 1.8 | 2026-05-26 | Codex | Added Personal Metric Focus / My Metrics direction: metric reading should prioritize personally followed metrics, and SPA should answer permission-aware questions about status, changes, risks, report angles, owners, definitions, and next actions without becoming a broad BI dashboard. |
 | 1.7 | 2026-05-26 | Codex | Approved the A2 Tree + Metric Meta Drawer product design: left Metric Set selector, center L1/L2/L3 hierarchy tree, right Metric Meta Drawer, independent Access Keys, separate Metric View, and Audit Log without before/after value display. |
 | 1.6 | 2026-05-25 | Codex | Implemented the SPA renderer workbench boundary and connected UI actor email to Metrics API permission headers so real Metric Set reads/writes follow the same session identity rule as the backend policy. |
 | 1.5 | 2026-05-25 | Codex | Added the approved Metric Set Admin workbench direction: Metrics defaults to a workbench for admins, normal hierarchy UI exposes only L1/L2/L3, Metric Meta excludes current values and Access Key management, and MCP/API uses access-key identity plus Metric people-list permission rather than a UI preview drawer. |

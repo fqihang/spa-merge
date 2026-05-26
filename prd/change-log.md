@@ -2,6 +2,8 @@
 
 ## 2026-05-26
 
+- Added the Personal Metric Focus direction: Metrics should grow a user-facing `My Metrics`/followed-metric read layer after the source-of-truth admin layer, so SPA helps users monitor the metrics they care about without turning the product into a broad BI dashboard.
+- Added Metric Q&A product/prompt requirements: SPA should answer permission-aware questions about followed/readable metrics, including status, changes, plausible reasons, risks, priority, report wording, suggested follow-up, owner, and definition, while separating fact, inference, confidence, and missing context.
 - Reframed Brain Runtime Registry naming: the default user-facing Brain runtime should center on local agent runtimes such as Codex CLI and Claude Code CLI, while the existing OpenAI-compatible provider becomes a `Model API Provider` fallback. `Local SPA Core` is internal orchestration/diagnostics infrastructure and should not be marketed as a selectable runtime or as "DB ownership" in the primary UI.
 - Locked Brain V0 default runtime order as `Codex CLI -> Claude Code CLI -> Model API Provider`, with Codex recommended when safely detected and paired, Claude Code as the explicit local-agent alternative, and Model API Provider as fallback/simple-model execution.
 - Simplified Agent Profile V0: default profile pages should be readable settings/explanation cards, with prompt compiler previews, skill prompt fragments, schema details, and local Skill file editing available only through advanced entry points such as `Open with...` / `Reveal in Finder`; SPA should not build a heavy in-app prompt editor in V0.
