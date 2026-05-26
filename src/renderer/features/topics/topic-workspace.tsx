@@ -370,15 +370,15 @@ function ProjectReportsPanel({
   threads,
   reports,
   reportsLoading,
-  onActionRunsRefresh,
-  onReportsChange
+  onReportsChange,
+  onActionRunsRefresh
 }: {
   project: Project;
   threads: Thread[];
   reports: WeeklyReport[];
   reportsLoading: boolean;
-  onActionRunsRefresh?: () => Promise<void>;
   onReportsChange: Dispatch<SetStateAction<WeeklyReport[]>>;
+  onActionRunsRefresh?: () => Promise<void>;
 }) {
   const [weekStart, setWeekStart] = useState(currentWeekStart());
   const [knowledgeFrom, setKnowledgeFrom] = useState(currentWeekStart());
