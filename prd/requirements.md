@@ -1595,6 +1595,28 @@ Acceptance criteria:
 - Readiness, missing evidence, privacy, route, and template checks should appear only when the user saves/submits/pushes. Do not keep a permanent Review Rail in the normal composer.
 - External signal/report push requires explicit human approval and must preserve provenance and redaction boundaries.
 
+## 2026-05-26 - Doc Import Skill And Document Lead Splitting
+
+- SPA should support an offline document import path that helps users keep their existing document-writing habits while converting useful document content into reviewable work assets.
+- V0 should start with local Word `.docx` import instead of Google Doc live import because Google Doc account, link, and permission handling adds avoidable adoption and implementation risk.
+- Importing a document should create exactly one parent Lead in the Inbox list. It must not immediately flood the Inbox queue with many child Leads.
+- The parent Lead detail page should become a lightweight document decomposition workbench. It shows source summary, parse result, split proposals, actions, and trace.
+- Child candidates from the document are `SplitProposal` records attached to the parent Lead until the user confirms or materializes them.
+- Split proposals may represent progress, problem, risk, idea, badcase, goodcase, metric clue, next plan, insight, or report-source-only material.
+- Each split proposal should show suggested title, summary, suggested target type, suggested Topic, source paragraph references, confidence, and reason.
+- Users can ignore, edit, confirm as Lead, or compile a split proposal into Idea, Badcase, Goodcase, Follow-up, or Insight. Batch confirm and batch compile should require explicit preview/confirmation.
+- Confirming a proposal as a child Lead or compiling it to an artifact must preserve `parent_lead_id`, `split_proposal_id`, source document metadata, and source paragraph/block provenance.
+- Low-confidence proposals should not be selected by default in batch actions.
+- The parent Lead should track which split proposals were proposed, ignored, confirmed as Leads, materialized as artifacts, or superseded, so refresh/retry does not duplicate work.
+- Doc import should be modeled as three Skills rather than one monolithic prompt:
+  - `Document Parse Skill`: converts `.docx` and future formats into a `DocumentTextPacket` with headings, paragraphs, table text, block ids, source positions, and parser warnings.
+  - `Document Split Skill`: uses parsed text plus existing Topics, report templates, artifact taxonomy, Metrics concepts, and Merge Portal concepts to propose split candidates and reasons.
+  - `Inbox Compile / Materialization Skill`: reuses the existing Inbox Compile path to convert selected proposals into formal child Leads or artifacts.
+- Parsing, splitting, and materialization failures must be independently retryable. A parse failure keeps the parent Lead with file metadata; a split failure keeps parsed text and offers retry split; a materialization failure leaves the affected proposal actionable.
+- Future PDF, Markdown, HTML, Google Doc export, and web article support should add parser adapters that emit the same `DocumentTextPacket` contract without changing the parent Lead detail workbench or split proposal model.
+- Doc import must not automatically create Topics, push to Merge Portal, upload source documents, or rewrite the user's original document.
+- See `docs/superpowers/specs/2026-05-26-doc-import-skill-design.md` for the approved design.
+
 ## Open Questions
 
 - Should SPA treat `Capture` as always creating both a memory entry and a lead, or should the user choose the destination?

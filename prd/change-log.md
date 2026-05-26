@@ -7,6 +7,8 @@
 - Preserved the product constraint that raw signals, drafts, proposals, and local SPA private material do not enter Git.
 - Added SPA-side Domain Git repo filtering so local memory sync can include Domain memory, ongoing Topic current memory, and recent report history without a Memory Index API.
 - Added Domain-level knowledge distillation prompt configuration so PICs can tune scan instructions, evidence policy, and output contract, with each new distillation session recording the prompt version used.
+- Approved the Doc Import Skill product direction: V0 starts with offline Word `.docx` import, creates one parent Inbox Lead, shows split proposals inside that parent Lead detail, and lets the user confirm child Leads or compile selected proposals into Idea, Badcase, Goodcase, Follow-up, or Insight with source paragraph provenance.
+- Split document import into three Skill boundaries: `Document Parse Skill` for format extraction into `DocumentTextPacket`, `Document Split Skill` for Topic/template/artifact-aware split proposals, and the existing Inbox Compile / Materialization Skill for user-confirmed child Lead or artifact creation. Future PDF/Markdown/HTML/Google Doc export support should add parser adapters without changing the Inbox detail workbench.
 
 ## 2026-05-25
 

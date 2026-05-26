@@ -231,6 +231,7 @@ Behavior requirements:
 - After successful materialization, the source Lead should be marked `materialized` and removed from the active Inbox queue while remaining available through the artifact's Trace/source panel.
 - Optional secondary suggestions may be returned, but they must not be auto-created.
 - 2026-05-25 uncertainty fallback decision: business/content uncertainty should materialize as `follow_up` with a concise question, warning, and suggested next action. Technical failures such as model unavailable, invalid JSON, missing local asset, image download failure, unsupported vision, or compile runtime errors should keep the item as `lead` with `compile_failed` diagnostics so the user can retry after the system issue is fixed.
+- 2026-05-26 document split input update: Lead Distribution Compile may receive one or more user-selected `SplitProposal` inputs from a parent document Lead. In this case, preserve the parent Lead, split proposal id, source document metadata, and source paragraph/block ids in the created child Lead or artifact. Use user-edited proposal content when present. Do not rerun document parsing or splitting inside this skill.
 
 Target structure requirements:
 
@@ -241,6 +242,38 @@ Target structure requirements:
 - `idea`: title, idea, why it matters, optional next action, optional topic id, source refs, status (`seed`, `exploring`, `accepted`, `archived`). Keep ordinary todos in Follow-up; do not create Topics automatically.
 - `verification` / Insight: title, finding, concise reason, optional topic id, source refs, status (`draft`, `confirmed`, `archived`). Insight should be a lightweight conclusion card. Do not split evidence basis, implication, confidence, open questions, or report angle into separate default fields; compress the useful rationale into `reason` and preserve supporting detail in Trace/source when needed.
 - Artifact output should be optimized for an `Assistant Note Layout`: a short title, a few readable natural-language sections, one optional next action, and source trace. Avoid producing many separate fields that would force the UI into a large form.
+
+### Document Parse Skill
+
+Goal:
+
+- Convert an offline source document into a stable structured text packet for later semantic splitting.
+
+Behavior requirements:
+
+- V0 target format is local `.docx`. Future adapters may support PDF, Markdown, HTML, Google Doc export files, or web articles.
+- Prefer tool-backed parsing for format handling. The model or prompt should not guess content that the parser did not extract.
+- Output a `DocumentTextPacket` containing title, source type, headings, paragraphs, table text, block ids, optional heading levels, optional source positions, and parser warnings.
+- Preserve source metadata such as filename, local file reference when allowed, import time, parser adapter, parse skill version, and extraction limits.
+- Do not classify business meaning, create child Leads, create artifacts, create Topics, or push externally.
+- If parsing is partial, table-heavy, truncated, or failed, surface explicit warnings rather than fabricating clean text.
+
+### Document Split Skill
+
+Goal:
+
+- Turn a parsed document into reviewable split proposals attached to the parent Lead.
+
+Behavior requirements:
+
+- Input should include the `DocumentTextPacket`, parent Lead metadata, existing Topics/subtopics, report templates, artifact taxonomy, Metrics concepts, Merge Portal concepts, and user instructions when available.
+- Identify passages that may be useful as progress, problem, risk, idea, badcase, goodcase, metric clue, next plan, insight, or report-source-only material.
+- Output `SplitProposal[]` with title, summary, suggested target type, suggested Topic id when supplied by context, source block ids, confidence, and reason.
+- Topic suggestions may only reference existing Topics supplied by SPA. Do not create or invent new Topics.
+- Suggested target type is advisory. Do not create Leads or artifacts until the user confirms or compiles a proposal.
+- Separate document facts from inference in the proposal reason. If the document does not provide enough evidence, lower confidence or mark it report-source-only.
+- Keep proposals concise enough for Inbox detail review. Avoid splitting every paragraph; prefer high-signal work assets.
+- Low-confidence proposals should be marked clearly so batch actions can leave them unselected by default.
 
 ### Clipboard Judge
 
