@@ -1,5 +1,9 @@
 # PRD Change Log
 
+## 2026-05-26
+
+- Designed the Topic Domain knowledge repo direction: Merge Portal DB remains the workflow state source while one Git repo per Domain stores only published weekly reports and reviewed Topic/Domain memory. Weekly report publish enqueues asynchronous Git submit tasks, signals/drafts/proposals do not enter Git, Knowledge Distillation is manually triggered by Topic PICs after publish, Domain PIC gets a Knowledge Audit page with 30-day stale Topic warnings, and SPA syncs Domain repo files directly with simple directory filtering instead of a Memory Index API.
+
 ## 2026-05-25
 
 - Wrote the Topic Page workflow design: Topic work splits into `My Work` and `Topic Review`; Portal-visible submissions are lightweight proposals; members can peer-feedback same-Topic work by default; `ack`, `interesting`, and offline-discussion needs are feedback types rather than source states; report edits favor agent-assisted revisions; merge creates usage/provenance links instead of mutating source contribution state.

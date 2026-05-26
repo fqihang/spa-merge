@@ -1,6 +1,6 @@
 # SPA Product Requirements
 
-Last updated: 2026-05-25
+Last updated: 2026-05-26
 
 ## Product Summary
 
@@ -1400,6 +1400,14 @@ Acceptance criteria:
 - Same-Topic members can give peer feedback to other contributors by default. Peer feedback is topic-visible and pullable by the source contributor's SPA. Feedback types should include `comment`, `ack`, `interesting`, `need_more_offline_discussion`, `request_change`, `merged_into_draft`, and `merged_up_notice`.
 - Source owners may revise their own submitted proposals through revisions. Report revision should primarily use a `talk to agent` / agent-assisted editing flow; text signals can be directly edited; image, screenshot, HTML, or other hard-to-edit signal artifacts should use comments or clarification feedback instead of direct source mutation.
 - Signal kinds should be registry-driven and extensible. Adding or changing kinds such as idea, badcase, goodcase, key finding, solution, or gap should update registry/filter/copy behavior without changing the merge, revision, usage-link, or feedback architecture.
+- 2026-05-26 Topic Domain knowledge repo direction: each Domain should own one Git-backed knowledge repository for published Topic product knowledge. Merge Portal DB remains the workflow/state source for reports, signals, feedback, proposals, drafts, review decisions, and audit records; the Domain Git repo stores only approved weekly reports and reviewed knowledge artifacts. The repo is not a raw work dump and must not contain unapproved drafts, raw signals, private SPA material, or broader code assets.
+- Domain knowledge repo structure should be Topic-first. The repo root has `index.md`; `domain-memory/` stores Domain-level approved memory; `topics/<topic>/current/` stores latest Topic memory; `topics/<topic>/history/<period>/` stores weekly report artifacts; `weekly-index/<period>.md` indexes Domain weekly output; and `archive/<year>/` stores older time-based history. Product line access is controlled by GitLab repo permissions rather than a new Merge Portal file-level permission model.
+- Weekly report publish should enqueue an asynchronous Git submit task that writes `report.md`, `report-manifest.json`, and weekly index updates to the Domain repo. Git commit success is not part of the foreground publish success path. Drafts, proposals, raw pushes, and signals stay in Portal DB/SPA and do not enter Git.
+- Git submit tasks should be visible in Audit Log with status `queued`, `running`, `success`, or `failed`, target paths, commit hash, source object id, requested actor, and error details. Failed tasks can be retried. Rollback V0 should stay simple: PICs correct content by publishing a new version or overwriting current memory, while Git history and audit log provide traceability.
+- Knowledge distillation should be manually triggered by Topic PICs, not run by scheduled AI scans. After a report is published, Merge Portal should show a light prompt to start knowledge distillation. Only after the PIC starts a session should AI scan reports, signals, feedback, usage links, and existing current memory to generate knowledge experience cards with evidence refs, confidence, reusable lesson, conflicts/open questions, and suggested target path.
+- Topic PICs can edit, merge, reject, approve, or nominate knowledge experience cards. Approved Topic memory enqueues a Git submit task into the Topic current memory path. Domain memory candidates require Domain PIC review before entering `domain-memory/`.
+- Domain PIC should have a Knowledge Audit page showing distillation history, Domain memory candidate review, related Git submit tasks, and a warning icon/tip for ongoing Topics that have no knowledge distillation in more than 30 days. The product should not automate the offline reminder workflow between Domain PIC and Topic PIC in V0.
+- SPA synchronization should be simple file sync from the Domain Git repo with directory filtering, not a Memory Index API. SPA should include `domain-memory/`, ongoing Topic `current/`, recent Topic history, and optionally recent `weekly-index/`, while excluding `archive/`, inactive/completed Topic directories, and older history outside the retention window. Synced local memory should preserve provenance such as repo URL, commit, file path, product line, Domain, Topic, and synced time.
 - V0 must preserve a clear privacy boundary: raw personal Leads, private notes, chat transcripts, and unapproved Project artifacts stay local by default.
 
 Reference:
