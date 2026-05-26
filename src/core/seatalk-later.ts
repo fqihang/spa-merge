@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type {
+  CaptureEventInput,
   Lead,
   SeaTalkLaterIntegrationConfig,
   SeaTalkLaterIntegrationStatus,
@@ -63,7 +64,7 @@ interface SeaTalkMessageDetail {
   found?: boolean;
 }
 
-interface SeaTalkLaterPayload {
+export interface SeaTalkLaterPayload {
   event: "seatalk.later.added";
   detectedAt: string;
   later: {
@@ -167,6 +168,14 @@ export class SeaTalkLaterIntegrationWorker {
       running: this.running,
       polling: this.polling,
       detected: fs.existsSync(sourcePath),
+      self_chat_enabled: config.self_chat_enabled,
+      self_chat_configured: Boolean(config.self_chat_enabled && config.self_chat_conversation_id?.trim()),
+      self_chat_conversation_id: config.self_chat_conversation_id,
+      self_chat_conversation_name: config.self_chat_conversation_name,
+      self_chat_user_id: config.self_chat_user_id,
+      self_chat_user_email: config.self_chat_user_email,
+      self_chat_last_event_at: config.self_chat_last_event_at,
+      self_chat_last_error: config.self_chat_last_error,
       source_path: sourcePath,
       helper_detected: helperDetected,
       seatalk_app_detected: seatalkAppDetected,
@@ -431,31 +440,7 @@ export class SeaTalkLaterIntegrationWorker {
 
   private async routePayload(dedupeKey: string, payload: SeaTalkLaterPayload): Promise<{ lead?: Lead; created: boolean; updated: boolean }> {
     const existing = this.store.getInboundMessageByDedupeKey(dedupeKey);
-    const result = await this.capture.ingestEvent({
-      received_at: payload.message?.sentAt ?? payload.detectedAt,
-      source_type: "im:seatalk-later",
-      source_id: payload.later.messageId,
-      sender: payload.sender.name,
-      body: formatLeadBody(payload),
-      raw_payload: payload as unknown as Record<string, unknown>,
-      dedupe_key: dedupeKey,
-      source_ref: {
-        provider: "seatalk",
-        conversation_id: payload.chat.id,
-        conversation_name: payload.chat.name,
-        sender_id: payload.sender.id,
-        sender_name: payload.sender.name,
-        message_id: payload.later.messageId,
-        timestamp: payload.message?.sentAt ?? payload.detectedAt,
-        raw_ids: {
-          chat_type: payload.later.chatType,
-          root_message_id: payload.later.rootMessageId ?? "",
-          sequence: payload.later.sequence ?? "",
-          later_version: payload.later.version ?? ""
-        }
-      },
-      route: { route_mode: "capture" }
-    });
+    const result = await this.capture.ingestEvent(buildSeaTalkLaterCaptureEvent(dedupeKey, payload));
 
     if (existing && result.lead && payload.message) {
       const nextRawContent = formatLeadBody(payload);
@@ -477,6 +462,38 @@ export class SeaTalkLaterIntegrationWorker {
     }
     return { lead: result.lead, created: Boolean(result.created && result.lead), updated: false };
   }
+}
+
+export function buildSeaTalkLaterCaptureEvent(dedupeKey: string, payload: SeaTalkLaterPayload): CaptureEventInput {
+  return {
+    received_at: payload.message?.sentAt ?? payload.detectedAt,
+    source_type: "im:seatalk",
+    source_id: payload.later.messageId,
+    sender: payload.sender.name,
+    body: formatLeadBody(payload),
+    raw_payload: {
+      ...(payload as unknown as Record<string, unknown>),
+      source_kind: "seatalk_later",
+      warnings: payload.message ? [] : ["seatalk_later_ref_only_body"]
+    },
+    dedupe_key: dedupeKey,
+    source_ref: {
+      provider: "seatalk",
+      conversation_id: payload.chat.id,
+      conversation_name: payload.chat.name,
+      sender_id: payload.sender.id,
+      sender_name: payload.sender.name,
+      message_id: payload.later.messageId,
+      timestamp: payload.message?.sentAt ?? payload.detectedAt,
+      raw_ids: {
+        chat_type: payload.later.chatType,
+        root_message_id: payload.later.rootMessageId ?? "",
+        sequence: payload.later.sequence ?? "",
+        later_version: payload.later.version ?? ""
+      }
+    },
+    route: { route_mode: "capture" }
+  };
 }
 
 function getIndexedDbSourcePath(config: Pick<SeaTalkLaterIntegrationConfig, "seatalk_dir">): string {

@@ -4,6 +4,7 @@ import type {
   InboundAttachment,
   InboundRouteMode,
   Lead,
+  SeaTalkLaterIntegrationConfig,
   SeaTalkMessageIntakeResult,
   SeaTalkSubscription,
   SeaTalkSubscriptionKind
@@ -66,11 +67,80 @@ export class SeaTalkConnector {
   ) {}
 
   async ingestGroupMessage(input: SeaTalkMessageEnvelope, providedSecret?: string): Promise<SeaTalkMessageIntakeResult> {
-    return this.ingestSubscribedMessage("group", input, providedSecret);
+    const subscription = this.findSubscription("group", input);
+    if (!subscription) {
+      return { ok: false, error: "seatalk_subscription_not_found", skipped: true };
+    }
+
+    const secret = providedSecret?.trim() || input.secret?.trim();
+    if (subscription.secret && subscription.secret !== secret) {
+      this.store.recordSeaTalkSubscriptionEvent(subscription.id, { last_error: "seatalk_subscription_secret_mismatch" });
+      return { ok: false, subscription, error: "seatalk_subscription_secret_mismatch", skipped: true };
+    }
+
+    const updated = this.store.recordSeaTalkSubscriptionEvent(subscription.id, {
+      last_event_at: input.received_at ?? input.message?.timestamp ?? new Date().toISOString(),
+      last_error: undefined
+    });
+    return {
+      ok: true,
+      subscription: updated ?? subscription,
+      skipped: true,
+      error: "seatalk_group_raw_inbox_out_of_scope"
+    };
   }
 
   async ingestBotMessage(input: SeaTalkMessageEnvelope, providedSecret?: string): Promise<SeaTalkMessageIntakeResult> {
-    return this.ingestSubscribedMessage("bot", input, providedSecret);
+    const subscription = this.findSubscription("bot", input);
+    if (!subscription) {
+      return { ok: false, error: "seatalk_subscription_not_found", skipped: true };
+    }
+
+    const secret = providedSecret?.trim() || input.secret?.trim();
+    if (subscription.secret && subscription.secret !== secret) {
+      this.store.recordSeaTalkSubscriptionEvent(subscription.id, { last_error: "seatalk_subscription_secret_mismatch" });
+      return { ok: false, subscription, error: "seatalk_subscription_secret_mismatch", skipped: true };
+    }
+
+    const updated = this.store.recordSeaTalkSubscriptionEvent(subscription.id, {
+      last_event_at: input.received_at ?? input.message?.timestamp ?? new Date().toISOString(),
+      last_error: undefined
+    });
+    return {
+      ok: true,
+      subscription: updated ?? subscription,
+      skipped: true,
+      error: "seatalk_bot_inbox_out_of_scope"
+    };
+  }
+
+  async ingestSelfChatMessage(input: SeaTalkMessageEnvelope): Promise<SeaTalkMessageIntakeResult> {
+    const config = this.store.getSeaTalkLaterIntegrationInternalConfig();
+    const conversationId = normalize(input.conversation?.id);
+    if (!config.self_chat_enabled || !config.self_chat_conversation_id || conversationId !== config.self_chat_conversation_id) {
+      return { ok: true, skipped: true, error: "seatalk_self_chat_not_configured_for_message" };
+    }
+
+    const body = normalizeSelfChatBody(input.body ?? input.message?.text ?? "");
+    if (!body && !input.attachments?.length) {
+      this.store.recordSeaTalkSelfChatEvent({ last_error: "seatalk_message_empty" });
+      return { ok: false, error: "seatalk_message_empty", skipped: true };
+    }
+
+    const event = buildSelfChatCaptureEvent(config, input, body);
+    const routed = await this.capture.ingestEvent(event);
+    this.store.recordSeaTalkSelfChatEvent({
+      last_event_at: event.received_at ?? new Date().toISOString(),
+      last_error: undefined
+    });
+    return {
+      ok: true,
+      inbound: routed.inbound,
+      lead: routed.lead as Lead | undefined,
+      created: routed.created,
+      routed: routed.routed,
+      route_outcome: routed.inbound.route_outcome
+    };
   }
 
   private async ingestSubscribedMessage(
@@ -129,6 +199,69 @@ export class SeaTalkConnector {
       return Boolean(conversationId && subscription.conversation_id === conversationId);
     });
   }
+}
+
+function buildSelfChatCaptureEvent(
+  config: SeaTalkLaterIntegrationConfig,
+  input: SeaTalkMessageEnvelope,
+  body: string
+): CaptureEventInput {
+  const workspaceId = normalize(input.workspace_id ?? input.tenant_id);
+  const conversationId = normalize(input.conversation?.id ?? config.self_chat_conversation_id);
+  const messageId = normalize(input.message?.id ?? input.source_id);
+  const receivedAt = normalize(input.received_at ?? input.message?.timestamp);
+  const sourceId = messageId || conversationId || "self-chat";
+  const dedupeKey =
+    normalize(input.dedupe_key) ||
+    [
+      "seatalk",
+      "self-chat",
+      workspaceId || "workspace",
+      conversationId || "conversation",
+      messageId || stableMessageFallback(receivedAt, body)
+    ].join(":");
+
+  return {
+    source_type: "im:seatalk",
+    source_id: sourceId,
+    input_mode: "pull_scan",
+    sender: formatSender(input) ?? config.self_chat_user_email ?? config.self_chat_user_id,
+    received_at: receivedAt,
+    body,
+    attachments: input.attachments ?? [],
+    dedupe_key: dedupeKey,
+    source_ref: {
+      provider: "seatalk",
+      workspace_id: workspaceId,
+      conversation_id: conversationId,
+      conversation_name: input.conversation?.name ?? config.self_chat_conversation_name,
+      sender_id: input.sender?.id ?? config.self_chat_user_id,
+      sender_name: input.sender_name ?? input.sender?.display_name ?? input.sender?.name ?? input.sender?.username,
+      message_id: messageId,
+      timestamp: receivedAt,
+      url: input.message?.url ?? input.conversation?.url,
+      raw_ids: {
+        self_chat_user_id: config.self_chat_user_id ?? "",
+        self_chat_user_email: config.self_chat_user_email ?? ""
+      }
+    },
+    route: {
+      route_mode: input.route_mode ?? "capture",
+      project: input.project,
+      topics: input.topics
+    },
+    raw_payload: {
+      provider: "seatalk",
+      source_kind: "seatalk_self_chat",
+      capture_mode: "self_chat",
+      workspace_id: workspaceId,
+      conversation: input.conversation,
+      sender: input.sender,
+      message: input.message,
+      raw_payload: input.raw_payload ?? {},
+      seatalk_connector_version: "seatalk-self-chat-v1"
+    }
+  };
 }
 
 function buildCaptureEvent(
@@ -229,6 +362,10 @@ function formatSender(input: SeaTalkMessageEnvelope): string | undefined {
 
 function normalizeBody(value: string): string {
   return value.trim().replace(/^\/lead(?:\s+|$)/i, "").trim();
+}
+
+function normalizeSelfChatBody(value: string): string {
+  return value.trim();
 }
 
 function normalize(value?: string): string | undefined {

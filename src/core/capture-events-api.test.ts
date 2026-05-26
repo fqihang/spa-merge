@@ -62,4 +62,42 @@ describe("POST /capture/events", () => {
     });
     expect(store.listLeads()).toHaveLength(1);
   });
+
+  it("rejects raw SeaTalk capture events outside approved connectors", async () => {
+    const { baseUrl, store } = makeApi();
+
+    const response = await fetch(`${baseUrl}/capture/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        source_type: "im:seatalk",
+        source_id: "raw-seatalk",
+        sender: "SeaTalk",
+        body: "raw group message",
+        route: { route_mode: "capture" }
+      })
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "seatalk_capture_requires_intentional_source" });
+    expect(store.listLeads()).toHaveLength(0);
+  });
+
+  it("rejects generic office-im SeaTalk messages so they cannot bypass the dedicated connector", async () => {
+    const { baseUrl, store } = makeApi();
+
+    const response = await fetch(`${baseUrl}/integrations/office-im/messages`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        provider: "seatalk",
+        conversation: { id: "group-1", name: "Raw Group" },
+        message: { id: "m-1", text: "raw seatalk group message" }
+      })
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "seatalk_capture_requires_intentional_source" });
+    expect(store.listLeads()).toHaveLength(0);
+  });
 });

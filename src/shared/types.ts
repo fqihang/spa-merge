@@ -1414,6 +1414,13 @@ export interface SeaTalkLaterIntegrationConfig {
   poll_interval_ms: number;
   import_existing: boolean;
   allow_ref_only_leads: boolean;
+  self_chat_enabled: boolean;
+  self_chat_conversation_id?: string;
+  self_chat_conversation_name?: string;
+  self_chat_user_id?: string;
+  self_chat_user_email?: string;
+  self_chat_last_event_at?: string;
+  self_chat_last_error?: string;
   initialized_at?: string;
   last_sync_at?: string;
   last_success_at?: string;
@@ -1439,6 +1446,11 @@ export interface SeaTalkLaterIntegrationPatch {
   poll_interval_ms?: number;
   import_existing?: boolean;
   allow_ref_only_leads?: boolean;
+  self_chat_enabled?: boolean;
+  self_chat_conversation_id?: string;
+  self_chat_conversation_name?: string;
+  self_chat_user_id?: string;
+  self_chat_user_email?: string;
 }
 
 export interface SeaTalkLaterIntegrationStatus {
@@ -1447,6 +1459,14 @@ export interface SeaTalkLaterIntegrationStatus {
   running: boolean;
   polling: boolean;
   detected: boolean;
+  self_chat_enabled: boolean;
+  self_chat_configured: boolean;
+  self_chat_conversation_id?: string;
+  self_chat_conversation_name?: string;
+  self_chat_user_id?: string;
+  self_chat_user_email?: string;
+  self_chat_last_event_at?: string;
+  self_chat_last_error?: string;
   source_path?: string;
   helper_detected: boolean;
   seatalk_app_detected: boolean;

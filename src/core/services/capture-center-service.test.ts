@@ -44,4 +44,22 @@ describe("buildCaptureCenterSummary", () => {
     });
     expect(summary.recent_runs).toHaveLength(1);
   });
+
+  it("marks SeaTalk ready when self-chat capture is configured", () => {
+    const store = makeStore();
+    store.updateSeaTalkLaterIntegrationConfig({
+      self_chat_enabled: true,
+      self_chat_conversation_id: "self-1"
+    });
+    store.recordSeaTalkSelfChatEvent({ last_event_at: "2026-05-26T12:00:00.000Z" });
+
+    const summary = buildCaptureCenterSummary(store);
+
+    expect(summary.sources.find((source) => source.id === "seatalk")).toMatchObject({
+      status: "ready",
+      enabled: true,
+      configured: true,
+      last_run_at: "2026-05-26T12:00:00.000Z"
+    });
+  });
 });

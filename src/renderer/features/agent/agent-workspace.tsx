@@ -16,7 +16,8 @@ import {
   Send,
   ShieldCheck,
   Sparkles,
-  Trash2
+  Trash2,
+  UserRound
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -90,7 +91,7 @@ const agentChatHistoryKey = "spa.agent.chat.history.v1";
 const agentChatHistoryLimit = 200;
 const chatContextMessageLimit = 20;
 type IntegrationTabKey = "obsidian" | "telegram" | "seatalk" | "qq-bot" | "codex" | "claude-code" | "merge-portal" | "admin-portal";
-type SeaTalkMode = "later" | "groups" | "bots";
+type SeaTalkMode = "later" | "self-chat" | "groups" | "bots";
 
 interface SeaTalkSubscriptionDraft {
   enabled: boolean;
@@ -939,12 +940,25 @@ function IntegrationsPanel({
         sqlite_helper_path: seatalkLaterConfig.sqlite_helper_path,
         poll_interval_ms: seatalkLaterConfig.poll_interval_ms,
         import_existing: seatalkLaterConfig.import_existing,
-        allow_ref_only_leads: seatalkLaterConfig.allow_ref_only_leads
+        allow_ref_only_leads: seatalkLaterConfig.allow_ref_only_leads,
+        self_chat_enabled: seatalkLaterConfig.self_chat_enabled,
+        self_chat_conversation_id: seatalkLaterConfig.self_chat_conversation_id,
+        self_chat_conversation_name: seatalkLaterConfig.self_chat_conversation_name,
+        self_chat_user_id: seatalkLaterConfig.self_chat_user_id,
+        self_chat_user_email: seatalkLaterConfig.self_chat_user_email
       });
       const status = await loadSeaTalkLaterStatus();
       setSeaTalkLaterConfig(updated);
       setSeaTalkLaterStatus(status);
-      setMessage(updated.enabled ? "SeaTalk Later sync saved and polling hourly." : "SeaTalk Later sync saved.");
+      if (seatalkMode === "self-chat") {
+        setMessage(
+          updated.self_chat_enabled && updated.self_chat_conversation_id
+            ? "SeaTalk Self Chat saved. New messages from that conversation can enter Inbox as SeaTalk Leads."
+            : "SeaTalk Self Chat saved."
+        );
+      } else {
+        setMessage(updated.enabled ? "SeaTalk Later sync saved and polling hourly." : "SeaTalk Later sync saved.");
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "SeaTalk Later save failed.");
     } finally {
@@ -1163,6 +1177,7 @@ function IntegrationsPanel({
     }
     if (key === "seatalk") {
       if (seatalkLaterStatus?.running) return "Polling";
+      if (seatalkLaterConfig?.self_chat_enabled && seatalkLaterConfig.self_chat_conversation_id?.trim()) return "Ready";
       if (seatalkSubscriptions.some((subscription) => subscription.enabled)) return "Ready";
       if (seatalkLaterStatus?.detected) return "Ready";
       return "Setup";
@@ -1180,6 +1195,8 @@ function IntegrationsPanel({
   const activeSeaTalkGroupCount = seatalkGroupSubscriptions.filter((subscription) => subscription.enabled).length;
   const activeSeaTalkBotCount = seatalkBotSubscriptions.filter((subscription) => subscription.enabled).length;
   const seatalkLaterState = seatalkLaterStatus?.running ? "Polling" : seatalkLaterStatus?.detected ? "Ready" : "Setup";
+  const seatalkSelfChatConfigured = Boolean(seatalkLaterConfig?.self_chat_enabled && seatalkLaterConfig.self_chat_conversation_id?.trim());
+  const seatalkSelfChatState = seatalkLaterStatus?.self_chat_last_error ? "Warning" : seatalkSelfChatConfigured ? "Ready" : "Setup";
 
   return (
     <div className="brain-panel integrations-panel">
@@ -1713,17 +1730,19 @@ function IntegrationsPanel({
                   <span className="type-pill type-evidence">Office IM</span>
                   <h2>SeaTalk</h2>
                 </div>
-                {seatalkMode === "later" ? (
+                {seatalkMode === "later" || seatalkMode === "self-chat" ? (
                   <div className="detail-actions">
-                    <button
-                      className="mini-button"
-                      disabled={isPending("seatalk-sync") || !seatalkLaterConfig}
-                      type="button"
-                      onClick={() => void syncSeaTalkLater()}
-                    >
-                      {isPending("seatalk-sync") ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
-                      <span>Sync</span>
-                    </button>
+                    {seatalkMode === "later" ? (
+                      <button
+                        className="mini-button"
+                        disabled={isPending("seatalk-sync") || !seatalkLaterConfig}
+                        type="button"
+                        onClick={() => void syncSeaTalkLater()}
+                      >
+                        {isPending("seatalk-sync") ? <Loader2 size={16} className="spin" /> : <RefreshCw size={16} />}
+                        <span>Sync</span>
+                      </button>
+                    ) : null}
                     <button
                       className="primary-button"
                       disabled={isPending("seatalk-save") || !seatalkLaterConfig}
@@ -1746,6 +1765,15 @@ function IntegrationsPanel({
                   state={seatalkLaterState}
                   title="Later"
                   onClick={() => setSeaTalkMode("later")}
+                />
+                <SeaTalkIntakeCard
+                  active={seatalkMode === "self-chat"}
+                  count={seatalkSelfChatConfigured ? 1 : 0}
+                  countLabel={seatalkLaterConfig?.self_chat_conversation_name || seatalkLaterConfig?.self_chat_conversation_id || "Not configured"}
+                  icon={UserRound}
+                  state={seatalkSelfChatState}
+                  title="Self Chat"
+                  onClick={() => setSeaTalkMode("self-chat")}
                 />
                 <SeaTalkIntakeCard
                   active={seatalkMode === "groups"}
@@ -1861,6 +1889,67 @@ function IntegrationsPanel({
                 </>
               ) : seatalkMode === "later" ? (
                 <div className="empty-inline">Loading SeaTalk Later integration</div>
+              ) : null}
+
+              {seatalkMode === "self-chat" && seatalkLaterConfig ? (
+                <>
+                  <p className="section-subtitle">
+                    Configure the one SeaTalk conversation that represents messages you intentionally send to yourself. Captured items enter Inbox as ordinary SeaTalk Leads.
+                  </p>
+                  <div className="field-grid telegram-config-grid">
+                    <label>
+                      <span>Self Chat Conversation ID</span>
+                      <input
+                        value={seatalkLaterConfig.self_chat_conversation_id ?? ""}
+                        onChange={(event) => patchSeaTalkLaterConfig({ self_chat_conversation_id: event.target.value })}
+                        placeholder="SeaTalk self conversation id"
+                      />
+                    </label>
+                    <label>
+                      <span>Display Name</span>
+                      <input
+                        value={seatalkLaterConfig.self_chat_conversation_name ?? ""}
+                        onChange={(event) => patchSeaTalkLaterConfig({ self_chat_conversation_name: event.target.value })}
+                        placeholder="Saved to myself"
+                      />
+                    </label>
+                    <label>
+                      <span>SeaTalk User ID</span>
+                      <input
+                        value={seatalkLaterConfig.self_chat_user_id ?? ""}
+                        onChange={(event) => patchSeaTalkLaterConfig({ self_chat_user_id: event.target.value })}
+                        placeholder="Optional user id"
+                      />
+                    </label>
+                    <label>
+                      <span>User Email</span>
+                      <input
+                        value={seatalkLaterConfig.self_chat_user_email ?? ""}
+                        onChange={(event) => patchSeaTalkLaterConfig({ self_chat_user_email: event.target.value })}
+                        placeholder="name@shopee.com"
+                      />
+                    </label>
+                    <div className="telegram-toggle-row">
+                      <label className="checkbox-field">
+                        <input
+                          type="checkbox"
+                          checked={seatalkLaterConfig.self_chat_enabled}
+                          onChange={(event) => patchSeaTalkLaterConfig({ self_chat_enabled: event.target.checked })}
+                        />
+                        <span>Enabled</span>
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="telegram-status-grid">
+                    <span>{seatalkSelfChatConfigured ? "Self Chat configured" : "Waiting for conversation id"}</span>
+                    <span>{seatalkLaterStatus?.self_chat_last_event_at ? `Last event ${formatShortDate(seatalkLaterStatus.self_chat_last_event_at)}` : "No events yet"}</span>
+                    <span>{seatalkLaterStatus?.self_chat_user_email ?? seatalkLaterConfig.self_chat_user_email ?? "No email set"}</span>
+                    {seatalkLaterStatus?.self_chat_last_error ? <span className="status-warning">{seatalkLaterStatus.self_chat_last_error}</span> : null}
+                  </div>
+                </>
+              ) : seatalkMode === "self-chat" ? (
+                <div className="empty-inline">Loading SeaTalk Self Chat integration</div>
               ) : null}
 
               {seatalkMode === "groups" ? (

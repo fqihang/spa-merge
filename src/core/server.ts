@@ -921,7 +921,12 @@ const seatalkLaterConfigPatchSchema = z
     sqlite_helper_path: z.string().optional(),
     poll_interval_ms: z.coerce.number().int().min(15 * 60_000).max(24 * 60 * 60_000).optional(),
     import_existing: z.boolean().optional(),
-    allow_ref_only_leads: z.boolean().optional()
+    allow_ref_only_leads: z.boolean().optional(),
+    self_chat_enabled: z.boolean().optional(),
+    self_chat_conversation_id: z.string().optional(),
+    self_chat_conversation_name: z.string().optional(),
+    self_chat_user_id: z.string().optional(),
+    self_chat_user_email: z.string().optional()
   })
   .strict();
 
@@ -1524,6 +1529,16 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = seatalkMessageSchema.parse(request.body);
       const result = await seatalk.ingestGroupMessage(input, readSeaTalkRequestSecret(request));
+      writeSeaTalkIntakeResponse(response, result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/seatalk/self-chat/messages", async (request, response, next) => {
+    try {
+      const input = seatalkMessageSchema.parse(request.body);
+      const result = await seatalk.ingestSelfChatMessage(input);
       writeSeaTalkIntakeResponse(response, result);
     } catch (error) {
       next(error);
@@ -2147,6 +2162,10 @@ export function createServer(store = new MemoryStore()) {
   app.post("/capture/events", async (request, response, next) => {
     try {
       const input = captureEventSchema.parse(request.body) as CaptureEventInput;
+      if (isUnapprovedSeaTalkCaptureEvent(input)) {
+        response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
+        return;
+      }
       const result = await capture.ingestEvent(input);
       response.status(result.created ? 201 : 200).json(result);
     } catch (error) {
@@ -2166,6 +2185,10 @@ export function createServer(store = new MemoryStore()) {
   app.post("/integrations/office-im/messages", async (request, response, next) => {
     try {
       const input = officeImMessageIntakeSchema.parse(request.body);
+      if (normalizeOfficeImProvider(input.provider) === "seatalk") {
+        response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
+        return;
+      }
       const result = await capture.ingestEvent(normalizeOfficeImMessageIntake(input));
       response.status(result.created ? 201 : 200).json(result);
     } catch (error) {
@@ -3131,6 +3154,21 @@ function normalizeOfficeImMessageIntake(input: z.infer<typeof officeImMessageInt
       raw_payload: input.raw_payload ?? {}
     }
   };
+}
+
+function isUnapprovedSeaTalkCaptureEvent(input: CaptureEventInput): boolean {
+  if (!isSeaTalkSourceType(input.source_type)) return false;
+  const sourceKind = typeof input.raw_payload?.source_kind === "string" ? input.raw_payload.source_kind : undefined;
+  return sourceKind !== "seatalk_later" && sourceKind !== "seatalk_self_chat";
+}
+
+function isSeaTalkSourceType(sourceType: string): boolean {
+  const normalized = sourceType
+    .trim()
+    .toLocaleLowerCase()
+    .replace(/^inbound:/, "")
+    .replace(/^im:/, "");
+  return normalized === "seatalk";
 }
 
 function normalizeOfficeImProvider(value: string): string {

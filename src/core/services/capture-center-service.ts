@@ -7,6 +7,10 @@ export function buildCaptureCenterSummary(store: MemoryStore): CaptureCenterSumm
   const seatalkLater = store.getSeaTalkLaterIntegrationConfig();
   const seatalkGroups = store.listSeaTalkSubscriptions("group");
   const seatalkGroupsEnabled = seatalkGroups.some((group) => group.enabled);
+  const seatalkSelfChatReady = Boolean(seatalkLater.self_chat_enabled && seatalkLater.self_chat_conversation_id);
+  const seatalkEnabled = seatalkLater.enabled || seatalkGroupsEnabled || seatalkSelfChatReady;
+  const seatalkConfigured = Boolean(seatalkLater.seatalk_dir || seatalkGroups.length > 0 || seatalkSelfChatReady);
+  const seatalkLastError = seatalkLater.last_error ?? seatalkLater.self_chat_last_error;
 
   const sources: CaptureSourceSummary[] = [
     {
@@ -27,12 +31,12 @@ export function buildCaptureCenterSummary(store: MemoryStore): CaptureCenterSumm
       input_mode: "mixed",
       default_route: "digest_first",
       auto_compile: settings.auto_compile_new_leads,
-      status: seatalkLater.last_error ? "error" : seatalkLater.last_warning ? "warning" : seatalkGroupsEnabled || seatalkLater.enabled ? "ready" : "setup",
-      enabled: seatalkLater.enabled || seatalkGroupsEnabled,
-      configured: Boolean(seatalkLater.seatalk_dir || seatalkGroups.length > 0),
-      last_run_at: seatalkLater.last_sync_at,
-      last_success_at: seatalkLater.last_success_at,
-      last_error: seatalkLater.last_error,
+      status: seatalkLastError ? "error" : seatalkLater.last_warning ? "warning" : seatalkEnabled ? "ready" : "setup",
+      enabled: seatalkEnabled,
+      configured: seatalkConfigured,
+      last_run_at: seatalkLater.last_sync_at ?? seatalkLater.self_chat_last_event_at,
+      last_success_at: seatalkLater.last_success_at ?? seatalkLater.self_chat_last_event_at,
+      last_error: seatalkLastError,
       last_warning: seatalkLater.last_warning,
       recent_created_count: seatalkLater.last_created_count
     },

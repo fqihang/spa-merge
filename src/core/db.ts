@@ -286,6 +286,13 @@ type SeaTalkLaterConfigRow = {
   poll_interval_ms: number;
   import_existing: 0 | 1;
   allow_ref_only_leads: 0 | 1;
+  self_chat_enabled: 0 | 1;
+  self_chat_conversation_id: string | null;
+  self_chat_conversation_name: string | null;
+  self_chat_user_id: string | null;
+  self_chat_user_email: string | null;
+  self_chat_last_event_at: string | null;
+  self_chat_last_error: string | null;
   initialized_at: string | null;
   last_sync_at: string | null;
   last_success_at: string | null;
@@ -2579,10 +2586,11 @@ export class MemoryStore {
     return {
       ...config,
       configured: Boolean(
-        config.seatalk_dir.trim() &&
+        (config.seatalk_dir.trim() &&
           config.chrome_path.trim() &&
           fs.existsSync(path.join(expandHomePath(config.seatalk_dir), "IndexedDB/https_web.haiserve.com_0.indexeddb.leveldb")) &&
-          fs.existsSync(expandHomePath(config.chrome_path))
+          fs.existsSync(expandHomePath(config.chrome_path))) ||
+          (config.self_chat_enabled && config.self_chat_conversation_id)
       )
     };
   }
@@ -2603,7 +2611,12 @@ export class MemoryStore {
       sqlite_helper_path: normalizePathPatch(patch.sqlite_helper_path, existing.sqlite_helper_path),
       poll_interval_ms: clampInteger(patch.poll_interval_ms ?? existing.poll_interval_ms, 15 * 60_000, 24 * 60 * 60_000),
       import_existing: patch.import_existing ?? existing.import_existing,
-      allow_ref_only_leads: patch.allow_ref_only_leads ?? existing.allow_ref_only_leads
+      allow_ref_only_leads: patch.allow_ref_only_leads ?? existing.allow_ref_only_leads,
+      self_chat_enabled: patch.self_chat_enabled ?? existing.self_chat_enabled,
+      self_chat_conversation_id: normalizeOptionalStringPatch(patch.self_chat_conversation_id, existing.self_chat_conversation_id),
+      self_chat_conversation_name: normalizeOptionalStringPatch(patch.self_chat_conversation_name, existing.self_chat_conversation_name),
+      self_chat_user_id: normalizeOptionalStringPatch(patch.self_chat_user_id, existing.self_chat_user_id),
+      self_chat_user_email: normalizeOptionalStringPatch(patch.self_chat_user_email, existing.self_chat_user_email)
     };
 
     this.saveSeaTalkLaterConfig(next, new Date().toISOString());
@@ -2636,6 +2649,19 @@ export class MemoryStore {
         last_created_count: patch.last_created_count ?? config.last_created_count,
         consecutive_failures: patch.consecutive_failures ?? config.consecutive_failures,
         last_source_fingerprint: patch.last_source_fingerprint ?? config.last_source_fingerprint
+      },
+      new Date().toISOString()
+    );
+    return this.getSeaTalkLaterIntegrationConfig();
+  }
+
+  recordSeaTalkSelfChatEvent(patch: { last_event_at?: string; last_error?: string }): SeaTalkLaterIntegrationPublicConfig {
+    const config = this.getSeaTalkLaterIntegrationInternalConfig();
+    this.saveSeaTalkLaterConfig(
+      {
+        ...config,
+        self_chat_last_event_at: patch.last_event_at ?? config.self_chat_last_event_at,
+        self_chat_last_error: patch.last_error
       },
       new Date().toISOString()
     );
@@ -3487,6 +3513,13 @@ export class MemoryStore {
         poll_interval_ms INTEGER NOT NULL DEFAULT 3600000,
         import_existing INTEGER NOT NULL DEFAULT 0,
         allow_ref_only_leads INTEGER NOT NULL DEFAULT 0,
+        self_chat_enabled INTEGER NOT NULL DEFAULT 0,
+        self_chat_conversation_id TEXT,
+        self_chat_conversation_name TEXT,
+        self_chat_user_id TEXT,
+        self_chat_user_email TEXT,
+        self_chat_last_event_at TEXT,
+        self_chat_last_error TEXT,
         initialized_at TEXT,
         last_sync_at TEXT,
         last_success_at TEXT,
@@ -3675,6 +3708,13 @@ export class MemoryStore {
     this.ensureColumn("weekly_reports", "composer_trace_json", "TEXT NOT NULL DEFAULT '{}'");
     this.ensureColumn("project_topic_keys", "push_route_key", "TEXT");
     this.ensureColumn("whiteboards", "folder_path", "TEXT NOT NULL DEFAULT 'Myworks'");
+    this.ensureColumn("seatalk_later_config", "self_chat_enabled", "INTEGER NOT NULL DEFAULT 0");
+    this.ensureColumn("seatalk_later_config", "self_chat_conversation_id", "TEXT");
+    this.ensureColumn("seatalk_later_config", "self_chat_conversation_name", "TEXT");
+    this.ensureColumn("seatalk_later_config", "self_chat_user_id", "TEXT");
+    this.ensureColumn("seatalk_later_config", "self_chat_user_email", "TEXT");
+    this.ensureColumn("seatalk_later_config", "self_chat_last_event_at", "TEXT");
+    this.ensureColumn("seatalk_later_config", "self_chat_last_error", "TEXT");
     this.backfillWeeklyReportColumns();
     this.backfillEntryOccurredAt();
     this.db.exec(`
@@ -3866,12 +3906,16 @@ export class MemoryStore {
         `INSERT INTO seatalk_later_config (
           id, created_at, updated_at, enabled, seatalk_dir, seatalk_app, chrome_path,
           sqlite_helper_path, poll_interval_ms, import_existing, allow_ref_only_leads,
+          self_chat_enabled, self_chat_conversation_id, self_chat_conversation_name,
+          self_chat_user_id, self_chat_user_email, self_chat_last_event_at, self_chat_last_error,
           initialized_at, last_sync_at, last_success_at, last_error, last_warning,
           last_duration_ms, last_refs_count, last_created_count, consecutive_failures,
           last_source_fingerprint
         ) VALUES (
           'default', @created_at, @updated_at, @enabled, @seatalk_dir, @seatalk_app, @chrome_path,
           @sqlite_helper_path, @poll_interval_ms, @import_existing, @allow_ref_only_leads,
+          @self_chat_enabled, @self_chat_conversation_id, @self_chat_conversation_name,
+          @self_chat_user_id, @self_chat_user_email, @self_chat_last_event_at, @self_chat_last_error,
           @initialized_at, @last_sync_at, @last_success_at, @last_error, @last_warning,
           @last_duration_ms, @last_refs_count, @last_created_count, @consecutive_failures,
           @last_source_fingerprint
@@ -3886,6 +3930,13 @@ export class MemoryStore {
           poll_interval_ms = excluded.poll_interval_ms,
           import_existing = excluded.import_existing,
           allow_ref_only_leads = excluded.allow_ref_only_leads,
+          self_chat_enabled = excluded.self_chat_enabled,
+          self_chat_conversation_id = excluded.self_chat_conversation_id,
+          self_chat_conversation_name = excluded.self_chat_conversation_name,
+          self_chat_user_id = excluded.self_chat_user_id,
+          self_chat_user_email = excluded.self_chat_user_email,
+          self_chat_last_event_at = excluded.self_chat_last_event_at,
+          self_chat_last_error = excluded.self_chat_last_error,
           initialized_at = excluded.initialized_at,
           last_sync_at = excluded.last_sync_at,
           last_success_at = excluded.last_success_at,
@@ -3908,6 +3959,13 @@ export class MemoryStore {
         poll_interval_ms: config.poll_interval_ms,
         import_existing: config.import_existing ? 1 : 0,
         allow_ref_only_leads: config.allow_ref_only_leads ? 1 : 0,
+        self_chat_enabled: config.self_chat_enabled ? 1 : 0,
+        self_chat_conversation_id: config.self_chat_conversation_id ?? null,
+        self_chat_conversation_name: config.self_chat_conversation_name ?? null,
+        self_chat_user_id: config.self_chat_user_id ?? null,
+        self_chat_user_email: config.self_chat_user_email ?? null,
+        self_chat_last_event_at: config.self_chat_last_event_at ?? null,
+        self_chat_last_error: config.self_chat_last_error ?? null,
         initialized_at: config.initialized_at ?? null,
         last_sync_at: config.last_sync_at ?? null,
         last_success_at: config.last_success_at ?? null,
@@ -5100,6 +5158,13 @@ function hydrateSeaTalkLaterConfig(row: SeaTalkLaterConfigRow | undefined): SeaT
     poll_interval_ms: clampInteger(row?.poll_interval_ms ?? 60 * 60_000, 15 * 60_000, 24 * 60 * 60_000),
     import_existing: row?.import_existing === undefined ? false : Boolean(row.import_existing),
     allow_ref_only_leads: row?.allow_ref_only_leads === undefined ? false : Boolean(row.allow_ref_only_leads),
+    self_chat_enabled: row?.self_chat_enabled === undefined ? false : Boolean(row.self_chat_enabled),
+    self_chat_conversation_id: row?.self_chat_conversation_id ?? undefined,
+    self_chat_conversation_name: row?.self_chat_conversation_name ?? undefined,
+    self_chat_user_id: row?.self_chat_user_id ?? undefined,
+    self_chat_user_email: row?.self_chat_user_email ?? undefined,
+    self_chat_last_event_at: row?.self_chat_last_event_at ?? undefined,
+    self_chat_last_error: row?.self_chat_last_error ?? undefined,
     initialized_at: row?.initialized_at ?? undefined,
     last_sync_at: row?.last_sync_at ?? undefined,
     last_success_at: row?.last_success_at ?? undefined,

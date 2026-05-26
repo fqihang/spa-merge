@@ -2,6 +2,8 @@
 
 ## 2026-05-26
 
+- Approved the SeaTalk Intentional Inbox Capture design: SeaTalk is a low-noise Inbox source, not a SeaTalk workbench. Only user-marked Later items and SPA-configured self-chat messages enter Inbox in V0; normal mentions, replies, unread messages, and group traffic stay out of SPA lead capture.
+- Locked SeaTalk Inbox behavior to ordinary Lead mechanics: Inbox list shows source `SeaTalk`, internal provenance such as Later/self chat stays in metadata/detail diagnostics, original text/attachments/source are preserved, and downstream interpretation uses the existing Inbox/AI Compile flow without direct self-chat command execution.
 - Designed the Topic Domain knowledge repo direction: Merge Portal DB remains the workflow state source while one Git repo per Domain stores only published weekly reports and reviewed Topic/Domain memory. Weekly report publish enqueues asynchronous Git submit tasks, signals/drafts/proposals do not enter Git, Knowledge Distillation is manually triggered by Topic PICs after publish, Domain PIC gets a Knowledge Audit page with 30-day stale Topic warnings, and SPA syncs Domain repo files directly with simple directory filtering instead of a Memory Index API.
 - Implemented the V0 Domain Knowledge Repo path for Merge Portal: published reports enqueue asynchronous Git submit tasks, Knowledge Audit exposes queue state, Topic PICs manually start knowledge distillation, and Domain PICs can approve Domain memory candidates.
 - Preserved the product constraint that raw signals, drafts, proposals, and local SPA private material do not enter Git.
