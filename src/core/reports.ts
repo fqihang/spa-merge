@@ -1,4 +1,4 @@
-import type { EntryType, MemoryEntry, WeeklyDraft, WeeklyDraftInput, WeeklyTemplate } from "../shared/types";
+import type { EntryType, MemoryEntry, Thread, TopicReportComposerTrace, WeeklyDraft, WeeklyDraftInput, WeeklyTemplate } from "../shared/types";
 import { addDays, fromDateInputValue, toDateInputValue } from "./date";
 import { inferTemplateEntryTypes } from "./weekly";
 
@@ -15,15 +15,23 @@ const typeHeadings: Record<EntryType, string> = {
   note: "补充记录"
 };
 
-export function buildWeeklyDraft(input: WeeklyDraftInput, entries: MemoryEntry[], template?: WeeklyTemplate): WeeklyDraft {
+export function buildWeeklyDraft(input: WeeklyDraftInput, entries: MemoryEntry[], template?: WeeklyTemplate, selectedThreads: Thread[] = []): WeeklyDraft {
   const start = fromDateInputValue(input.weekStart);
   const end = addDays(start, 6);
   const weekStart = toDateInputValue(start);
   const weekEnd = toDateInputValue(end);
   const sourceIds = entries.map((entry) => entry.id);
+  const selectedThreadIds = selectedThreads.map((thread) => thread.id);
+  const focusNotes = input.focus_notes?.trim() ?? "";
+  const focusNotesPushSignal = input.focus_notes_push_signal ?? false;
+  const composerTrace: TopicReportComposerTrace = {
+    ...(input.composer_trace ?? {}),
+    selected_signal_ids: selectedThreadIds,
+    focus_notes_push_signal: focusNotesPushSignal
+  };
 
   if (template) {
-    return buildTemplatedWeeklyDraft(input, entries, template, weekStart, weekEnd, sourceIds);
+    return buildTemplatedWeeklyDraft(input, entries, template, weekStart, weekEnd, sourceIds, selectedThreads, focusNotes, focusNotesPushSignal, composerTrace);
   }
 
   const projects = groupByProject(entries);
@@ -32,7 +40,9 @@ export function buildWeeklyDraft(input: WeeklyDraftInput, entries: MemoryEntry[]
     "",
     "## 本周重点",
     ...buildHighlights(entries),
-    ""
+    "",
+    ...(focusNotes ? ["## Report focus notes", focusNotes, ""] : []),
+    ...buildSelectedSignalSection(selectedThreads)
   ];
 
   for (const [project, projectEntries] of projects) {
@@ -72,7 +82,11 @@ export function buildWeeklyDraft(input: WeeklyDraftInput, entries: MemoryEntry[]
     title: `Weekly ${weekStart}`,
     draft_markdown: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n",
     status: "draft",
-    source_entry_ids: sourceIds
+    source_entry_ids: sourceIds,
+    source_thread_ids: selectedThreadIds,
+    focus_notes: focusNotes,
+    focus_notes_push_signal: focusNotesPushSignal,
+    composer_trace: composerTrace
   };
 }
 
@@ -82,10 +96,18 @@ function buildTemplatedWeeklyDraft(
   template: WeeklyTemplate,
   weekStart: string,
   weekEnd: string,
-  sourceIds: string[]
+  sourceIds: string[],
+  selectedThreads: Thread[],
+  focusNotes: string,
+  focusNotesPushSignal: boolean,
+  composerTrace: TopicReportComposerTrace
 ): WeeklyDraft {
   const templateTitle = template.spa_format.title || template.name;
   const lines: string[] = [`# ${templateTitle} (${weekStart} - ${weekEnd})`, ""];
+  if (focusNotes) {
+    lines.push("## Report focus notes", focusNotes, "");
+  }
+  lines.push(...buildSelectedSignalSection(selectedThreads));
 
   for (const section of template.spa_format.sections) {
     lines.push(`## ${section.title}`);
@@ -120,8 +142,29 @@ function buildTemplatedWeeklyDraft(
     title: `${templateTitle} ${weekStart}`,
     draft_markdown: lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n",
     status: "draft",
-    source_entry_ids: sourceIds
+    source_entry_ids: sourceIds,
+    source_thread_ids: selectedThreads.map((thread) => thread.id),
+    focus_notes: focusNotes,
+    focus_notes_push_signal: focusNotesPushSignal,
+    composer_trace: composerTrace
   };
+}
+
+function buildSelectedSignalSection(threads: Thread[]): string[] {
+  if (threads.length === 0) {
+    return [];
+  }
+  return [
+    "## Selected Topic signals",
+    ...threads.map((thread) => `- [${thread.type}] ${thread.title}: ${formatThreadSummary(thread)}`),
+    ""
+  ];
+}
+
+function formatThreadSummary(thread: Thread): string {
+  return [thread.description, thread.problem, thread.answer, thread.question]
+    .map((value) => value.trim())
+    .find(Boolean) ?? thread.title;
 }
 
 function groupByProject(entries: MemoryEntry[]): Map<string, MemoryEntry[]> {

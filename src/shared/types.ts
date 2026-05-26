@@ -872,6 +872,14 @@ export interface EntryFilters {
   limit?: number;
 }
 
+export interface TopicReportComposerTrace {
+  selected_signal_ids?: string[];
+  focus_notes_push_signal?: boolean;
+  ai_highlight_run_id?: string;
+  ai_highlight_source?: "llm" | "fallback";
+  submit_checks?: Array<{ code: string; level: "warning" | "blocking"; message: string }>;
+}
+
 export interface WeeklyDraftInput {
   weekStart?: string;
   knowledgeFrom?: string;
@@ -879,6 +887,10 @@ export interface WeeklyDraftInput {
   projects?: string[];
   topics?: string[];
   template_id?: string;
+  source_thread_ids?: string[];
+  focus_notes?: string;
+  focus_notes_push_signal?: boolean;
+  composer_trace?: TopicReportComposerTrace;
 }
 
 export interface WeeklyDraft {
@@ -889,6 +901,10 @@ export interface WeeklyDraft {
   draft_markdown: string;
   status: WeeklyReportStatus;
   source_entry_ids: string[];
+  source_thread_ids: string[];
+  focus_notes: string;
+  focus_notes_push_signal: boolean;
+  composer_trace: TopicReportComposerTrace;
 }
 
 export interface WeeklyTemplateSection {

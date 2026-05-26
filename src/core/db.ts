@@ -179,13 +179,16 @@ type WeeklyTemplateRow = Omit<WeeklyTemplate, "source_filename" | "spa_format"> 
 };
 type WeeklyReportRow = Omit<
   WeeklyReport,
-  "template_id" | "project_names" | "topic_names" | "source_entry_ids" | "content_markdown"
+  "template_id" | "project_names" | "topic_names" | "source_entry_ids" | "source_thread_ids" | "content_markdown" | "focus_notes_push_signal" | "composer_trace"
 > & {
   template_id: string | null;
   project_names: string;
   topic_names: string;
   source_entry_ids: string;
+  source_thread_ids: string;
   content_markdown: string;
+  focus_notes_push_signal: 0 | 1;
+  composer_trace_json: string;
 };
 type ProjectAccessTokenRow = Omit<
   ProjectAccessToken,
@@ -1564,7 +1567,10 @@ export class MemoryStore {
     });
 
     const template = input.template_id ? this.getWeeklyTemplate(input.template_id) : undefined;
-    const draft = buildWeeklyDraft(input, entries, template);
+    const selectedThreads = (input.source_thread_ids ?? [])
+      .map((id) => this.getThread(id))
+      .filter((thread): thread is Thread => Boolean(thread));
+    const draft = buildWeeklyDraft(input, entries, template, selectedThreads);
     const id = randomUUID();
     const now = new Date().toISOString();
 
@@ -1572,12 +1578,12 @@ export class MemoryStore {
       .prepare(
         `INSERT INTO weekly_reports (
           id, created_at, updated_at, template_id, week_start, week_end, title, draft_markdown, status,
-          project_names, topic_names, knowledge_from, knowledge_to, source_entry_ids, content_markdown,
-          ai_review_markdown, human_notes
+          project_names, topic_names, knowledge_from, knowledge_to, source_entry_ids, source_thread_ids, content_markdown,
+          ai_review_markdown, human_notes, focus_notes, focus_notes_push_signal, composer_trace_json
         ) VALUES (
           @id, @created_at, @updated_at, @template_id, @week_start, @week_end, @title, @draft_markdown, @status,
-          @project_names, @topic_names, @knowledge_from, @knowledge_to, @source_entry_ids, @content_markdown,
-          @ai_review_markdown, @human_notes
+          @project_names, @topic_names, @knowledge_from, @knowledge_to, @source_entry_ids, @source_thread_ids, @content_markdown,
+          @ai_review_markdown, @human_notes, @focus_notes, @focus_notes_push_signal, @composer_trace_json
         )`
       )
       .run({
@@ -1591,9 +1597,13 @@ export class MemoryStore {
         knowledge_from: toDateInputValue(knowledgeFromDate),
         knowledge_to: toDateInputValue(knowledgeToDate),
         source_entry_ids: JSON.stringify(draft.source_entry_ids),
+        source_thread_ids: JSON.stringify(draft.source_thread_ids),
         content_markdown: draft.draft_markdown,
         ai_review_markdown: "",
-        human_notes: ""
+        human_notes: "",
+        focus_notes: draft.focus_notes,
+        focus_notes_push_signal: draft.focus_notes_push_signal ? 1 : 0,
+        composer_trace_json: JSON.stringify(draft.composer_trace)
       });
 
     return this.getWeeklyReport(id) as WeeklyReport;
@@ -3070,9 +3080,13 @@ export class MemoryStore {
         knowledge_from TEXT NOT NULL DEFAULT '',
         knowledge_to TEXT NOT NULL DEFAULT '',
         source_entry_ids TEXT NOT NULL DEFAULT '[]',
+        source_thread_ids TEXT NOT NULL DEFAULT '[]',
         content_markdown TEXT NOT NULL DEFAULT '',
         ai_review_markdown TEXT NOT NULL DEFAULT '',
-        human_notes TEXT NOT NULL DEFAULT ''
+        human_notes TEXT NOT NULL DEFAULT '',
+        focus_notes TEXT NOT NULL DEFAULT '',
+        focus_notes_push_signal INTEGER NOT NULL DEFAULT 0,
+        composer_trace_json TEXT NOT NULL DEFAULT '{}'
       );
 
       CREATE TABLE IF NOT EXISTS brain_llm_providers (
@@ -3397,9 +3411,13 @@ export class MemoryStore {
     this.ensureColumn("weekly_reports", "topic_names", "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn("weekly_reports", "knowledge_from", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "knowledge_to", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("weekly_reports", "source_thread_ids", "TEXT NOT NULL DEFAULT '[]'");
     this.ensureColumn("weekly_reports", "content_markdown", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "ai_review_markdown", "TEXT NOT NULL DEFAULT ''");
     this.ensureColumn("weekly_reports", "human_notes", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("weekly_reports", "focus_notes", "TEXT NOT NULL DEFAULT ''");
+    this.ensureColumn("weekly_reports", "focus_notes_push_signal", "INTEGER NOT NULL DEFAULT 0");
+    this.ensureColumn("weekly_reports", "composer_trace_json", "TEXT NOT NULL DEFAULT '{}'");
     this.ensureColumn("project_topic_keys", "push_route_key", "TEXT");
     this.ensureColumn("whiteboards", "folder_path", "TEXT NOT NULL DEFAULT 'Myworks'");
     this.backfillWeeklyReportColumns();
@@ -4363,16 +4381,19 @@ function hydrateWeeklyTemplate(row: WeeklyTemplateRow): WeeklyTemplate {
 }
 
 function hydrateWeeklyReport(row: WeeklyReportRow): WeeklyReport {
-  const { template_id, project_names, topic_names, source_entry_ids, ...rest } = row;
+  const { template_id, project_names, topic_names, source_entry_ids, source_thread_ids, focus_notes_push_signal, composer_trace_json, ...rest } = row;
   return {
     ...rest,
     template_id: template_id ?? undefined,
     project_names: parseStringArray(project_names),
     topic_names: parseStringArray(topic_names),
     source_entry_ids: parseStringArray(source_entry_ids),
+    source_thread_ids: parseStringArray(source_thread_ids),
     content_markdown: row.content_markdown || row.draft_markdown,
     ai_review_markdown: row.ai_review_markdown ?? "",
-    human_notes: row.human_notes ?? ""
+    human_notes: row.human_notes ?? "",
+    focus_notes_push_signal: Boolean(focus_notes_push_signal),
+    composer_trace: parseJsonObject(composer_trace_json)
   };
 }
 
