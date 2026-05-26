@@ -61,6 +61,7 @@ import { brainFunctions, brainProviderLabels, chatModeLabelKeys, chatSuggestions
 import type { Translator } from "../../i18n";
 import { PetSettingsPanel } from "../pet/pet-settings";
 import { CaptureCenter } from "./capture-center";
+import { BrainWorkspace } from "./brain-workspace";
 import { brainProviderTypes, chatModes } from "../../../shared/types";
 import type {
   BrainConfigResponse,
@@ -225,7 +226,7 @@ export function AgentWorkspace({
         {activeTab === "chat" ? (
           <ChatPanel t={t} />
         ) : activeTab === "brain" ? (
-          <BrainPanel t={t} />
+          <BrainWorkspace t={t} />
         ) : activeTab === "rules" ? (
           <AgentPlaceholderPanel
             icon={ClipboardList}

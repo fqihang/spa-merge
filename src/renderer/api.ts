@@ -1,5 +1,11 @@
 import type {
+  ActionRun,
+  ActionRunFilters,
+  BrainAgentProfilesResponse,
   BrainConfigResponse,
+  BrainRunsResponse,
+  BrainRuntimeCatalogResponse,
+  BrainSkillsResponse,
   BrainPromptConfig,
   BrainPromptKey,
   BrainProvider,
@@ -279,6 +285,26 @@ export async function loadTopics(): Promise<TopicSummary[]> {
 
 export async function loadBrainConfig(): Promise<BrainConfigResponse> {
   return apiGet("/brain/config");
+}
+
+export async function loadBrainRuntimes(): Promise<BrainRuntimeCatalogResponse> {
+  return apiGet("/brain/runtimes");
+}
+
+export async function loadBrainAgents(): Promise<BrainAgentProfilesResponse> {
+  return apiGet("/brain/agents");
+}
+
+export async function loadBrainSkills(): Promise<BrainSkillsResponse> {
+  return apiGet("/brain/skills");
+}
+
+export async function loadBrainRuns(filters: ActionRunFilters = {}): Promise<BrainRunsResponse> {
+  return apiGet(`/brain/runs${buildQuery(filters)}`);
+}
+
+export async function loadBrainRun(id: string): Promise<ActionRun> {
+  return apiGet(`/brain/runs/${id}`);
 }
 
 export async function loadProductSettings(): Promise<ProductSettings> {
