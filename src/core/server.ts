@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import mammoth from "mammoth";
+import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -17,31 +18,71 @@ import type {
   ChatMode,
   Lead,
   MemoryEntry,
+  MergePortalPairAcceptResult,
+  MergePortalPairPreviewResult,
+  MergePortalTopicMeta,
+  Metric,
+  MetricAccessKeyScope,
+  MetricAccessPrincipal,
+  MetricInput,
+  MetricPatch,
+  MetricSet,
+  MetricSetInput,
+  MetricSetTree,
+  MetricSetPatch,
+  MetricValueUpdateInput,
+  ObsidianIntegrationPatch,
+  ObsidianSyncResult,
+  PetNotificationInput,
   ProactiveSuggestion,
   ProactiveSuggestionConfidence,
   Project,
+  ProjectTopicKey,
+  QQBotEventIntakeResult,
+  QQBotIntegrationPatch,
+  QQBotRelaySyncResult,
   SeaTalkLaterIntegrationPatch,
   SeaTalkLaterSyncResult,
+  SeaTalkMessageIntakeResult,
+  SeaTalkSubscription,
+  SeaTalkSubscriptionInput,
+  SeaTalkSubscriptionPatch,
   SuggestionScanResponse,
   Thread,
   ThreadType,
+  TelegramSyncResult,
   WhiteboardCanvas,
   WeeklyTemplateSpaFormat
 } from "../shared/types";
 import { runOpenAICompatibleChatCompletion } from "./brain";
 import type { OpenAICompatibleChatMessage } from "./brain";
 import { MemoryStore, resolveDbPath } from "./db";
+import { coreLogger, errorMessage, getDiagnosticRunId, timedFields } from "./diagnostics";
 import { captureImageLead, resolveLeadImageDir } from "./lead-assets";
+import {
+  assertMetricReadAccess,
+  assertMetricWriteAccess,
+  filterMetricSetTreeForPrincipal,
+  includeMetricEmail,
+  metricEmailCanRead,
+  normalizeMetricEmail
+} from "./metrics-permission-policy";
+import { ObsidianIntegrationWorker } from "./obsidian";
+import { QQBotConnector } from "./qq-bot";
+import { SeaTalkConnector } from "./seatalk";
 import { SeaTalkLaterIntegrationWorker } from "./seatalk-later";
+import { ArchiveService } from "./services/archive-service";
 import { ArtifactService } from "./services/artifact-service";
 import { BrainAgentService } from "./services/brain-agent-service";
 import { BrainRuntimeRegistry } from "./services/brain-runtime-registry";
 import { CaptureIngestionService } from "./services/capture-ingestion-service";
+import { PetNotificationService } from "./services/pet-notification-service";
 import { TaskManager } from "./services/task-manager";
 import { TelegramIntegrationWorker } from "./telegram";
 import {
   brainPromptKeys,
   brainProviderTypes,
+  archiveObjectTypes,
   chatModes,
   entryStatuses,
   entryTypes,
@@ -49,11 +90,19 @@ import {
   inboundRouteModes,
   leadCompileTargetTypes,
   leadStatuses,
+  metricAccessKeyScopes,
+  metricSetItemLevels,
+  metricSetStatuses,
+  metricStatuses,
+  metricUpdateSources,
+  metricValueTypes,
   proactiveSuggestionConfidences,
   projectAccessTokenScopes,
   projectKinds,
   projectTopicKeyKinds,
   projectTopicKeyMatchTypes,
+  seaTalkSubscriptionCaptureModes,
+  seaTalkSubscriptionKinds,
   whiteboardStatuses,
   weeklyImportFormats,
   weeklyReportStatuses,
@@ -65,8 +114,21 @@ import {
   threadStatuses,
   threadTypes
 } from "../shared/types";
+import { petPersonas } from "../shared/pet";
 
 const SEATALK_LATER_SYNC_TASK_TYPE = "seatalk.later.sync";
+const OBSIDIAN_SYNC_TASK_TYPE = "obsidian.sync";
+const TELEGRAM_SYNC_TASK_TYPE = "telegram.sync";
+const QQ_BOT_RELAY_SYNC_TASK_TYPE = "qq-bot.relay.sync";
+
+class HttpError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string
+  ) {
+    super(message);
+  }
+}
 
 const captureSchema = z.object({
   content: z.string().min(1),
@@ -107,7 +169,15 @@ const weeklyDraftSchema = z.object({
   knowledgeTo: z.string().optional(),
   projects: z.array(z.string()).optional(),
   topics: z.array(z.string()).optional(),
-  template_id: z.string().optional()
+  template_id: z.string().optional(),
+  portalMemberTemplate: z
+    .object({
+      role_key: z.string(),
+      label: z.string(),
+      markdown: z.string(),
+      source: z.enum(["topic_template_family", "legacy_pic_output_only"])
+    })
+    .optional()
 });
 
 const weeklyTemplateFormatSchema = z.custom<WeeklyTemplateSpaFormat>(
@@ -204,7 +274,11 @@ const projectTopicKeySchema = z
     enabled: z.boolean().optional(),
     merge_trigger: z.boolean().optional(),
     merge_target_key: z.string().optional(),
-    push_route_key: z.string().optional()
+    push_route_key: z.string().optional(),
+    portal_topic_meta: z.custom<MergePortalTopicMeta>(
+      (value) => Boolean(value && typeof value === "object" && !Array.isArray(value)),
+      "Expected Merge Portal topic metadata object"
+    ).optional()
   })
   .strict();
 
@@ -224,6 +298,97 @@ const updateProjectSchema = z.object({
   description: z.string().optional(),
   kind: z.enum(projectKinds).optional(),
   status: projectStatusSchema.optional()
+});
+
+const metricFiltersSchema = z.object({
+  product_line_key: z.string().optional(),
+  domain: z.string().optional(),
+  status: z.enum(metricStatuses).optional(),
+  q: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(1000).optional()
+});
+
+const metricSchema = z.object({
+  product_line_key: z.string().min(1),
+  key: z.string().min(1),
+  name: z.string().min(1),
+  definition_text: z.string().optional(),
+  definition_sql: z.string().optional(),
+  value_type: z.enum(metricValueTypes).optional(),
+  unit: z.string().optional(),
+  currency_code: z.string().optional(),
+  current_value: z.string().optional(),
+  current_value_raw: z.string().optional(),
+  current_value_as_of: z.string().optional(),
+  domains: z.array(z.string()).optional(),
+  read_acl: z.array(z.string()).optional(),
+  write_acl: z.array(z.string()).optional(),
+  status: z.enum(metricStatuses).optional(),
+  actor_email: z.string().optional(),
+  actor_key_fingerprint: z.string().optional(),
+  reason: z.string().optional(),
+  source: z.enum(metricUpdateSources).optional()
+});
+
+const metricPatchSchema = metricSchema.omit({ product_line_key: true }).partial();
+
+const metricValueUpdateSchema = z.object({
+  current_value: z.string().min(1),
+  current_value_raw: z.string().optional(),
+  current_value_as_of: z.string().optional(),
+  actor_email: z.string().optional(),
+  actor_key_fingerprint: z.string().optional(),
+  reason: z.string().optional(),
+  source: z.enum(metricUpdateSources).optional()
+});
+
+const metricSetFiltersSchema = z.object({
+  product_line_key: z.string().optional(),
+  status: z.enum(metricSetStatuses).optional()
+});
+
+const metricAuditQuerySchema = z.object({
+  limit: z.coerce.number().optional()
+});
+
+const metricSetSchema = z.object({
+  product_line_key: z.string().min(1),
+  key: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string().optional(),
+  admin_emails: z.array(z.string()).optional(),
+  status: z.enum(metricSetStatuses).optional(),
+  actor_email: z.string().optional()
+});
+
+const metricSetPatchSchema = metricSetSchema.omit({ product_line_key: true }).partial();
+
+const metricSetItemSchema = z.object({
+  id: z.string().optional(),
+  metric_id: z.string().min(1),
+  level: z.enum(metricSetItemLevels),
+  parent_metric_id: z.string().optional(),
+  sort_order: z.coerce.number().int().min(0).optional(),
+  display_name_override: z.string().optional(),
+  rollup_note: z.string().optional()
+});
+
+const metricSetItemsSaveSchema = z.object({
+  actor_email: z.string().optional(),
+  items: z.array(metricSetItemSchema)
+});
+
+const metricAccessKeyFiltersSchema = z.object({
+  email: z.string().optional(),
+  include_revoked: z.coerce.boolean().optional()
+});
+
+const metricAccessKeySchema = z.object({
+  email: z.string().min(1),
+  name: z.string().min(1),
+  public_key: z.string().min(1),
+  scopes: z.array(z.enum(metricAccessKeyScopes)).optional(),
+  expires_at: z.string().optional()
 });
 
 const whiteboardCanvasSchema = z.custom<WhiteboardCanvas>(
@@ -441,7 +606,47 @@ const threadConversionDraftSchema = z
 
 const productSettingsPatchSchema = z
   .object({
-    auto_compile_new_leads: z.boolean().optional()
+    auto_compile_new_leads: z.boolean().optional(),
+    archive_vault_path: z.string().optional(),
+    pet_enabled: z.boolean().optional(),
+    pet_persona: z.enum(petPersonas).optional(),
+    pet_capture_bubble_auto_dismiss_ms: z.number().int().min(1500).max(15000).optional(),
+    pet_future_reminders_enabled: z.boolean().optional(),
+    pet_future_reminder_frequency: z.enum(["daily", "startup_only", "off"]).optional()
+  })
+  .strict();
+
+const petNotificationListSchema = z.object({
+  after: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(50).optional()
+});
+
+const petNotificationMarkSchema = z
+  .object({
+    status: z.enum(["shown", "dismissed", "opened"])
+  })
+  .strict();
+
+const archiveRequestSchema = z
+  .object({
+    object_type: z.enum(archiveObjectTypes),
+    object_id: z.string().min(1),
+    reason: z.string().optional(),
+    vault_path: z.string().optional()
+  })
+  .strict();
+
+const listArchiveRecordsSchema = z.object({
+  object_type: z.enum(archiveObjectTypes).optional(),
+  object_id: z.string().optional(),
+  q: z.string().optional(),
+  limit: z.coerce.number().int().positive().max(500).optional()
+});
+
+const archiveReasonSchema = z
+  .object({
+    reason: z.string().optional(),
+    vault_path: z.string().optional()
   })
   .strict();
 
@@ -623,7 +828,7 @@ const telegramConfigPatchSchema = z
   .object({
     enabled: z.boolean().optional(),
     bot_token: z.string().optional(),
-    poll_interval_ms: z.coerce.number().int().min(1_000).max(60_000).optional(),
+    poll_interval_ms: z.coerce.number().int().min(60_000).max(60 * 60_000).optional(),
     long_poll_timeout_sec: z.coerce.number().int().min(1).max(50).optional(),
     auto_ack: z.boolean().optional()
   })
@@ -635,6 +840,40 @@ const telegramTestSchema = z
   })
   .strict()
   .optional();
+
+const telegramSyncSchema = z
+  .object({
+    update_limit: z.coerce.number().int().min(1).max(100).optional()
+  })
+  .strict()
+  .optional();
+
+const qqBotConfigPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    mode: z.enum(["team_relay", "developer_bot"]).optional(),
+    app_id: z.string().optional(),
+    app_secret: z.string().optional(),
+    event_secret: z.string().optional(),
+    relay_base_url: z.string().optional(),
+    relay_route_key: z.string().optional(),
+    relay_pull_secret: z.string().optional(),
+    relay_poll_interval_ms: z.coerce.number().int().min(60_000).max(60 * 60_000).optional(),
+    sandbox: z.boolean().optional(),
+    auto_ack: z.boolean().optional(),
+    require_pairing: z.boolean().optional()
+  })
+  .strict();
+
+const qqBotTestSchema = z
+  .object({
+    app_id: z.string().optional(),
+    app_secret: z.string().optional()
+  })
+  .strict()
+  .optional();
+
+const qqBotEventSchema = z.record(z.string(), z.unknown());
 
 const seatalkLaterConfigPatchSchema = z
   .object({
@@ -650,6 +889,99 @@ const seatalkLaterConfigPatchSchema = z
   .strict();
 
 const seatalkLaterSyncSchema = z
+  .object({
+    include_existing: z.boolean().optional()
+  })
+  .strict()
+  .optional();
+
+const seatalkSubscriptionBaseSchema = z
+  .object({
+    kind: z.enum(seaTalkSubscriptionKinds),
+    enabled: z.boolean().optional(),
+    name: z.string().optional(),
+    workspace_id: z.string().optional(),
+    conversation_id: z.string().optional(),
+    conversation_name: z.string().optional(),
+    bot_id: z.string().optional(),
+    bot_name: z.string().optional(),
+    secret: z.string().optional(),
+    route_mode: z.enum(inboundRouteModes).optional(),
+    capture_mode: z.enum(seaTalkSubscriptionCaptureModes).optional(),
+    keywords: z.array(z.string()).optional(),
+    project: z.string().optional(),
+    topics: z.array(z.string()).optional()
+  })
+  .strict();
+
+const seatalkSubscriptionSchema = seatalkSubscriptionBaseSchema
+  .refine((value) => value.kind !== "group" || Boolean(value.conversation_id?.trim()), "SeaTalk group subscription requires conversation_id.")
+  .refine(
+    (value) => value.kind !== "bot" || Boolean(value.bot_id?.trim() || value.conversation_id?.trim()),
+    "SeaTalk bot subscription requires bot_id or conversation_id."
+  );
+
+const seatalkSubscriptionPatchSchema = seatalkSubscriptionBaseSchema.omit({ kind: true }).partial();
+
+const seatalkSubscriptionQuerySchema = z.object({
+  kind: z.enum(seaTalkSubscriptionKinds).optional()
+});
+
+const seatalkMessageSchema = z
+  .object({
+    workspace_id: z.string().optional(),
+    tenant_id: z.string().optional(),
+    conversation: officeImConversationSchema.partial({ id: true }).optional(),
+    bot: z
+      .object({
+        id: z.string().optional(),
+        name: z.string().optional(),
+        username: z.string().optional(),
+        meta: z.record(z.string(), z.unknown()).optional()
+      })
+      .strict()
+      .optional(),
+    sender: officeImSenderSchema.optional(),
+    message: officeImMessageSchema
+      .extend({
+        pinned: z.boolean().optional(),
+        mentions: z.array(z.string()).optional()
+      })
+      .optional(),
+    source_id: z.string().optional(),
+    sender_name: z.string().optional(),
+    received_at: z.string().optional(),
+    body: z.string().optional(),
+    attachments: z.array(inboundAttachmentSchema).optional(),
+    route_mode: z.enum(inboundRouteModes).optional(),
+    project: z.string().nullable().optional(),
+    topics: z.array(z.string()).optional(),
+    raw_payload: z.record(z.string(), z.unknown()).optional(),
+    dedupe_key: z.string().optional(),
+    secret: z.string().optional()
+  })
+  .strict()
+  .refine(
+    (value) => Boolean((value.message?.text ?? value.body ?? "").trim()) || Boolean(value.attachments?.length),
+    "Provide message.text, body, or at least one attachment."
+  );
+
+const mergePortalPairSchema = z
+  .object({
+    route_key: z.string().min(1)
+  })
+  .strict();
+
+const obsidianConfigPatchSchema = z
+  .object({
+    enabled: z.boolean().optional(),
+    vault_path: z.string().optional(),
+    poll_interval_ms: z.coerce.number().int().min(60_000).max(24 * 60 * 60_000).optional(),
+    import_existing: z.boolean().optional()
+  })
+  .strict();
+
+const obsidianSyncSchema = z
   .object({
     include_existing: z.boolean().optional()
   })
@@ -677,13 +1009,51 @@ const createTaskJobSchema = z
 export function createServer(store = new MemoryStore()) {
   const app = express();
   const artifacts = new ArtifactService(store);
-  const capture = new CaptureIngestionService(store, artifacts);
+  const archive = new ArchiveService(store);
+  const petNotifications = new PetNotificationService(store);
+  const notifyCaptureSuccess = (lead: Lead) => {
+    petNotifications.enqueueCaptureSuccess({
+      source: normalizePetSource(lead.source),
+      leadId: lead.id,
+      sourceLabel: displayPetSource(lead.source),
+      destination: "Inbox"
+    });
+  };
+  const capture = new CaptureIngestionService(store, artifacts, { onLeadCaptured: notifyCaptureSuccess });
   const tasks = new TaskManager(store);
   const brainRuntimeRegistry = new BrainRuntimeRegistry(store);
   const brainAgents = new BrainAgentService(store, { runtimeProvider: () => brainRuntimeRegistry.scanCached() });
   const telegram = new TelegramIntegrationWorker(store, {
-    processLead: (lead) => artifacts.autoProcessLeadIfEnabled(lead)
+    processLead: (lead) => artifacts.autoProcessLeadIfEnabled(lead),
+    runSyncJob: async (options) => {
+      const run = await tasks.runNow<TelegramSyncResult>({
+        type: TELEGRAM_SYNC_TASK_TYPE,
+        trigger_source: "schedule",
+        payload: {
+          clear_webhook_on_conflict: options.clearWebhookOnConflict ?? false,
+          fetch_timeout_sec: options.fetchTimeoutSec ?? 0,
+          update_limit: options.updateLimit ?? 25
+        },
+        priority: -10,
+        max_attempts: 1
+      });
+      return run.result ?? failedTelegramTaskResult(run.job);
+    }
   });
+  const qqBot = new QQBotConnector(store, {
+    processLead: (lead) => artifacts.autoProcessLeadIfEnabled(lead),
+    runRelaySyncJob: async () => {
+      const run = await tasks.runNow<QQBotRelaySyncResult>({
+        type: QQ_BOT_RELAY_SYNC_TASK_TYPE,
+        trigger_source: "schedule",
+        payload: {},
+        priority: -10,
+        max_attempts: 1
+      });
+      return run.result ?? failedQQRelayTaskResult(run.job);
+    }
+  });
+  const seatalk = new SeaTalkConnector(store, capture);
   const seatalkLater = new SeaTalkLaterIntegrationWorker(store, {
     capture,
     runSyncJob: async (options) => {
@@ -698,11 +1068,63 @@ export function createServer(store = new MemoryStore()) {
       return run.result ?? failedSeaTalkTaskResult(run.job);
     }
   });
+  const obsidian = new ObsidianIntegrationWorker(store, { capture });
+  tasks.register(TELEGRAM_SYNC_TASK_TYPE, async (job) => telegram.syncOnce(readTelegramSyncTaskPayload(job.payload)));
+  tasks.register(QQ_BOT_RELAY_SYNC_TASK_TYPE, async () => qqBot.syncRelayOnce());
   tasks.register(SEATALK_LATER_SYNC_TASK_TYPE, async (job) => seatalkLater.syncOnce(readSeaTalkSyncTaskPayload(job.payload)));
+  tasks.register(OBSIDIAN_SYNC_TASK_TYPE, async (job) => obsidian.syncOnce(readObsidianSyncTaskPayload(job.payload)));
 
+  app.use((request, response, next) => {
+    const startedAt = Date.now();
+    const requestId = randomUUID();
+    response.setHeader("X-SPA-Request-Id", requestId);
+    response.locals.requestId = requestId;
+    response.on("finish", () => {
+      const status = response.statusCode;
+      if ((request.path === "/health" || request.path.startsWith("/lead-assets/images")) && status < 400) return;
+      coreLogger.log(status >= 500 ? "error" : status >= 400 ? "warn" : "info", "http", "request.complete", {
+        request_id: requestId,
+        method: request.method,
+        path: request.path,
+        status,
+        duration_ms: Date.now() - startedAt
+      });
+    });
+    next();
+  });
   app.use(cors({ origin: true }));
   app.use(express.json({ limit: "15mb" }));
   app.use("/lead-assets/images", express.static(resolveLeadImageDir(), { fallthrough: false }));
+
+  function metricPrincipalForScope(request: express.Request, scope: MetricAccessKeyScope): MetricAccessPrincipal | undefined {
+    const credential = readMetricAccessCredential(request);
+    if (credential) {
+      const principal = store.resolveMetricAccessPrincipal(credential);
+      if (!principal.scopes.includes(scope)) {
+        throw new HttpError(403, `metric access key missing scope: ${scope}`);
+      }
+      return principal;
+    }
+    const actorEmail = readMetricSessionEmail(request);
+    if (!actorEmail) return undefined;
+    return {
+      email: actorEmail,
+      fingerprint: "",
+      key_id: "ui-session",
+      scopes: [...metricAccessKeyScopes]
+    };
+  }
+
+  function assertMetricSetAdminAccess(metricSet: MetricSet, principal?: MetricAccessPrincipal): void {
+    if (!principal) throw new HttpError(403, "metric set admin access denied");
+    if (!metricSet.admin_emails.map(normalizeMetricEmail).includes(principal.email)) {
+      throw new HttpError(403, `metric set admin denied for ${principal.email}`);
+    }
+  }
+
+  function assertMetricPrincipal(principal: MetricAccessPrincipal | undefined, message = "metric principal required"): asserts principal is MetricAccessPrincipal {
+    if (!principal) throw new HttpError(403, message);
+  }
 
   app.get("/health", (_request, response) => {
     response.json({
@@ -854,6 +1276,63 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.get("/pet/notifications", (request, response, next) => {
+    try {
+      response.json(petNotifications.listQueued(petNotificationListSchema.parse(request.query)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/pet/notifications/:id", (request, response, next) => {
+    try {
+      const input = petNotificationMarkSchema.parse(request.body);
+      response.json(petNotifications.mark(request.params.id, input.status));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/pet/notifications/feature-reminder", (_request, response, next) => {
+    try {
+      const settings = store.getProductSettings();
+      if (!settings.pet_future_reminders_enabled || settings.pet_future_reminder_frequency === "off") {
+        response.json({ skipped: true, reason: "future reminders disabled" });
+        return;
+      }
+      response.json(
+        petNotifications.enqueue({
+          kind: "feature_reminder",
+          source: "system",
+          title: "AI Compile is ready",
+          body: "SPA can turn selected Leads into structured follow-up, case, idea, or insight artifacts.",
+          target_kind: "agent",
+          target_id: "suggestions",
+          action: "open",
+          dedupe_key: `feature-reminder:ai-compile:${new Date().toISOString().slice(0, 10)}`
+        })
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/archive/records", (request, response, next) => {
+    try {
+      response.json(store.listArchiveRecords(listArchiveRecordsSchema.parse(request.query)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/archive", async (request, response, next) => {
+    try {
+      response.status(201).json(await archive.archiveObject(archiveRequestSchema.parse(request.body)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.get("/brain/prompts", (_request, response) => {
     response.json(store.getBrainPrompts());
   });
@@ -899,9 +1378,96 @@ export function createServer(store = new MemoryStore()) {
     response.status(201).json(store.createTelegramPairingCode());
   });
 
-  app.post("/integrations/telegram/sync", async (_request, response, next) => {
+  app.post("/integrations/telegram/sync", async (request, response, next) => {
     try {
-      response.json(await telegram.syncOnce({ clearWebhookOnConflict: true }));
+      const input = telegramSyncSchema.parse(request.body) ?? {};
+      const run = await tasks.runNow<TelegramSyncResult>({
+        type: TELEGRAM_SYNC_TASK_TYPE,
+        trigger_source: "manual",
+        payload: {
+          clear_webhook_on_conflict: true,
+          fetch_timeout_sec: 0,
+          update_limit: input.update_limit ?? 100
+        },
+        priority: 10,
+        max_attempts: 1
+      });
+      response.json({ ...(run.result ?? failedTelegramTaskResult(run.job)), task: run.job });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/integrations/qq-bot/config", (_request, response) => {
+    response.json(store.getQQBotIntegrationConfig());
+  });
+
+  app.patch("/integrations/qq-bot/config", (request, response, next) => {
+    try {
+      const input: QQBotIntegrationPatch = qqBotConfigPatchSchema.parse(request.body);
+      const config = store.updateQQBotIntegrationConfig(input);
+      qqBot.refresh();
+      response.json(config);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/integrations/qq-bot/status", (_request, response) => {
+    response.json(qqBot.getStatus());
+  });
+
+  app.post("/integrations/qq-bot/test", async (request, response, next) => {
+    try {
+      const input = qqBotTestSchema.parse(request.body) ?? {};
+      response.json(await qqBot.testConnection(input.app_id, input.app_secret));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/qq-bot/pairing-code", (_request, response) => {
+    response.status(201).json(store.createQQBotPairingCode());
+  });
+
+  app.post("/integrations/qq-bot/relay/sync", async (_request, response, next) => {
+    try {
+      const run = await tasks.runNow<QQBotRelaySyncResult>({
+        type: QQ_BOT_RELAY_SYNC_TASK_TYPE,
+        trigger_source: "manual",
+        payload: {},
+        priority: 10,
+        max_attempts: 1
+      });
+      response.json({ ...(run.result ?? failedQQRelayTaskResult(run.job)), task: run.job });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/qq-bot/events", async (request, response, next) => {
+    try {
+      const input = qqBotEventSchema.parse(request.body);
+      if (!isQQBotEventSecretValid(store, request)) {
+        response.status(401).json({ error: "qq_bot_event_secret_mismatch" });
+        return;
+      }
+      const result: QQBotEventIntakeResult = await qqBot.ingestEvent(input);
+      response.status(result.lead ? 201 : 200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/qq-bot/messages", async (request, response, next) => {
+    try {
+      const input = qqBotEventSchema.parse(request.body);
+      if (!isQQBotEventSecretValid(store, request)) {
+        response.status(401).json({ error: "qq_bot_event_secret_mismatch" });
+        return;
+      }
+      const result: QQBotEventIntakeResult = await qqBot.ingestEvent(input);
+      response.status(result.lead ? 201 : 200).json(result);
     } catch (error) {
       next(error);
     }
@@ -938,6 +1504,128 @@ export function createServer(store = new MemoryStore()) {
         }
       });
       response.json({ ...(run.result ?? failedSeaTalkTaskResult(run.job)), task: run.job });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/integrations/seatalk/subscriptions", (request, response, next) => {
+    try {
+      const input = seatalkSubscriptionQuerySchema.parse(request.query);
+      response.json(store.listSeaTalkSubscriptions(input.kind).map(redactSeaTalkSubscription));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/seatalk/subscriptions", (request, response, next) => {
+    try {
+      const input: SeaTalkSubscriptionInput = seatalkSubscriptionSchema.parse(request.body);
+      response.status(201).json(redactSeaTalkSubscription(store.createSeaTalkSubscription(input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/integrations/seatalk/subscriptions/:id", (request, response, next) => {
+    try {
+      const input: SeaTalkSubscriptionPatch = seatalkSubscriptionPatchSchema.parse(request.body);
+      response.json(redactSeaTalkSubscription(store.updateSeaTalkSubscription(request.params.id, input)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete("/integrations/seatalk/subscriptions/:id", (request, response, next) => {
+    try {
+      const deleted = store.deleteSeaTalkSubscription(request.params.id);
+      if (!deleted) {
+        response.status(404).json({ error: "seatalk_subscription_not_found" });
+        return;
+      }
+      response.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/seatalk/group/messages", async (request, response, next) => {
+    try {
+      const input = seatalkMessageSchema.parse(request.body);
+      const result = await seatalk.ingestGroupMessage(input, readSeaTalkRequestSecret(request));
+      writeSeaTalkIntakeResponse(response, result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/seatalk/bot/messages", async (request, response, next) => {
+    try {
+      const input = seatalkMessageSchema.parse(request.body);
+      const result = await seatalk.ingestBotMessage(input, readSeaTalkRequestSecret(request));
+      writeSeaTalkIntakeResponse(response, result);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/integrations/merge-portal/pair/preview", async (request, response, next) => {
+    try {
+      const input = mergePortalPairSchema.parse(request.body);
+      response.json(await previewMergePortalPair(store, input.route_key));
+    } catch (error) {
+      if (error instanceof Error && !(error instanceof z.ZodError)) {
+        response.status(400).json({ error: error.message });
+        return;
+      }
+      next(error);
+    }
+  });
+
+  app.post("/integrations/merge-portal/pair/accept", async (request, response, next) => {
+    try {
+      const input = mergePortalPairSchema.parse(request.body);
+      response.status(201).json(await acceptMergePortalPair(store, input.route_key));
+    } catch (error) {
+      if (error instanceof Error && !(error instanceof z.ZodError)) {
+        response.status(400).json({ error: error.message });
+        return;
+      }
+      next(error);
+    }
+  });
+
+  app.get("/integrations/obsidian/config", (_request, response) => {
+    response.json(store.getObsidianIntegrationConfig());
+  });
+
+  app.patch("/integrations/obsidian/config", (request, response, next) => {
+    try {
+      const input: ObsidianIntegrationPatch = obsidianConfigPatchSchema.parse(request.body);
+      const config = store.updateObsidianIntegrationConfig(input);
+      obsidian.refresh();
+      response.json(config);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/integrations/obsidian/status", (_request, response) => {
+    response.json(obsidian.getStatus());
+  });
+
+  app.post("/integrations/obsidian/sync", async (request, response, next) => {
+    try {
+      const input = obsidianSyncSchema.parse(request.body) ?? {};
+      const run = await tasks.runNow<ObsidianSyncResult>({
+        type: OBSIDIAN_SYNC_TASK_TYPE,
+        trigger_source: "manual",
+        payload: {
+          force: true,
+          include_existing: input.include_existing ?? false
+        }
+      });
+      response.json({ ...(run.result ?? failedObsidianTaskResult(run.job)), task: run.job });
     } catch (error) {
       next(error);
     }
@@ -1181,6 +1869,275 @@ export function createServer(store = new MemoryStore()) {
     response.json(store.listProjects());
   });
 
+  app.get("/metrics/organization", (_request, response, next) => {
+    try {
+      response.json(store.getMetricOrganization());
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/metrics", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric:read");
+      const metricList = store.listMetrics(metricFiltersSchema.parse(request.query));
+      response.json(metricList.filter((metric) => metricEmailCanRead(metric, principal?.email ?? "")));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/metrics", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric:write");
+      assertMetricPrincipal(principal);
+      const input = metricSchema.parse(request.body);
+      response.status(201).json(store.createMetric(withMetricCreatePrincipal(input, principal)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/metrics/:id", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric:read");
+      const metric = store.getMetric(request.params.id);
+      if (!metric) {
+        response.status(404).json({ error: `metric not found: ${request.params.id}` });
+        return;
+      }
+      assertMetricReadAccess(metric, principal);
+      response.json(metric);
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/metrics/:id", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric:write");
+      const metric = store.getMetric(request.params.id);
+      if (!metric) {
+        response.status(404).json({ error: `metric not found: ${request.params.id}` });
+        return;
+      }
+      assertMetricWriteAccess(metric, principal);
+      response.json(
+        store.updateMetric(
+          request.params.id,
+          withMetricPrincipal(metricPatchSchema.parse(request.body), principal, metricUpdateSourceForPrincipal(principal))
+        )
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete("/metrics/:id", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric:write");
+      const metric = store.getMetric(request.params.id);
+      if (!metric) {
+        response.status(404).json({ error: `metric not found: ${request.params.id}` });
+        return;
+      }
+      assertMetricWriteAccess(metric, principal);
+      response.json(
+        store.archiveMetric(
+          request.params.id,
+          principal?.email,
+          "Metric deleted from Metrics Management",
+          principal?.fingerprint,
+          metricUpdateSourceForPrincipal(principal)
+        )
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/metrics/:id/value", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric:write");
+      const metric = store.getMetric(request.params.id);
+      if (!metric) {
+        response.status(404).json({ error: `metric not found: ${request.params.id}` });
+        return;
+      }
+      assertMetricWriteAccess(metric, principal);
+      response.json(
+        store.updateMetricValue(
+          request.params.id,
+          withMetricPrincipal(metricValueUpdateSchema.parse(request.body), principal, metricUpdateSourceForPrincipal(principal))
+        )
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/metrics/:id/updates", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric:read");
+      const metric = store.getMetric(request.params.id);
+      if (!metric) {
+        response.status(404).json({ error: `metric not found: ${request.params.id}` });
+        return;
+      }
+      assertMetricReadAccess(metric, principal);
+      response.json(store.listMetricUpdates(request.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/metric-audit-log", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric:read");
+      const input = metricAuditQuerySchema.parse(request.query);
+      const readableMetricIds = new Set(
+        store
+          .listMetrics({ limit: 1000 })
+          .filter((metric) => metricEmailCanRead(metric, principal?.email ?? ""))
+          .map((metric) => metric.id)
+      );
+      response.json(store.listMetricAuditLog(input.limit).filter((entry) => readableMetricIds.has(entry.metric_id)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/metric-sets", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric_set:read");
+      const metricSets = store.listMetricSets(metricSetFiltersSchema.parse(request.query));
+      response.json(
+        metricSets.filter((metricSet) => {
+          if (principal && metricSet.admin_emails.map(normalizeMetricEmail).includes(principal.email)) return true;
+          const tree = store.getMetricSetTree(metricSet.id);
+          return tree?.metrics.some((metric) => metricEmailCanRead(metric, principal?.email ?? "")) ?? false;
+        })
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/metric-sets", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric_set:write");
+      assertMetricPrincipal(principal);
+      const input = metricSetSchema.parse(request.body);
+      response.status(201).json(
+        store.createMetricSet(
+          principal
+            ? { ...input, actor_email: principal.email, admin_emails: includeMetricEmail(input.admin_emails, principal.email) }
+            : input
+        )
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/metric-sets/:id/tree", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric_set:read");
+      const tree = store.getMetricSetTree(request.params.id);
+      if (!tree) {
+        response.status(404).json({ error: `metric set not found: ${request.params.id}` });
+        return;
+      }
+      response.json(
+        filterMetricSetTreeForPrincipal(
+          tree,
+          principal ?? { email: "", fingerprint: "", key_id: "anonymous", scopes: [] }
+        )
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/metric-sets/:id", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric_set:write");
+      const tree = store.getMetricSetTree(request.params.id);
+      if (!tree) {
+        response.status(404).json({ error: `metric set not found: ${request.params.id}` });
+        return;
+      }
+      assertMetricSetAdminAccess(tree.metric_set, principal);
+      const input = metricSetPatchSchema.parse(request.body);
+      response.json(store.updateMetricSet(request.params.id, principal ? { ...input, actor_email: principal.email } : input));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.delete("/metric-sets/:id", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric_set:write");
+      const tree = store.getMetricSetTree(request.params.id);
+      if (!tree) {
+        response.status(404).json({ error: `metric set not found: ${request.params.id}` });
+        return;
+      }
+      assertMetricSetAdminAccess(tree.metric_set, principal);
+      response.json(store.archiveMetricSet(request.params.id, principal?.email, principal?.fingerprint, metricUpdateSourceForPrincipal(principal)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.put("/metric-sets/:id/items", (request, response, next) => {
+    try {
+      const principal = metricPrincipalForScope(request, "metric_set:write");
+      const tree = store.getMetricSetTree(request.params.id);
+      if (!tree) {
+        response.status(404).json({ error: `metric set not found: ${request.params.id}` });
+        return;
+      }
+      assertMetricSetAdminAccess(tree.metric_set, principal);
+      const input = metricSetItemsSaveSchema.parse(request.body);
+      response.json(
+        store.saveMetricSetItems(
+          request.params.id,
+          input.items,
+          principal?.email ?? input.actor_email,
+          principal?.fingerprint,
+          metricUpdateSourceForPrincipal(principal)
+        )
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.get("/metric-access-keys", (request, response, next) => {
+    try {
+      response.json(store.listMetricAccessKeys(metricAccessKeyFiltersSchema.parse(request.query)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/metric-access-keys", (request, response, next) => {
+    try {
+      response.status(201).json(store.createMetricAccessKey(metricAccessKeySchema.parse(request.body)));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/metric-access-keys/:id/revoke", (request, response, next) => {
+    try {
+      response.json(store.revokeMetricAccessKey(request.params.id));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/capture", (request, response, next) => {
     try {
       const input = captureSchema.parse(request.body);
@@ -1240,6 +2197,7 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = createLeadSchema.parse(request.body);
       const lead = store.createLead(input);
+      notifyCaptureSuccess(lead);
       response.status(201).json(await artifacts.autoProcessLeadIfEnabled(lead));
     } catch (error) {
       next(error);
@@ -1250,6 +2208,7 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = createImageLeadSchema.parse(request.body);
       const lead = await captureImageLead(store, input);
+      notifyCaptureSuccess(lead);
       response.status(201).json(await artifacts.autoProcessLeadIfEnabled(lead));
     } catch (error) {
       next(error);
@@ -1260,6 +2219,15 @@ export function createServer(store = new MemoryStore()) {
     try {
       const patch = updateLeadSchema.parse(request.body);
       response.json(store.updateLead(request.params.id, patch));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/leads/:id/archive", async (request, response, next) => {
+    try {
+      const input = archiveReasonSchema.parse(request.body);
+      response.status(201).json(await archive.archiveObject({ object_type: "lead", object_id: request.params.id, ...input }));
     } catch (error) {
       next(error);
     }
@@ -1295,6 +2263,15 @@ export function createServer(store = new MemoryStore()) {
     try {
       const patch = updateThreadSchema.parse(request.body);
       response.json(store.updateThread(request.params.id, patch));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/threads/:id/archive", async (request, response, next) => {
+    try {
+      const input = archiveReasonSchema.parse(request.body);
+      response.status(201).json(await archive.archiveObject({ object_type: "thread", object_id: request.params.id, ...input }));
     } catch (error) {
       next(error);
     }
@@ -1379,6 +2356,15 @@ export function createServer(store = new MemoryStore()) {
     try {
       const patch = updateWhiteboardSchema.parse(request.body);
       response.json(store.updateWhiteboard(request.params.id, patch));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/whiteboards/:id/archive", async (request, response, next) => {
+    try {
+      const input = archiveReasonSchema.parse(request.body);
+      response.status(201).json(await archive.archiveObject({ object_type: "whiteboard", object_id: request.params.id, ...input }));
     } catch (error) {
       next(error);
     }
@@ -1501,6 +2487,15 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.post("/entries/:id/archive", async (request, response, next) => {
+    try {
+      const input = archiveReasonSchema.parse(request.body);
+      response.status(201).json(await archive.archiveObject({ object_type: "entry", object_id: request.params.id, ...input }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/reports/weekly", (request, response, next) => {
     try {
       const input = weeklyDraftSchema.parse(request.body);
@@ -1586,6 +2581,15 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
+  app.post("/weekly/reports/:id/archive", async (request, response, next) => {
+    try {
+      const input = archiveReasonSchema.parse(request.body);
+      response.status(201).json(await archive.archiveObject({ object_type: "weekly_report", object_id: request.params.id, ...input }));
+    } catch (error) {
+      next(error);
+    }
+  });
+
   app.post("/weekly/reports/:id/review", (request, response, next) => {
     try {
       response.json(store.reviewWeeklyReport(request.params.id));
@@ -1603,9 +2607,17 @@ export function createServer(store = new MemoryStore()) {
     }
   });
 
-  app.use((error: unknown, _request: express.Request, response: express.Response, _next: express.NextFunction) => {
-    const status = error instanceof z.ZodError ? 400 : 500;
+  app.use((error: unknown, request: express.Request, response: express.Response, _next: express.NextFunction) => {
+    const errorStatus = typeof (error as { status?: unknown })?.status === "number" ? (error as { status: number }).status : undefined;
+    const status = error instanceof z.ZodError ? 400 : error instanceof HttpError ? error.status : errorStatus ?? 500;
     const message = error instanceof Error ? error.message : "Unknown error";
+    coreLogger.log(status >= 500 ? "error" : "warn", "http", "request.failed", {
+      request_id: typeof response.locals.requestId === "string" ? response.locals.requestId : undefined,
+      method: request.method,
+      path: request.path,
+      status,
+      error_message: message
+    });
     response.status(status).json({
       error: message,
       details: error instanceof z.ZodError ? error.issues : undefined
@@ -1613,14 +2625,95 @@ export function createServer(store = new MemoryStore()) {
   });
 
   telegram.refresh();
+  qqBot.refresh();
   seatalkLater.refresh();
-  return { app, store, telegram, seatalkLater, capture, tasks };
+  obsidian.refresh();
+  return { app, store, telegram, qqBot, seatalkLater, obsidian, capture, tasks };
+}
+
+function readMetricAccessCredential(request: express.Request): string {
+  const direct = request.header("x-metric-access-key") ?? request.header("x-metric-key-fingerprint");
+  if (direct?.trim()) return direct.trim();
+  const authorization = request.header("authorization")?.trim() ?? "";
+  if (authorization.toLowerCase().startsWith("metrickey ")) return authorization.slice("metrickey ".length).trim();
+  if (authorization.toLowerCase().startsWith("bearer ")) {
+    const bearer = authorization.slice("bearer ".length).trim();
+    if (bearer.startsWith("SHA256:")) return bearer;
+  }
+  return "";
+}
+
+function readMetricSessionEmail(request: express.Request): string {
+  return normalizeMetricEmail(
+    request.header("x-metric-actor-email") ??
+      request.header("x-spa-actor-email") ??
+      request.header("x-user-email") ??
+      ""
+  );
+}
+
+function withMetricPrincipal<T extends MetricInput | MetricPatch | MetricValueUpdateInput>(
+  input: T,
+  principal?: MetricAccessPrincipal,
+  source: "api" | "ui" = "api"
+): T {
+  if (!principal) return input;
+  return {
+    ...input,
+    actor_email: principal.email,
+    actor_key_fingerprint: principal.fingerprint,
+    source: input.source ?? source
+  };
+}
+
+function withMetricCreatePrincipal(input: MetricInput, principal?: MetricAccessPrincipal): MetricInput {
+  const next = withMetricPrincipal(input, principal, "api");
+  if (!principal) return next;
+  return {
+    ...next,
+    read_acl: includeMetricEmail(next.read_acl, principal.email),
+    write_acl: includeMetricEmail(next.write_acl, principal.email)
+  };
+}
+
+function metricUpdateSourceForPrincipal(principal?: MetricAccessPrincipal): "api" | "ui" {
+  return principal?.key_id === "ui-session" ? "ui" : "api";
 }
 
 function readSeaTalkSyncTaskPayload(payload: Record<string, unknown>): { force?: boolean; includeExisting?: boolean } {
   return {
     force: payload.force === true,
     includeExisting: payload.include_existing === true || payload.includeExisting === true
+  };
+}
+
+function readTelegramSyncTaskPayload(payload: Record<string, unknown>): { clearWebhookOnConflict?: boolean; fetchTimeoutSec?: number; updateLimit?: number } {
+  return {
+    clearWebhookOnConflict: payload.clear_webhook_on_conflict === true || payload.clearWebhookOnConflict === true,
+    fetchTimeoutSec: readOptionalNumber(payload.fetch_timeout_sec ?? payload.fetchTimeoutSec),
+    updateLimit: readOptionalNumber(payload.update_limit ?? payload.updateLimit)
+  };
+}
+
+function failedTelegramTaskResult(job: { error?: string }): TelegramSyncResult {
+  return {
+    ok: false,
+    updates_seen: 0,
+    leads_created: 0,
+    paired_chats: 0,
+    duration_ms: 0,
+    error: job.error ?? "telegram_sync_task_failed"
+  };
+}
+
+function failedQQRelayTaskResult(job: { error?: string }): QQBotRelaySyncResult {
+  return {
+    ok: false,
+    events_seen: 0,
+    leads_created: 0,
+    acked: 0,
+    duration_ms: 0,
+    error: job.error ?? "qq_bot_relay_sync_task_failed"
   };
 }
 
@@ -1633,6 +2726,195 @@ function failedSeaTalkTaskResult(job: { error?: string }): SeaTalkLaterSyncResul
     duration_ms: 0,
     error: job.error ?? "seatalk_later_task_failed"
   };
+}
+
+function readObsidianSyncTaskPayload(payload: Record<string, unknown>): { force?: boolean; includeExisting?: boolean } {
+  return {
+    force: payload.force === true,
+    includeExisting: payload.include_existing === true || payload.includeExisting === true
+  };
+}
+
+function failedObsidianTaskResult(job: { error?: string }): ObsidianSyncResult {
+  return {
+    ok: false,
+    files_seen: 0,
+    leads_created: 0,
+    skipped: 0,
+    duration_ms: 0,
+    error: job.error ?? "obsidian_task_failed"
+  };
+}
+
+function isQQBotEventSecretValid(store: MemoryStore, request: express.Request): boolean {
+  const expected = store.getQQBotIntegrationInternalConfig().event_secret.trim();
+  if (!expected) return true;
+  const body = request.body && typeof request.body === "object" && !Array.isArray(request.body) ? (request.body as Record<string, unknown>) : {};
+  const provided =
+    request.header("x-spa-qq-event-secret") ||
+    (typeof request.query.secret === "string" ? request.query.secret : undefined) ||
+    (typeof body.event_secret === "string" ? body.event_secret : undefined);
+  return provided === expected;
+}
+
+function readOptionalNumber(value: unknown): number | undefined {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+  }
+  return undefined;
+}
+
+const defaultMergePortalApiBase = "http://127.0.0.1:5174/api";
+
+async function previewMergePortalPair(store: MemoryStore, routeKey: string): Promise<MergePortalPairPreviewResult> {
+  const topicMeta = await fetchMergePortalTopicMeta(routeKey);
+  const existing = findMergePortalExistingPair(store, topicMeta);
+  const routeAction = existing.topicKey
+    ? existing.topicKey.push_route_key === topicMeta.route_key && existing.topicKey.key === topicMeta.topic_group_key
+      ? "reuse_route_key"
+      : "update_route_key"
+    : "create_route_key";
+
+  return {
+    route_key: topicMeta.route_key,
+    topic_meta: topicMeta,
+    existing_project: existing.project,
+    existing_topic_key: existing.topicKey,
+    local_topic_action: existing.project ? "reuse_topic" : "create_topic",
+    local_route_action: routeAction
+  };
+}
+
+async function acceptMergePortalPair(store: MemoryStore, routeKey: string): Promise<MergePortalPairAcceptResult> {
+  const preview = await previewMergePortalPair(store, routeKey);
+  const topicMeta = preview.topic_meta;
+  const createdProject = !preview.existing_project;
+  const project =
+    preview.existing_project ??
+    store.createProject({
+      name: topicMeta.topic_name,
+      description: topicMeta.description ?? "Paired from Merge Portal route " + topicMeta.route_key + ".",
+      kind: "topic",
+      status: "active"
+    });
+
+  const keyInput = {
+    key: topicMeta.topic_group_key,
+    label: topicMeta.topic_name,
+    kind: "topic" as const,
+    match_type: "contains" as const,
+    enabled: true,
+    merge_trigger: true,
+    merge_target_key: topicMeta.merge_target_key ?? topicMeta.parent_key,
+    push_route_key: topicMeta.route_key,
+    portal_topic_meta: topicMeta
+  };
+
+  const topicKey = preview.existing_topic_key
+    ? store.updateProjectTopicKey(preview.existing_topic_key.project_id, preview.existing_topic_key.id, keyInput)
+    : store.createProjectTopicKey(project.id, keyInput);
+
+  return {
+    route_key: topicMeta.route_key,
+    topic_meta: topicMeta,
+    project,
+    topic_key: topicKey,
+    created_project: createdProject,
+    created_topic_key: !preview.existing_topic_key
+  };
+}
+
+function findMergePortalExistingPair(
+  store: MemoryStore,
+  meta: MergePortalTopicMeta
+): { project?: Project; topicKey?: ProjectTopicKey } {
+  const routeKey = store.listProjectTopicKeys().find((item) => item.push_route_key === meta.route_key);
+  if (routeKey) {
+    return {
+      project: store.getProject(routeKey.project_id),
+      topicKey: routeKey
+    };
+  }
+
+  const project = store.getProjectByName(meta.topic_name) ?? store.getProjectByName(meta.topic_group_key);
+  const topicKey = project
+    ? store.listProjectTopicKeys(project.id).find((item) => item.key === meta.topic_group_key || item.push_route_key === meta.route_key)
+    : undefined;
+  return { project, topicKey };
+}
+
+async function fetchMergePortalTopicMeta(routeKey: string): Promise<MergePortalTopicMeta> {
+  const baseUrl = mergePortalApiBase();
+  let response: Response;
+  try {
+    response = await fetch(baseUrl + "/pair/preview", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ route_key: routeKey })
+    });
+  } catch (error) {
+    throw new Error(
+      ("Merge Portal API is unavailable at " +
+        baseUrl +
+        ". Start Merge Portal dev server or set MERGE_PORTAL_API_BASE. " +
+        (error instanceof Error ? error.message : "")).trim()
+    );
+  }
+
+  if (!response.ok) {
+    throw new Error(await readMergePortalApiError(response, "Merge Portal pair preview failed with HTTP " + response.status + "."));
+  }
+
+  const payload = (await response.json()) as { topic_meta?: MergePortalTopicMeta };
+  if (!payload.topic_meta?.route_key || !payload.topic_meta.topic_group_key || !payload.topic_meta.topic_name || !payload.topic_meta.member_key) {
+    throw new Error("Merge Portal pair preview returned an invalid topic metadata payload.");
+  }
+  return { ...payload.topic_meta, source: "portal_api" };
+}
+
+function mergePortalApiBase(): string {
+  return (process.env.MERGE_PORTAL_API_BASE?.trim() || defaultMergePortalApiBase).replace(/\/+$/, "");
+}
+
+async function readMergePortalApiError(response: Response, fallback: string): Promise<string> {
+  try {
+    const payload = (await response.json()) as { error?: unknown };
+    return typeof payload.error === "string" && payload.error.trim() ? payload.error : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function readSeaTalkRequestSecret(request: express.Request): string | undefined {
+  return request.header("x-seatalk-secret") ?? request.header("x-spa-seatalk-secret") ?? undefined;
+}
+
+function writeSeaTalkIntakeResponse(response: express.Response, result: SeaTalkMessageIntakeResult): void {
+  const publicResult = {
+    ...result,
+    subscription: result.subscription ? redactSeaTalkSubscription(result.subscription) : undefined
+  };
+  if (!result.ok) {
+    const status =
+      result.error === "seatalk_subscription_secret_mismatch"
+        ? 401
+        : result.error === "seatalk_subscription_not_found"
+          ? 404
+          : 400;
+    response.status(status).json(publicResult);
+    return;
+  }
+  response.status(result.lead ? 201 : 200).json(publicResult);
+}
+
+function redactSeaTalkSubscription(subscription: SeaTalkSubscription): SeaTalkSubscription {
+  return subscription.secret ? { ...subscription, secret: maskSecretValue(subscription.secret) } : subscription;
+}
+
+function maskSecretValue(value: string): string {
+  return value.length <= 4 ? "****" : `${value.slice(0, 2)}****${value.slice(-2)}`;
 }
 
 function normalizeOfficeImMessageIntake(input: z.infer<typeof officeImMessageIntakeSchema>): CaptureEventInput {
@@ -1905,11 +3187,11 @@ const suggestionTypeLabels: Record<string, string> = {
   risk: "Risk",
   idea: "Idea",
   evidence: "Note",
-  badcase: "Negative note",
-  goodcase: "Positive note",
+  badcase: "Badcase",
+  goodcase: "Goodcase",
   decision: "Decision",
   todo: "Todo",
-  gap: "Gap",
+  gap: "Follow-up",
   note: "Note"
 };
 
@@ -1931,40 +3213,16 @@ function buildSuggestionCandidates(store: MemoryStore): ProactiveSuggestion[] {
       id: `follow-up-${openLead.id}`,
       kind: "follow_up",
       title: `Process "${openLead.summary || "new lead"}"`,
-      summary: "This lead is still waiting for routing. Decide whether it should become a note, an idea, a gap, or a follow-up task.",
+      summary: "This lead is still waiting for routing. Decide whether it should become a note, an idea, an insight, or a follow-up task.",
       evidence: [
         `Lead status: ${openLead.status}`,
         truncateForPrompt(openLead.raw_content || openLead.summary, 120),
         openLead.knowledge_tags.length ? `Knowledge tags: ${openLead.knowledge_tags.slice(0, 3).join(", ")}` : "No reviewed knowledge tag yet"
       ],
-      prompt: `Process this Lead into the right artifact. Preserve source truth, identify whether it is a note, idea, gap, decision, todo, or follow-up, and recommend the next user-visible action:\n\n${openLead.raw_content}`,
+      prompt: `Process this Lead into the right artifact. Preserve source truth, identify whether it is a note, idea, insight, decision, todo, or follow-up, and recommend the next user-visible action:\n\n${openLead.raw_content}`,
       confidence: "high",
       approval: "local",
       target: { kind: "lead", id: openLead.id }
-    });
-  }
-
-  const openGap = threads.find(
-    (thread) =>
-      thread.type === "gap" &&
-      thread.status === "open" &&
-      [thread.question, thread.description, thread.title].join(" ").trim().length > 12
-  );
-  if (openGap) {
-    suggestions.push({
-      id: `gap-${openGap.id}`,
-      kind: "knowledge_gap",
-      title: `Clarify "${openGap.title}"`,
-      summary: "An unresolved gap is blocking cleaner knowledge compilation. Turn it into one precise question or a small evidence request.",
-      evidence: [
-        openGap.question || openGap.description || "Open gap without a clear question",
-        openGap.classification_tags[0] ? `Project/topic: ${openGap.classification_tags[0]}` : "No project/topic classification",
-        `Status: ${openGap.status}`
-      ],
-      prompt: `Help me resolve this knowledge gap. Ask the smallest useful clarification question and suggest what evidence would close it:\n\n${openGap.question || openGap.description || openGap.title}`,
-      confidence: "medium",
-      approval: "local",
-      target: { kind: "thread", id: openGap.id, threadType: openGap.type }
     });
   }
 
@@ -2300,6 +3558,32 @@ function summarizeForTitle(value: string): string {
   return firstLine.length <= 96 ? firstLine : `${firstLine.slice(0, 93)}...`;
 }
 
+function normalizePetSource(source: string): PetNotificationInput["source"] {
+  const normalized = source.toLowerCase();
+  if (normalized.includes("codex")) return "codex";
+  if (normalized.includes("claude")) return "claude_code";
+  if (normalized.includes("seatalk")) return "seatalk";
+  if (normalized.includes("telegram")) return "telegram";
+  if (normalized.includes("obsidian")) return "obsidian";
+  if (normalized.includes("browser") || normalized.includes("chrome") || normalized.includes("webpage")) return "browser";
+  return "api";
+}
+
+function displayPetSource(source: string): string {
+  const normalized = normalizePetSource(source);
+  const labels: Record<PetNotificationInput["source"], string> = {
+    codex: "Codex",
+    claude_code: "Claude Code",
+    seatalk: "SeaTalk",
+    telegram: "Telegram",
+    obsidian: "Obsidian",
+    browser: "Browser",
+    api: "API",
+    system: "SPA"
+  };
+  return labels[normalized];
+}
+
 function truncateForPrompt(value: string, maxLength: number): string {
   const normalized = value.replace(/\s+/g, " ").trim();
   return normalized.length <= maxLength ? normalized : `${normalized.slice(0, maxLength - 3)}...`;
@@ -2349,12 +3633,24 @@ if (path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1
   const port = Number(readArg("--port") ?? process.env.SPA_API_PORT ?? process.env.POA_API_PORT ?? 37621);
   const host = process.env.SPA_API_HOST ?? process.env.POA_API_HOST ?? "127.0.0.1";
   const { app, store, telegram, seatalkLater } = createServer();
+  const startedAt = Date.now();
   const server = app.listen(port, host, () => {
     console.log(`SPA core listening on http://${host}:${port}`);
     console.log(`SQLite: ${resolveDbPath()}`);
+    coreLogger.info("server", "server.start", {
+      host,
+      port,
+      db_path: resolveDbPath(),
+      run_id: getDiagnosticRunId(),
+      runtime_profile: process.env.SPA_RUNTIME_PROFILE || "local-dev",
+      resource_dir: process.env.SPA_RESOURCE_DIR || "",
+      data_dir: process.env.SPA_DATA_DIR || "",
+      repo_root: process.env.SPA_REPO_ROOT || ""
+    });
   });
 
   const shutdown = () => {
+    coreLogger.info("server", "server.shutdown", timedFields(startedAt, { host, port }));
     telegram.stop();
     seatalkLater.stop();
     server.close(() => {
@@ -2365,4 +3661,11 @@ if (path.resolve(fileURLToPath(import.meta.url)) === path.resolve(process.argv[1
 
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+  process.on("uncaughtException", (error) => {
+    coreLogger.error("process", "uncaught_exception", { error_message: errorMessage(error) }, error);
+    throw error;
+  });
+  process.on("unhandledRejection", (reason) => {
+    coreLogger.error("process", "unhandled_rejection", { error_message: errorMessage(reason) }, reason);
+  });
 }

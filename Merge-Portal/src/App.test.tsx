@@ -144,12 +144,13 @@ describe("Merge Portal App", () => {
     await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
     await user.click(getTopicSelectButton(/Payment Processing/));
 
-    expect(getAdminTextInput("Topic ID key")).toHaveValue("payment-processing");
-    expect(getAdminTextInput("Name")).toHaveValue("Payment Processing");
-    expect(getAdminTextInput("Topic theme")).toHaveValue("Payment Processing");
-    expect((screen.getAllByLabelText("Member name")[0] as HTMLInputElement)).toHaveValue("Jenson");
-    expect((screen.getAllByLabelText("Member email")[0] as HTMLInputElement)).toHaveValue("Jenson@shopee.com");
-    expect((screen.getAllByLabelText("Member role")[0] as HTMLSelectElement)).toHaveValue("pic");
+    expect(screen.getByRole("heading", { level: 2, name: "Payment Processing" })).toBeInTheDocument();
+    expect(screen.getByText("Domain detail")).toBeInTheDocument();
+    expect(screen.getByText("Domain PIC")).toBeInTheDocument();
+    expect(screen.getByText("Jenson@shopee.com")).toBeInTheDocument();
+    expect(screen.getByText("Topics under this Domain")).toBeInTheDocument();
+    expect(screen.getByText("No Topic under this Domain yet.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Member name")).not.toBeInTheDocument();
   });
 
   it("lets Super Admin add a Topic under an existing Domain and generate contributor route keys", async () => {
@@ -157,10 +158,11 @@ describe("Merge Portal App", () => {
 
     await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
     await user.click(getTopicSelectButton(/Payment Processing/));
-    await user.click(screen.getByRole("button", { name: /Insert Child/ }));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
 
-    expect(screen.getByText("Inserted L2 under payment-processing")).toBeInTheDocument();
+    expect(screen.getByText("Draft L2 under payment-processing. Save Topic settings to add it to the tree.")).toBeInTheDocument();
     expect(getAdminTextInput("Topic ID key")).toHaveValue("payment-processing.new-topic");
+    expect(screen.getByLabelText("Domain")).toHaveValue("payment-processing");
 
     await user.click(screen.getByRole("button", { name: "Add contributor" }));
     const memberNames = screen.getAllByLabelText("Member name");
@@ -177,6 +179,25 @@ describe("Merge Portal App", () => {
     });
     await user.click(screen.getByRole("button", { name: "Copy route key for Tara" }));
     expect(writeText).toHaveBeenCalledWith("merge-t-payment-processing-new-topic-tara");
+
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+    expect(screen.getByText("Saved Topic Group settings")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+    expect(getTopicSelectButton(/New Topic/)).toBeInTheDocument();
+  });
+
+  it("keeps a new Topic out of the Domain tree until settings are saved", async () => {
+    const { user } = renderPortal();
+
+    await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
+    await user.click(getTopicSelectButton(/Acquire Services/));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+
+    expect(screen.getByText("Draft L2 under acquire-services. Save Topic settings to add it to the tree.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+
+    expect(screen.getByText("Discarded unsaved Topic draft")).toBeInTheDocument();
+    expect(screen.queryByText("acquire-services.new-topic")).not.toBeInTheDocument();
   });
 
   it("opens Reports as a top-level product-line reader surface with no published reports yet", async () => {
@@ -199,13 +220,13 @@ describe("Merge Portal App", () => {
 
     expect(screen.getByRole("heading", { level: 1, name: "Docs" })).toBeInTheDocument();
     expect(window.location.pathname).toBe("/shopeepay/docs");
-    expect(screen.getByRole("heading", { level: 2, name: "Product Docs Directory" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Docs directory" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Topic scope")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Interface language")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Product Manifesto" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "SPA Function Guide" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "MCP And Open API Catalog" })).toBeInTheDocument();
-    expect(screen.getByText("Document preview")).toBeInTheDocument();
+    expect(screen.queryByText("Recommended skill names")).not.toBeInTheDocument();
     expect(screen.queryByText("docs/product-manifesto.md")).not.toBeInTheDocument();
     expect(screen.queryByText("Content brief")).not.toBeInTheDocument();
     expect(screen.getByTitle("Product Manifesto preview")).toHaveAttribute("src", "/docs/en/product-manifesto.html");
@@ -224,22 +245,19 @@ describe("Merge Portal App", () => {
 
     await user.click(screen.getByRole("button", { name: "/spa-capture Skill Blueprint" }));
 
-    expect(screen.getAllByText("/topicswork").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("/metricsync").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("/spa-capture").length).toBeGreaterThan(0);
     expect(screen.queryByText("docs/skill-spa-capture.md")).not.toBeInTheDocument();
     expect(screen.getByTitle("/spa-capture Skill Blueprint preview")).toHaveAttribute("src", "/docs/en/skill-spa-capture.html");
     expect(getDocsPreviewLink("/docs/en/skill-spa-capture.html")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Interface language"), "zh");
 
-    expect(screen.getByRole("heading", { level: 2, name: "产品文档目录" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Docs 目录" })).toBeInTheDocument();
     expect(screen.getByTitle("/spa-capture Skill 蓝图 preview")).toHaveAttribute("src", "/docs/zh/skill-spa-capture.html");
     expect(getDocsPreviewLink("/docs/zh/skill-spa-capture.html")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Interface language"), "id");
 
-    expect(screen.getByRole("heading", { level: 2, name: "Direktori Dokumen Produk" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Direktori Docs" })).toBeInTheDocument();
     expect(screen.getByTitle("Blueprint Skill /spa-capture preview")).toHaveAttribute("src", "/docs/id/skill-spa-capture.html");
     expect(getDocsPreviewLink("/docs/id/skill-spa-capture.html")).toBeInTheDocument();
   });
@@ -255,75 +273,162 @@ describe("Merge Portal App", () => {
     expect(screen.getByLabelText("Interface language")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Metrics Management" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Metric Sets" })).toBeInTheDocument();
-    expect(screen.getByRole("table", { name: "ShopeePay metrics hierarchy" })).toBeInTheDocument();
+    expect(screen.getByRole("tree", { name: "ShopeePay metrics hierarchy" })).toBeInTheDocument();
     expect(screen.getByText("ShopeePay Growth & PnL")).toBeInTheDocument();
-    expect(screen.getAllByText("App Growth").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("MAU").length).toBeGreaterThan(0);
-    expect(screen.getByDisplayValue("18.6M")).toBeInTheDocument();
-
-    await user.clear(screen.getByLabelText("MAU value"));
-    await user.type(screen.getByLabelText("MAU value"), "19.1M");
-
-    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Save hierarchy" }));
-
-    expect(screen.getByText("Saved")).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue("MAU").length).toBeGreaterThan(0);
+    const metricSetTree = screen.getByRole("tree", { name: "ShopeePay metrics hierarchy" });
+    expect(within(metricSetTree).getByRole("button", { name: "Collapse L1 MAU" })).toBeInTheDocument();
+    expect(within(metricSetTree).getByRole("button", { name: "Collapse L1 Overall SPP MTU" })).toBeInTheDocument();
+    expect(within(metricSetTree).getByLabelText("MAU key")).toHaveValue("spp_mau");
+    expect(within(metricSetTree).getByLabelText("MAU value type")).toHaveValue("compact_number");
+    expect(within(metricSetTree).queryByLabelText("MAU business direction")).not.toBeInTheDocument();
+    expect(within(metricSetTree).queryByLabelText("MAU L1")).not.toBeInTheDocument();
+    expect(within(metricSetTree).queryByLabelText("MAU L2")).not.toBeInTheDocument();
+    expect(within(metricSetTree).queryByLabelText("MAU L3")).not.toBeInTheDocument();
+    expect(within(metricSetTree).getAllByDisplayValue("Total MTU").length).toBeGreaterThan(0);
+    await user.click(within(metricSetTree).getByRole("button", { name: "Collapse L1 Overall SPP MTU" }));
+    expect(within(metricSetTree).queryByDisplayValue("Total MTU")).not.toBeInTheDocument();
+    await user.click(within(metricSetTree).getByRole("button", { name: "Expand L1 Overall SPP MTU" }));
+    expect(within(metricSetTree).getAllByDisplayValue("Total MTU").length).toBeGreaterThan(0);
+    expect(within(metricSetTree).queryByDisplayValue("Off-eco P2M ADTPV / Offline")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("MAU value")).not.toBeInTheDocument();
+    await user.click(within(metricSetTree).getByRole("button", { name: "Save MAU" }));
+    expect(screen.getByText("Metric definition saved.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Create Metric Set" }));
-    await user.type(screen.getByLabelText("Metric Set name"), "ShopeePay Metric Set 2");
+    expect(screen.getByRole("dialog", { name: "Create Metric Set" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Metric Set name"), "ShopeePay Risk Metrics");
+    await user.clear(screen.getByLabelText("Metric Set admin"));
+    await user.type(screen.getByLabelText("Metric Set admin"), "risk.admin@shopee.com");
+    await user.clear(screen.getByLabelText("Owner"));
+    await user.type(screen.getByLabelText("Owner"), "ShopeePay Risk");
     await user.click(screen.getByRole("button", { name: "Create" }));
 
-    expect(screen.getByText("ShopeePay Metric Set 2")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "Create Metric Set" })).not.toBeInTheDocument();
+    expect(screen.getByText("ShopeePay Risk Metrics")).toBeInTheDocument();
+    expect(screen.getByText("Admin: risk.admin@shopee.com")).toBeInTheDocument();
+    expect(screen.getByText("Owner: ShopeePay Risk")).toBeInTheDocument();
     expect(screen.getByText("No metrics in this set yet. Add a metric row to start.")).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Add metric row" }));
 
-    expect(screen.getAllByText("New metric").length).toBeGreaterThan(0);
-    expect(screen.getByDisplayValue("0")).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue("New metric").length).toBeGreaterThan(0);
+    expect(screen.queryByDisplayValue("0")).not.toBeInTheDocument();
+    expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: /ShopeePay Growth & PnL/ }));
+    await user.click(screen.getByRole("button", { name: "Save hierarchy" }));
 
-    await user.click(screen.getByRole("tab", { name: "Metrics" }));
+    expect(screen.getByText("Save metric definition first: New metric")).toBeInTheDocument();
 
-    expect(screen.getByRole("heading", { level: 3, name: "Metric registry" })).toBeInTheDocument();
-    expect(screen.getByText("Monthly active users across ShopeePay App.")).toBeInTheDocument();
+    const growthMetricSetButton = screen
+      .getAllByRole("button", { name: /ShopeePay Growth & PnL/ })
+      .find((candidate: HTMLElement) => candidate.classList.contains("metric-set-select"));
+    expect(growthMetricSetButton).toBeDefined();
+    await user.click(growthMetricSetButton as HTMLElement);
+
+    await user.click(screen.getByRole("tab", { name: "Metric View" }));
+
+    expect(screen.getByRole("heading", { level: 3, name: "Metric View" })).toBeInTheDocument();
+    expect(screen.getByText(/Monthly active users across ShopeePay App\./)).toBeInTheDocument();
+    const mauValueInput = screen.getByLabelText("MAU current value") as HTMLInputElement;
+    await user.type(mauValueInput, "18.6M");
+    const metricValueCard = mauValueInput.closest("article") as HTMLElement;
+    await user.click(within(metricValueCard).getByRole("button", { name: "Save value" }));
+    await waitFor(() => expect(screen.getByText("Metric value updated.")).toBeInTheDocument());
+
+    await user.click(screen.getByRole("tab", { name: "Audit Log" }));
+
+    expect(screen.getByRole("heading", { level: 3, name: "Audit Log" })).toBeInTheDocument();
+    expect(screen.getAllByText("MAU").length).toBeGreaterThan(0);
+    expect(screen.getByText("Metric value updated")).toBeInTheDocument();
+    expect(screen.queryByText("18.6M")).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: "Access Keys" }));
 
-    expect(screen.getByRole("heading", { level: 3, name: "Access Keys" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Access Keys" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 3, name: "Authentication keys" })).toBeInTheDocument();
     expect(screen.getByText("Codex Metrics Read Key")).toBeInTheDocument();
+    expect(screen.getByText(/Read only/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Create access key" }));
+    expect(screen.getByRole("dialog", { name: "New Access Key" })).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Key name"), "Merge Portal Write Key");
+    await user.type(screen.getByLabelText("Public key"), "ssh-ed25519 AAAAC3NzaMergePortalWrite qihang.feng@shopee.com");
+    await user.selectOptions(screen.getByLabelText("Access mode"), "write");
+    await user.click(within(screen.getByRole("dialog", { name: "New Access Key" })).getByRole("button", { name: "Create access key" }));
+
+    expect(screen.queryByRole("dialog", { name: "New Access Key" })).not.toBeInTheDocument();
+    expect(screen.getByText("Merge Portal Write Key")).toBeInTheDocument();
+    expect(screen.getByText(/Read\/write/)).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("Interface language"), "zh");
 
     expect(screen.getByRole("heading", { level: 1, name: "指标" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "指标管理" })).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "指标集" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "指标查看" })).toBeInTheDocument();
   });
 
-  it("uploads and parses a weekly report template in Topic setup", async () => {
+  it("blocks invalid metric row saves before API persistence", async () => {
+    const { user } = renderPortal();
+
+    await user.click(getMetricsEntryButton());
+
+    const metricSetTree = screen.getByRole("tree", { name: "ShopeePay metrics hierarchy" });
+    const mauWriteAcl = within(metricSetTree).getByLabelText("MAU write ACL");
+    await user.clear(mauWriteAcl);
+    await user.click(within(metricSetTree).getByRole("button", { name: "Save MAU" }));
+    expect(screen.getByText("Read/write ACL requires at least one email.")).toBeInTheDocument();
+
+    await user.type(mauWriteAcl, "qihang.feng@shopee.com");
+    await user.deselectOptions(within(metricSetTree).getByLabelText("MAU domains"), "acquire-services");
+    await user.click(within(metricSetTree).getByRole("button", { name: "Save MAU" }));
+    expect(screen.getByText("At least one configured Domain is required.")).toBeInTheDocument();
+  });
+
+  it("configures a Topic report template family in Topic setup", async () => {
     const { user } = renderPortal();
 
     await user.click(screen.getByRole("button", { name: "Configure Topic" }));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+    await user.clear(getAdminTextInput("Name"));
+    await user.type(getAdminTextInput("Name"), "Payment Processing Weekly");
 
-    const uploadInput = screen.getByLabelText("Import report template file") as HTMLInputElement;
-    const templateFile = new File(["Payment Processing Weekly Update\nProgress:\nRisk evidence"], "weekly-template.md", {
+    const uploadInput = screen.getByLabelText("Import PIC output template file") as HTMLInputElement;
+    const templateFile = new File(["Payment Processing Report\nOverall judgement\nRisks"], "pic-output.md", {
       type: "text/markdown"
     });
     await user.upload(uploadInput, templateFile);
 
-    expect(screen.getAllByText("Imported file: weekly-template.md").length).toBeGreaterThan(0);
-    expect(screen.getByLabelText("Template document text")).toHaveValue(
-      "Payment Processing Weekly Update\nProgress:\nRisk evidence"
+    expect(screen.getByText("PIC output imported: pic-output.md")).toBeInTheDocument();
+    expect(screen.getByLabelText("PIC Output Template Markdown")).toHaveValue(
+      "# Payment Processing Report\n## Overall judgement\n## Risks"
     );
 
-    await user.click(screen.getByRole("button", { name: "Parse Template" }));
+    const mergePrompt = screen.getByLabelText("PIC Merge Prompt");
+    await user.clear(mergePrompt);
+    await user.type(mergePrompt, "Summarize risk evidence first and keep contributor provenance.");
 
-    expect(screen.getByText("Parsed report template prompt")).toBeInTheDocument();
-    expect(screen.getByLabelText("Parsed Markdown")).toHaveValue(
-      "# Payment Processing Weekly Update\n## Progress\n## Risk evidence"
-    );
-    expect((screen.getByLabelText("Report prompt") as HTMLTextAreaElement).value).toContain("Payment Processing");
+    await user.click(screen.getByRole("button", { name: "Add role template" }));
+    const roleKeyInputs = screen.getAllByLabelText("Role template key");
+    const roleLabelInputs = screen.getAllByLabelText("Role template label");
+    const roleMarkdownInputs = screen.getAllByLabelText("Role template Markdown");
+    await user.clear(roleKeyInputs[roleKeyInputs.length - 1]);
+    await user.type(roleKeyInputs[roleKeyInputs.length - 1], "data");
+    await user.clear(roleLabelInputs[roleLabelInputs.length - 1]);
+    await user.type(roleLabelInputs[roleLabelInputs.length - 1], "Data");
+    await user.clear(roleMarkdownInputs[roleMarkdownInputs.length - 1]);
+    await user.type(roleMarkdownInputs[roleMarkdownInputs.length - 1], "# Data Update\n## Metrics\n## Evidence");
+
+    await user.click(screen.getByRole("button", { name: "Add contributor" }));
+    const contributorTemplateRoles = screen.getAllByLabelText("Contributor template role");
+    await user.selectOptions(contributorTemplateRoles[contributorTemplateRoles.length - 1], "data");
+
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+
+    expect(screen.getByText("Saved Topic Group settings")).toBeInTheDocument();
+    expect(screen.getAllByDisplayValue("Data").length).toBeGreaterThan(0);
   });
 
   it("switches languages while preserving Topic as an untranslated product term", async () => {

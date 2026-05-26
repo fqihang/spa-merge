@@ -1,5 +1,6 @@
 import { Loader2, Plus } from "lucide-react";
 import { useState, type FormEvent, type RefObject } from "react";
+import { extractMergePortalRouteKeyFromPaste } from "../../../shared/merge-portal";
 import type { Translator } from "../../i18n";
 
 export interface LeadCaptureFormState {
@@ -12,17 +13,25 @@ export interface LeadCaptureFormState {
 export function LeadCreatePage({
   refElement,
   disabled,
+  onMergePortalRoutePaste,
   onSubmit,
   t
 }: {
   refElement: RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
+  onMergePortalRoutePaste?: (routeKey: string) => void;
   onSubmit: (input: LeadCaptureFormState) => Promise<void>;
   t: Translator;
 }) {
   return (
     <section className="lead-create-page">
-      <LeadCaptureForm refElement={refElement} disabled={disabled} onSubmit={onSubmit} t={t} />
+      <LeadCaptureForm
+        refElement={refElement}
+        disabled={disabled}
+        onMergePortalRoutePaste={onMergePortalRoutePaste}
+        onSubmit={onSubmit}
+        t={t}
+      />
     </section>
   );
 }
@@ -30,11 +39,13 @@ export function LeadCreatePage({
 function LeadCaptureForm({
   refElement,
   disabled,
+  onMergePortalRoutePaste,
   onSubmit,
   t
 }: {
   refElement: RefObject<HTMLTextAreaElement | null>;
   disabled: boolean;
+  onMergePortalRoutePaste?: (routeKey: string) => void;
   onSubmit: (input: LeadCaptureFormState) => Promise<void>;
   t: Translator;
 }) {
@@ -66,6 +77,12 @@ function LeadCaptureForm({
         ref={refElement}
         value={form.content}
         onChange={(event) => setForm({ ...form, content: event.target.value })}
+        onPaste={(event) => {
+          const routeKey = extractMergePortalRouteKeyFromPaste(event.clipboardData.getData("text/plain"));
+          if (!routeKey || !onMergePortalRoutePaste) return;
+          event.preventDefault();
+          onMergePortalRoutePaste(routeKey);
+        }}
         placeholder={t("common.capturePlaceholder")}
       />
       <div className="capture-controls">

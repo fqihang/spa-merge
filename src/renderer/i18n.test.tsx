@@ -70,6 +70,16 @@ describe("renderer i18n", () => {
     expect(createTranslator("xx" as LanguageCode)("language.label")).toBe("Language");
   });
 
+  it("keeps product artifact labels consistent", () => {
+    const t = createTranslator("en");
+    expect(t("nav.goodcases")).toBe("Goodcases");
+    expect(t("view.goodcases.title")).toBe("Goodcases");
+    expect(t("type.goodcase")).toBe("Goodcase");
+    expect(t("type.badcase")).toBe("Badcase");
+    expect(t("nav.verifications")).toBe("Insights");
+    expect(t("type.verification")).toBe("Insight");
+  });
+
   it("initializes from valid stored language and persists updates to localStorage and document lang", () => {
     window.localStorage.setItem(storageKey, "id");
     const harness = renderLanguageHarness();

@@ -107,18 +107,18 @@ Member push key rows should show:
 - Member name.
 - Member key.
 - Role: PIC or Member.
-- Computed push route, such as `growth.checkout/mina`.
+- Computed push route, such as `merge-t-growth-checkout-mina`.
 - Copy action for the computed push route.
 
 The push route is intentionally human-transferable in V0:
 
 1. Admin/PIC creates or confirms the Topic Group and member key.
-2. Portal computes `<topic_group_key>/<member_key>`.
+2. Portal computes a human-transferable `merge-t-<domain>-<topic>-<member-id>` route key from the Topic Group and member identity.
 3. Admin/PIC gives the route to the member offline or through an existing IM.
 4. The member saves that exact route in their local SPA Project/Topic settings.
 5. SPA attaches the route to future weekly report, badcase, idea, and merge proposal pushes.
 
-When a member pushes a weekly report, badcase, or idea, the portal can resolve the Topic Group from the Topic ID key and the contributor from the member key.
+When a member pushes a weekly report, badcase, or idea, the portal resolves the route key back to the Topic Group and contributor through the route registry.
 
 If the route cannot be resolved, the portal should reject the push with a clear route error: unknown Topic Group, unknown member key, disabled member, or revoked route.
 

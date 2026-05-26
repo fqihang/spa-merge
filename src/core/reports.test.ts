@@ -49,7 +49,7 @@ describe("weekly draft reports", () => {
     expect(draft.draft_markdown).toContain("补充本周可对外表达的进展或结果。");
     expect(draft.draft_markdown).toContain("确认是否存在风险、阻塞或需要协同的事项。");
     expect(draft.draft_markdown).toContain("补充下周计划或明确的 follow-up。");
-    expect(draft.draft_markdown).toContain("暂无明确证据或知识缺口素材。");
+    expect(draft.draft_markdown).toContain("暂无明确证据或待补充素材。");
     expect(draft.draft_markdown).toContain("暂无明确需要协同或决策的事项。");
   });
 
@@ -92,5 +92,31 @@ describe("weekly draft reports", () => {
     expect(draft.draft_markdown).toContain("## Optional");
     expect(draft.draft_markdown).toContain("- 暂无相关素材。");
     expect(draft.draft_markdown).toContain("## AI Review 建议");
+  });
+
+  it("builds a member draft from a Portal canonical member role template", () => {
+    const draft = buildWeeklyDraft(
+      {
+        weekStart: "2026-05-11",
+        portalMemberTemplate: {
+          role_key: "data",
+          label: "Data",
+          markdown: "# Data Update\n## Metrics\n## Evidence\n## Risks",
+          source: "topic_template_family"
+        }
+      },
+      [
+        entry({ id: "1", type: "evidence", summary: "Payment success rate recovered", project: "Payment" }),
+        entry({ id: "2", type: "risk", summary: "Risk data missing for BR", project: "Payment" })
+      ]
+    );
+
+    expect(draft.title).toBe("Data 2026-05-11");
+    expect(draft.draft_markdown).toContain("# Data (2026-05-11 - 2026-05-17)");
+    expect(draft.draft_markdown).toContain("## Metrics");
+    expect(draft.draft_markdown).toContain("## Evidence");
+    expect(draft.draft_markdown).toContain("Payment success rate recovered");
+    expect(draft.draft_markdown).toContain("## Risks");
+    expect(draft.draft_markdown).toContain("Risk data missing for BR");
   });
 });

@@ -1,5 +1,7 @@
 node_modules/
 dist/
+!wails/frontend/dist/
+!wails/frontend/dist/.gitkeep
 .tmp/
 .DS_Store
 *.log
@@ -7,3 +9,7 @@ dist/
 *.sqlite-shm
 *.sqlite-wal
 coverage/
+test-plans/runs/assets-*/
+test-plans/runs/*.json
+test-plans/runs/*.png
+test-plans/runs/

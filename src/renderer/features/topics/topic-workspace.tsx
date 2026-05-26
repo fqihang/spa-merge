@@ -404,7 +404,10 @@ function ProjectReportsPanel({
     () => buildMemberPushReadiness(sourceEntries, weekReports, topicKeys),
     [sourceEntries, weekReports, topicKeys]
   );
-  const canGenerate = !busy && Boolean(selectedTemplateId);
+  const portalTemplateBinding = topicKeys
+    .map((key) => key.portal_topic_meta?.report_template_binding)
+    .find((binding) => binding?.member_role_template_markdown);
+  const canGenerate = !busy && Boolean(selectedTemplateId || portalTemplateBinding?.member_role_template_markdown);
 
   useEffect(() => {
     setWeekStart(currentWeekStart());
@@ -464,7 +467,7 @@ function ProjectReportsPanel({
   }
 
   async function generateReport() {
-    if (!selectedTemplateId) {
+    if (!selectedTemplateId && !portalTemplateBinding?.member_role_template_markdown) {
       setMessage("Select or import a topic report template first.");
       return;
     }
@@ -476,7 +479,15 @@ function ProjectReportsPanel({
         knowledgeFrom,
         knowledgeTo,
         projects: [project.name],
-        template_id: selectedTemplateId
+        portalMemberTemplate: portalTemplateBinding?.member_role_template_markdown
+          ? {
+              role_key: portalTemplateBinding.member_role_template_key ?? "member",
+              label: portalTemplateBinding.member_role_template_label ?? "Member",
+              markdown: portalTemplateBinding.member_role_template_markdown,
+              source: portalTemplateBinding.source === "legacy_pic_output_only" ? "legacy_pic_output_only" : "topic_template_family"
+            }
+          : undefined,
+        template_id: portalTemplateBinding?.member_role_template_markdown ? undefined : selectedTemplateId
       });
       onReportsChange((current) => upsertWeeklyReport(current, report));
       setSelectedReportId(report.id);
@@ -725,6 +736,11 @@ function ProjectReportsPanel({
               <strong>{selectedTemplate?.spa_format.sections.length ?? 0} sections</strong>
               <small>{selectedTemplate?.parse_status ?? "waiting"}</small>
             </div>
+            {portalTemplateBinding?.member_role_template_markdown ? (
+              <div className="info-banner">
+                Portal canonical template: {portalTemplateBinding.member_role_template_label ?? portalTemplateBinding.member_role_template_key ?? "Member"}
+              </div>
+            ) : null}
           </section>
 
           <section className="weekly-report-list">

@@ -1,6 +1,6 @@
 import type { EntryType, MemoryEntry, WeeklyDraft, WeeklyDraftInput, WeeklyTemplate } from "../shared/types";
 import { addDays, fromDateInputValue, toDateInputValue } from "./date";
-import { inferTemplateEntryTypes } from "./weekly";
+import { inferTemplateEntryTypes, normalizeWeeklyTemplateFormat, parseWeeklyTemplateImport } from "./weekly";
 
 const typeHeadings: Record<EntryType, string> = {
   progress: "本周进展",
@@ -10,7 +10,7 @@ const typeHeadings: Record<EntryType, string> = {
   badcase: "反向证据",
   goodcase: "正向证据",
   idea: "Idea",
-  gap: "知识缺口",
+  gap: "待补充事项",
   todo: "下周计划",
   note: "补充记录"
 };
@@ -21,6 +21,35 @@ export function buildWeeklyDraft(input: WeeklyDraftInput, entries: MemoryEntry[]
   const weekStart = toDateInputValue(start);
   const weekEnd = toDateInputValue(end);
   const sourceIds = entries.map((entry) => entry.id);
+
+  if (input.portalMemberTemplate?.markdown.trim()) {
+    const parsed = parseWeeklyTemplateImport({
+      source_type: "markdown",
+      name: input.portalMemberTemplate.label,
+      content: input.portalMemberTemplate.markdown
+    });
+    const spaFormat = normalizeWeeklyTemplateFormat(parsed.spa_format, input.portalMemberTemplate.label);
+    return buildTemplatedWeeklyDraft(
+      input,
+      entries,
+      {
+        id: `portal-${input.portalMemberTemplate.role_key}`,
+        created_at: new Date(0).toISOString(),
+        updated_at: new Date(0).toISOString(),
+        name: input.portalMemberTemplate.label,
+        description: `Portal canonical member role template: ${input.portalMemberTemplate.role_key}`,
+        source_type: "markdown",
+        raw_content: input.portalMemberTemplate.markdown,
+        spa_format: { ...spaFormat, title: input.portalMemberTemplate.label },
+        parse_status: "parsed",
+        parse_notes: "Resolved from Merge Portal route-key metadata.",
+        status: "active"
+      },
+      weekStart,
+      weekEnd,
+      sourceIds
+    );
+  }
 
   if (template) {
     return buildTemplatedWeeklyDraft(input, entries, template, weekStart, weekEnd, sourceIds);
@@ -157,7 +186,7 @@ function missingSignals(entries: MemoryEntry[]): string[] {
 function buildKnowledgeSection(entries: MemoryEntry[]): string[] {
   const evidence = entries.filter((entry) => entry.type === "evidence" || entry.type === "badcase" || entry.type === "goodcase" || entry.type === "gap");
   if (evidence.length === 0) {
-    return ["- 暂无明确证据或知识缺口素材。"];
+    return ["- 暂无明确证据或待补充素材。"];
   }
   return evidence.slice(0, 8).map((entry) => `- [${entry.type}] ${entry.summary}`);
 }

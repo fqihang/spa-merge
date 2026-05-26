@@ -6,7 +6,9 @@ export type TaskHandler<T = unknown> = (job: TaskJob) => Promise<T> | T;
 export class TaskManager {
   private readonly handlers = new Map<string, TaskHandler>();
 
-  constructor(private readonly store: MemoryStore) {}
+  constructor(private readonly store: MemoryStore) {
+    this.recoverInterruptedJobs();
+  }
 
   register(type: string, handler: TaskHandler): void {
     const normalized = type.trim();
@@ -78,12 +80,14 @@ export class TaskManager {
 
     try {
       const result = await handler(this.store.getTaskJob(id) ?? queued);
+      const normalizedResult = normalizeTaskResult(result);
+      const resultFailed = normalizedResult.ok === false;
       const completed = this.store.updateTaskJob(id, {
-        status: "succeeded",
-        result: normalizeTaskResult(result),
-        progress: { stage: "completed" },
+        status: resultFailed ? "failed" : "succeeded",
+        result: normalizedResult,
+        progress: { stage: resultFailed ? "failed" : "completed" },
         completed_at: new Date().toISOString(),
-        error: ""
+        error: resultFailed ? readTaskResultError(normalizedResult) : ""
       });
       return { job: completed, result };
     } catch (error) {
@@ -94,6 +98,17 @@ export class TaskManager {
         completed_at: new Date().toISOString()
       });
       return { job: failed };
+    }
+  }
+
+  private recoverInterruptedJobs(): void {
+    for (const job of this.store.listTaskJobs({ status: "running", limit: 500 })) {
+      this.store.updateTaskJob(job.id, {
+        status: "failed",
+        progress: { stage: "interrupted" },
+        error: job.error ?? "task_interrupted_by_restart",
+        completed_at: new Date().toISOString()
+      });
     }
   }
 }
@@ -107,4 +122,8 @@ function normalizeTaskResult(value: unknown): Record<string, unknown> {
 
 function normalizeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function readTaskResultError(result: Record<string, unknown>): string {
+  return typeof result.error === "string" && result.error.trim() ? result.error.trim() : "task_result_not_ok";
 }

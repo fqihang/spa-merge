@@ -6,9 +6,16 @@ import type {
   TelegramIntegrationTestResult,
   TelegramSyncResult
 } from "../shared/types";
+import { randomUUID } from "node:crypto";
 import { MemoryStore } from "./db";
+import { coreLogger, timedFields } from "./diagnostics";
+import { storeImageAsset } from "./lead-assets";
 
 const CONNECTOR_VERSION = "telegram-v1";
+const TELEGRAM_RUNTIME_LOCK_KEY = "telegram.poller";
+const TELEGRAM_RUNTIME_LOCK_MIN_TTL_MS = 60_000;
+const TELEGRAM_SCHEDULED_FETCH_TIMEOUT_SEC = 0;
+const TELEGRAM_SCHEDULED_UPDATE_LIMIT = 25;
 
 interface TelegramApiResponse<T> {
   ok: boolean;
@@ -41,7 +48,7 @@ interface TelegramMessage {
   from?: TelegramUser;
   text?: string;
   caption?: string;
-  photo?: unknown;
+  photo?: TelegramPhotoSize[];
   document?: unknown;
   voice?: unknown;
   audio?: unknown;
@@ -62,6 +69,21 @@ interface TelegramWebhookInfo {
   last_error_message?: string;
 }
 
+interface TelegramPhotoSize {
+  file_id: string;
+  file_unique_id?: string;
+  width?: number;
+  height?: number;
+  file_size?: number;
+}
+
+interface TelegramFile {
+  file_id: string;
+  file_unique_id?: string;
+  file_size?: number;
+  file_path?: string;
+}
+
 class TelegramApiError extends Error {
   constructor(
     message: string,
@@ -73,10 +95,19 @@ class TelegramApiError extends Error {
 
 interface TelegramIntegrationWorkerOptions {
   processLead?: (lead: Lead) => Promise<Lead>;
+  runSyncJob?: (options: TelegramScheduledSyncJobOptions) => Promise<TelegramSyncResult>;
 }
 
 interface TelegramSyncOptions {
   clearWebhookOnConflict?: boolean;
+  fetchTimeoutSec?: number;
+  updateLimit?: number;
+}
+
+interface TelegramScheduledSyncJobOptions {
+  clearWebhookOnConflict?: boolean;
+  fetchTimeoutSec?: number;
+  updateLimit?: number;
 }
 
 export class TelegramIntegrationWorker {
@@ -84,6 +115,9 @@ export class TelegramIntegrationWorker {
   private polling = false;
   private loopPromise: Promise<void> | undefined;
   private abortController: AbortController | undefined;
+  private activeSyncPromise: Promise<TelegramSyncResult> | undefined;
+  private abortingForManualSync = false;
+  private readonly ownerId = `telegram:${process.pid}:${randomUUID()}`;
 
   constructor(
     private readonly store: MemoryStore,
@@ -102,6 +136,7 @@ export class TelegramIntegrationWorker {
   start(): void {
     if (this.running) return;
     this.running = true;
+    coreLogger.info("integration.telegram", "worker.start", {});
     this.loopPromise = this.loop();
   }
 
@@ -109,6 +144,8 @@ export class TelegramIntegrationWorker {
     this.running = false;
     this.abortController?.abort();
     this.abortController = undefined;
+    this.store.releaseConnectorRuntimeLock(TELEGRAM_RUNTIME_LOCK_KEY, this.ownerId);
+    coreLogger.info("integration.telegram", "worker.stop", {});
   }
 
   getStatus(): TelegramIntegrationStatus {
@@ -184,7 +221,81 @@ export class TelegramIntegrationWorker {
       return { ok: false, updates_seen: 0, leads_created: 0, paired_chats: pairedChats, error: "missing_bot_token" };
     }
 
+    if (this.activeSyncPromise) {
+      if (!options.clearWebhookOnConflict) {
+        return {
+          ok: true,
+          updates_seen: 0,
+          leads_created: 0,
+          paired_chats: pairedChats,
+          last_update_id: config.last_update_id,
+          skipped: true,
+          warning: "telegram_sync_already_running"
+        };
+      }
+      this.abortingForManualSync = true;
+      this.abortController?.abort();
+      await this.activeSyncPromise.catch(() => undefined);
+      this.abortingForManualSync = false;
+    }
+
+    const lockTtlMs = telegramRuntimeLockTtlMs(config.long_poll_timeout_sec);
+    const lockAcquired = this.store.acquireConnectorRuntimeLock(TELEGRAM_RUNTIME_LOCK_KEY, this.ownerId, lockTtlMs, {
+      pid: process.pid,
+      connector: "telegram",
+      manual: options.clearWebhookOnConflict === true
+    });
+    if (!lockAcquired) {
+      if (options.clearWebhookOnConflict) {
+        this.store.updateTelegramSyncState({ last_error: "telegram_local_lock_busy" });
+        return {
+          ok: false,
+          updates_seen: 0,
+          leads_created: 0,
+          paired_chats: pairedChats,
+          last_update_id: config.last_update_id,
+          error: "telegram_local_lock_busy"
+        };
+      }
+      return {
+        ok: true,
+        updates_seen: 0,
+        leads_created: 0,
+        paired_chats: pairedChats,
+        last_update_id: config.last_update_id,
+        skipped: true,
+        warning: "telegram_local_lock_busy"
+      };
+    }
+
+    const run = this.runSyncOnce(config, options);
+    this.activeSyncPromise = run;
+    try {
+      return await run;
+    } finally {
+      if (this.activeSyncPromise === run) {
+        this.activeSyncPromise = undefined;
+      }
+      this.store.releaseConnectorRuntimeLock(TELEGRAM_RUNTIME_LOCK_KEY, this.ownerId);
+    }
+  }
+
+  private async runSyncOnce(
+    config: ReturnType<MemoryStore["getTelegramIntegrationInternalConfig"]>,
+    options: TelegramSyncOptions
+  ): Promise<TelegramSyncResult> {
+    const startedAt = Date.now();
+    const pairedChats = config.paired_chats.filter((chat) => chat.enabled).length;
+    coreLogger.info("integration.telegram", "sync.start", {
+      paired_chats: pairedChats,
+      manual_conflict_recovery: options.clearWebhookOnConflict === true,
+      since_update_id: typeof config.last_update_id === "number" ? config.last_update_id + 1 : undefined
+    });
+
     const since = typeof config.last_update_id === "number" ? config.last_update_id + 1 : undefined;
+    const fetchTimeoutSec =
+      clampTelegramFetchTimeoutSec(options.fetchTimeoutSec) ?? (options.clearWebhookOnConflict ? 0 : config.long_poll_timeout_sec);
+    const updateLimit = clampTelegramUpdateLimit(options.updateLimit);
     const now = new Date().toISOString();
     let lastUpdateId = config.last_update_id;
     let leadsCreated = 0;
@@ -195,18 +306,27 @@ export class TelegramIntegrationWorker {
       this.abortController = new AbortController();
       let updates: TelegramUpdate[];
       try {
-        updates = await this.fetchUpdates(config, since);
+        updates = await this.fetchUpdates(config, since, fetchTimeoutSec, updateLimit);
       } catch (error) {
-        if (!options.clearWebhookOnConflict || !isTelegramWebhookConflict(error)) {
+        if (options.clearWebhookOnConflict && isTelegramWebhookConflict(error)) {
+          const clearResult = await this.clearWebhook({ dropPendingUpdates: false });
+          if (!clearResult.ok) {
+            throw new Error(clearResult.error ?? "telegram_webhook_clear_failed");
+          }
+          webhookCleared = true;
+          updates = await this.fetchUpdates(this.store.getTelegramIntegrationInternalConfig(), since, fetchTimeoutSec, updateLimit);
+        } else if (options.clearWebhookOnConflict && isTelegramPollingConflict(error)) {
+          await sleep(750);
+          updates = await this.fetchUpdates(this.store.getTelegramIntegrationInternalConfig(), since, fetchTimeoutSec, updateLimit);
+        } else {
           throw error;
         }
-        const clearResult = await this.clearWebhook({ dropPendingUpdates: false });
-        if (!clearResult.ok) {
-          throw new Error(clearResult.error ?? "telegram_webhook_clear_failed");
-        }
-        webhookCleared = true;
-        updates = await this.fetchUpdates(this.store.getTelegramIntegrationInternalConfig(), since);
       }
+      this.store.refreshConnectorRuntimeLock(
+        TELEGRAM_RUNTIME_LOCK_KEY,
+        this.ownerId,
+        telegramRuntimeLockTtlMs(config.long_poll_timeout_sec)
+      );
 
       for (const update of updates) {
         lastUpdateId = Math.max(lastUpdateId ?? update.update_id, update.update_id);
@@ -221,56 +341,91 @@ export class TelegramIntegrationWorker {
         last_error: undefined
       });
 
-      return {
+      const result = {
         ok: true,
         updates_seen: updates.length,
         leads_created: leadsCreated,
         paired_chats: pairedChats,
         last_update_id: lastUpdateId,
-        webhook_cleared: webhookCleared || undefined
+        webhook_cleared: webhookCleared || undefined,
+        duration_ms: Date.now() - startedAt
       };
+      coreLogger.info(
+        "integration.telegram",
+        "sync.complete",
+        timedFields(startedAt, {
+          updates_seen: result.updates_seen,
+          leads_created: result.leads_created,
+          paired_chats: result.paired_chats,
+          webhook_cleared: result.webhook_cleared === true
+        })
+      );
+      return result;
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError" && !this.running) {
-        return {
+      if (error instanceof Error && error.name === "AbortError" && (this.abortingForManualSync || !this.running)) {
+        const result = {
           ok: true,
           updates_seen: 0,
           leads_created: 0,
           paired_chats: pairedChats,
-          last_update_id: lastUpdateId
+          last_update_id: lastUpdateId,
+          skipped: true,
+          warning: "telegram_sync_aborted",
+          duration_ms: Date.now() - startedAt
         };
+        coreLogger.info("integration.telegram", "sync.aborted", timedFields(startedAt, { paired_chats: pairedChats }));
+        return result;
       }
       const message = normalizeTelegramError(error);
       this.store.updateTelegramSyncState({
         last_sync_at: now,
         last_error: message
       });
-      return {
+      const result = {
         ok: false,
         updates_seen: 0,
         leads_created: 0,
         paired_chats: pairedChats,
         last_update_id: lastUpdateId,
         webhook_cleared: webhookCleared || undefined,
+        duration_ms: Date.now() - startedAt,
         error: message
       };
+      coreLogger.error(
+        "integration.telegram",
+        "sync.failed",
+        timedFields(startedAt, {
+          paired_chats: pairedChats,
+          webhook_cleared: webhookCleared,
+          error_message: message
+        }),
+        error
+      );
+      return result;
     } finally {
       this.polling = false;
       this.abortController = undefined;
     }
   }
 
-  private async fetchUpdates(config: ReturnType<MemoryStore["getTelegramIntegrationInternalConfig"]>, since: number | undefined): Promise<TelegramUpdate[]> {
+  private async fetchUpdates(
+    config: ReturnType<MemoryStore["getTelegramIntegrationInternalConfig"]>,
+    since: number | undefined,
+    timeoutSec = config.long_poll_timeout_sec,
+    limit?: number
+  ): Promise<TelegramUpdate[]> {
     return telegramRequest<TelegramUpdate[]>(
       config.bot_token,
       "getUpdates",
       {
         offset: since,
-        timeout: config.long_poll_timeout_sec,
+        ...(limit ? { limit } : {}),
+        timeout: timeoutSec,
         allowed_updates: ["message"]
       },
       {
         signal: this.abortController?.signal,
-        timeoutMs: (config.long_poll_timeout_sec + 8) * 1000
+        timeoutMs: (timeoutSec + 8) * 1000
       }
     );
   }
@@ -283,7 +438,24 @@ export class TelegramIntegrationWorker {
         break;
       }
 
-      await this.syncOnce();
+      try {
+        await (this.options.runSyncJob?.({
+          clearWebhookOnConflict: false,
+          fetchTimeoutSec: TELEGRAM_SCHEDULED_FETCH_TIMEOUT_SEC,
+          updateLimit: TELEGRAM_SCHEDULED_UPDATE_LIMIT
+        }) ??
+          this.syncOnce({
+            fetchTimeoutSec: TELEGRAM_SCHEDULED_FETCH_TIMEOUT_SEC,
+            updateLimit: TELEGRAM_SCHEDULED_UPDATE_LIMIT
+          }));
+      } catch (error) {
+        const message = normalizeTelegramError(error);
+        this.store.updateTelegramSyncState({
+          last_sync_at: new Date().toISOString(),
+          last_error: message
+        });
+        coreLogger.error("integration.telegram", "scheduled_task.failed", { error_message: message }, error);
+      }
       await sleep(config.poll_interval_ms);
     }
   }
@@ -314,20 +486,6 @@ export class TelegramIntegrationWorker {
       raw_payload: buildTelegramLeadMeta(update, message, parsed, requestedTargetType),
       dedupe_key: `telegram:${update.update_id}:${chatId}:${message.message_id}`
     });
-
-    if (!parsed.text && !parsed.command) {
-      this.store.updateInboundRouteState(inbound.id, {
-        status: "ignored",
-        route_outcome: "ignored",
-        error: "telegram message has no supported text or command"
-      });
-      this.store.recordTelegramProcessedMessage({
-        update_id: update.update_id,
-        chat_id: chatId,
-        message_id: message.message_id
-      });
-      return {};
-    }
 
     if (parsed.command === "start") {
       await this.handleStartCommand(update, message, parsed.commandText);
@@ -361,7 +519,7 @@ export class TelegramIntegrationWorker {
         message,
         [
           "Send any direct message to capture a Lead.",
-          "Use /lead, /idea, /badcase, /goodcase, /followup, or /verification followed by text to give SPA a compile target."
+          "Use /lead, /idea, /badcase, /goodcase, /followup, or /insight followed by text to give SPA a compile target."
         ].join("\n")
       );
       this.store.updateInboundRouteState(inbound.id, {
@@ -405,7 +563,7 @@ export class TelegramIntegrationWorker {
     }
 
     const content = requestedTargetType ? parsed.commandText : parsed.text;
-    if (!content.trim()) {
+    if (parsed.command && !content.trim() && !parsed.mediaType) {
       await this.sendAckIfPossible(message, `Add text after /${parsed.command ?? "lead"} to capture it.`);
       this.store.updateInboundRouteState(inbound.id, {
         status: "failed",
@@ -422,14 +580,15 @@ export class TelegramIntegrationWorker {
 
     const routed = this.store.routeInboundMessage(inbound.id, { route_mode: "capture" });
     let lead = routed.lead;
-    if (!lead) {
-      this.store.recordTelegramProcessedMessage({
-        update_id: update.update_id,
+      if (!lead) {
+        this.store.recordTelegramProcessedMessage({
+          update_id: update.update_id,
         chat_id: chatId,
         message_id: message.message_id
       });
-      return {};
-    }
+        return {};
+      }
+    lead = await this.hydrateLeadMediaAsset(lead, message, parsed);
     if (this.options.processLead) {
       lead = await this.options.processLead(lead);
     }
@@ -447,6 +606,36 @@ export class TelegramIntegrationWorker {
     }
 
     return { lead };
+  }
+
+  private async hydrateLeadMediaAsset(lead: Lead, message: TelegramMessage, parsed: ReturnType<typeof parseTelegramMessage>): Promise<Lead> {
+    if (parsed.mediaType !== "photo") return lead;
+    try {
+      const asset = await downloadTelegramPhotoAsset(this.store.getTelegramIntegrationInternalConfig().bot_token, message, parsed);
+      if (!asset) return lead;
+      return this.store.updateLead(lead.id, {
+        meta: {
+          ...lead.meta,
+          modality: "image",
+          asset,
+          attachments: [asset],
+          telegram_media_hydrated_at: new Date().toISOString()
+        }
+      });
+    } catch (error) {
+      const messageText = normalizeTelegramError(error);
+      coreLogger.warn("integration.telegram", "media.download_failed", {
+        lead_id: lead.id,
+        telegram_message_id: message.message_id,
+        error_message: messageText
+      });
+      return this.store.updateLead(lead.id, {
+        meta: {
+          ...lead.meta,
+          telegram_media_download_error: messageText
+        }
+      });
+    }
   }
 
   private async handleStartCommand(update: TelegramUpdate, message: TelegramMessage, commandText: string): Promise<void> {
@@ -545,7 +734,18 @@ function telegramCommandTargetType(command: string | undefined): LeadCompileTarg
   if (normalized === "badcase" || normalized === "bad_case") return "badcase";
   if (normalized === "goodcase" || normalized === "good_case") return "goodcase";
   if (normalized === "followup" || normalized === "follow_up" || normalized === "todo") return "follow_up";
-  if (normalized === "verification" || normalized === "verify" || normalized === "test") return "verification";
+  if (
+    normalized === "insight" ||
+    normalized === "insights" ||
+    normalized === "finding" ||
+    normalized === "findings" ||
+    normalized === "keyfinding" ||
+    normalized === "key_finding" ||
+    normalized === "verification" ||
+    normalized === "verify" ||
+    normalized === "test"
+  )
+    return "verification";
   return undefined;
 }
 
@@ -592,15 +792,72 @@ function buildTelegramInboundAttachments(
   parsed: ReturnType<typeof parseTelegramMessage>
 ): Array<{ kind?: string; meta?: Record<string, unknown> }> {
   if (!parsed.mediaType) return [];
+  const photo = parsed.mediaType === "photo" ? selectBestTelegramPhoto(message.photo) : undefined;
   return [
     {
       kind: parsed.mediaType,
       meta: {
         has_caption: parsed.hasCaption,
-        message_id: message.message_id
+        message_id: message.message_id,
+        ...(photo
+          ? {
+              file_id: photo.file_id,
+              file_unique_id: photo.file_unique_id,
+              width: photo.width,
+              height: photo.height,
+              file_size: photo.file_size
+            }
+          : {})
       }
     }
   ];
+}
+
+async function downloadTelegramPhotoAsset(
+  token: string,
+  message: TelegramMessage,
+  parsed: ReturnType<typeof parseTelegramMessage>
+): Promise<Awaited<ReturnType<typeof storeImageAsset>> | undefined> {
+  const photo = selectBestTelegramPhoto(message.photo);
+  if (!token.trim() || !photo?.file_id) return undefined;
+
+  const file = await telegramRequest<TelegramFile>(token, "getFile", { file_id: photo.file_id }, { timeoutMs: 10_000 });
+  if (!file.file_path) {
+    throw new Error("telegram_photo_file_path_missing");
+  }
+
+  const downloadUrl = `https://api.telegram.org/file/bot${token}/${file.file_path}`;
+  const response = await fetch(downloadUrl, {
+    headers: {
+      "User-Agent": "SPA/1.0 telegram-media-capture"
+    }
+  });
+  if (!response.ok) {
+    throw new Error(`telegram_photo_download_failed:${response.status}`);
+  }
+
+  const fileName = telegramFileName(message, file.file_path);
+  return storeImageAsset({
+    bytes: Buffer.from(await response.arrayBuffer()),
+    mimeType: response.headers.get("content-type") || undefined,
+    originalFilename: fileName,
+    filename: fileName,
+    capturedAt: new Date(message.date * 1000).toISOString()
+  });
+}
+
+function selectBestTelegramPhoto(photos: TelegramPhotoSize[] | undefined): TelegramPhotoSize | undefined {
+  if (!Array.isArray(photos) || photos.length === 0) return undefined;
+  return [...photos].sort((a, b) => telegramPhotoRank(b) - telegramPhotoRank(a))[0];
+}
+
+function telegramPhotoRank(photo: TelegramPhotoSize): number {
+  return photo.file_size ?? (photo.width ?? 0) * (photo.height ?? 0);
+}
+
+function telegramFileName(message: TelegramMessage, filePath: string): string {
+  const extension = filePath.match(/\.[a-zA-Z0-9]+$/)?.[0] ?? ".jpg";
+  return `telegram-photo-${message.message_id}${extension}`;
 }
 
 function displayName(user: TelegramUser | undefined, chat: TelegramChat): string | undefined {
@@ -611,6 +868,26 @@ function displayName(user: TelegramUser | undefined, chat: TelegramChat): string
 
 function isTelegramWebhookConflict(error: unknown): boolean {
   return error instanceof TelegramApiError && error.errorCode === 409 && error.message.toLocaleLowerCase().includes("webhook");
+}
+
+function isTelegramPollingConflict(error: unknown): boolean {
+  return error instanceof TelegramApiError && error.errorCode === 409 && !isTelegramWebhookConflict(error);
+}
+
+function telegramRuntimeLockTtlMs(longPollTimeoutSec: number): number {
+  return Math.max(TELEGRAM_RUNTIME_LOCK_MIN_TTL_MS, (longPollTimeoutSec + 15) * 1000);
+}
+
+function clampTelegramUpdateLimit(limit: number | undefined): number | undefined {
+  if (limit === undefined) return undefined;
+  if (!Number.isFinite(limit)) return undefined;
+  return Math.min(Math.max(Math.trunc(limit), 1), 100);
+}
+
+function clampTelegramFetchTimeoutSec(timeoutSec: number | undefined): number | undefined {
+  if (timeoutSec === undefined) return undefined;
+  if (!Number.isFinite(timeoutSec)) return undefined;
+  return Math.min(Math.max(Math.trunc(timeoutSec), 0), 50);
 }
 
 function normalizeTelegramError(error: unknown): string {

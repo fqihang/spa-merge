@@ -2,6 +2,7 @@ import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import type {
   EntryType,
+  MergePortalTopicMeta,
   ProjectKind,
   ProjectTopicKey,
   ProjectTopicKeyKind,
@@ -158,12 +159,13 @@ export function ensureKnowledgeTag(db: Database.Database, name: string, source: 
 
 // ─── ProjectTopicKey types and helpers ─────────────────────────────────────────
 
-export type ProjectTopicKeyRow = Omit<ProjectTopicKey, "project_name" | "enabled" | "merge_trigger" | "merge_target_key" | "push_route_key"> & {
+export type ProjectTopicKeyRow = Omit<ProjectTopicKey, "project_name" | "enabled" | "merge_trigger" | "merge_target_key" | "push_route_key" | "portal_topic_meta"> & {
   project_name: string;
   enabled: 0 | 1;
   merge_trigger: 0 | 1;
   merge_target_key: string | null;
   push_route_key: string | null;
+  portal_topic_meta_json: string | null;
 };
 
 export interface ProjectTopicKeyHints {
@@ -175,13 +177,23 @@ export interface ProjectTopicKeyHints {
 }
 
 export function hydrateProjectTopicKey(row: ProjectTopicKeyRow): ProjectTopicKey {
+  const portalTopicMeta = parsePortalTopicMeta(row.portal_topic_meta_json);
+  const { portal_topic_meta_json, ...rest } = row;
   return {
-    ...row,
+    ...rest,
     enabled: Boolean(row.enabled),
     merge_trigger: Boolean(row.merge_trigger),
     merge_target_key: row.merge_target_key ?? undefined,
-    push_route_key: row.push_route_key ?? undefined
+    push_route_key: row.push_route_key ?? undefined,
+    portal_topic_meta: portalTopicMeta
   };
+}
+
+function parsePortalTopicMeta(value: string | null): MergePortalTopicMeta | undefined {
+  if (!value) return undefined;
+  const parsed = parseJsonObject(value) as Partial<MergePortalTopicMeta>;
+  if (!parsed.route_key || !parsed.topic_group_key || !parsed.topic_name || !parsed.member_key) return undefined;
+  return { ...parsed, source: "portal_api" } as MergePortalTopicMeta;
 }
 
 export function normalizeProjectTopicKey(key: string): string {

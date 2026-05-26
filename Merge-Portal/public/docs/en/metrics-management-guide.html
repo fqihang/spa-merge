@@ -7,45 +7,48 @@
     <link rel="stylesheet" href="../docs-visual.css" />
   </head>
   <body>
-    <main class="doc-page">
+    <main class="doc-page metrics-guide-page">
       <section class="hero doc-hero">
         <p class="eyebrow">Metrics Management / Operating Truth</p>
         <h1>Metrics Management Guide</h1>
-        <p>Metrics Management is an independent first-class product module. It is not a field inside Topic setup; it owns metric definitions, values, Metric Set hierarchy, permissions, access keys, and update audit.</p>
-        <div class="chip-row"><span class="chip">Metric</span><span class="chip">Metric Set</span><span class="chip">MetricUpdate</span><span class="chip">ACL</span><span class="chip">Access key</span><span class="chip">L1/L2/L3</span></div>
+        <p>Metrics Management is an independent first-class product module. It owns metric definitions, Metric Set hierarchy, value viewing, permissions, Access Keys, and audit records so the organization can run a metric-driven mode before integrating with Topic, Merge Portal, and agent skills.</p>
+        <div class="chip-row"><span class="chip">Metric Set</span><span class="chip">Metric definition</span><span class="chip">Metric View</span><span class="chip">Access Keys</span><span class="chip">Audit Log</span></div>
       </section>
       <section class="panel">
-        <span class="label">Core objects</span>
-
+        <span class="label">Start with the four work surfaces</span>
+        <p class="section-lead">A new user does not need to understand the database first. Start with what each page is for.</p>
         <div class="card-grid">
-          <article class="card"><span class="label">Metric</span><h2>Definition and value</h2><p>Name, natural-language definition, SQL definition, value type, display/raw value, Domain, and ACL.</p></article>
-          <article class="card"><span class="label">Metric Set</span><h2>Operating hierarchy</h2><p>Table-first L1/L2/L3 organization so managers read metrics by business structure.</p></article>
-          <article class="card"><span class="label">MetricUpdate</span><h2>Auditable write</h2><p>Actor email, source, reason, before/after value, and timestamp.</p></article>
+          <article class="card"><span class="label">Metric Set Table</span><h2>Define hierarchy and metrics</h2><p>Use the tree to show business direction and L1/L2/L3; use the expanded Metric meta card for metric name, key, value type, definition, Domain, read-only ACL, and read/write ACL.</p></article>
+          <article class="card"><span class="label">Metric View</span><h2>View and update current values</h2><p>Current value does not belong in the Metric Set definition table. Users see only readable metrics, and only writers can save new values.</p></article>
+          <article class="card"><span class="label">Access Keys</span><h2>Give agents/APIs/MCP an email identity</h2><p>An Access Key binds an email and scopes, similar to an SSH key. HTTP APIs and MCP tools resolve the email principal first, then check scope and Metric ACL.</p></article>
+          <article class="card"><span class="label">Audit Log</span><h2>Know who changed what</h2><p>Records create, save, delete, value update, and key actions. The page does not show before/after values by default to avoid leaking sensitive metrics.</p></article>
         </div>
       </section>
       <section class="panel">
-        <span class="label">Operating flow</span>
+        <span class="label">Daily admin operation</span>
         <div class="flow">
-          <article class="flow-step"><span class="number">1</span><strong>Create set</strong><p>Super admin creates a Metric Set and assigns an admin.</p></article>
-          <article class="flow-step"><span class="number">2</span><strong>Organize</strong><p>Admin manages hierarchy and metric membership in a table.</p></article>
-          <article class="flow-step"><span class="number">3</span><strong>Maintain</strong><p>Owner maintains definitions, values, Domains, and ACL.</p></article>
-          <article class="flow-step"><span class="number">4</span><strong>Access</strong><p>Agent/API reads or requests writes through email-bound access keys.</p></article>
-          <article class="flow-step"><span class="number">5</span><strong>Audit</strong><p>Every write leaves MetricUpdate history.</p></article>
+          <article class="flow-step"><span class="number">1</span><strong>Create set</strong><p>A Product line super admin creates a Metric Set and sets name, Owner, and Admin.</p></article>
+          <article class="flow-step"><span class="number">2</span><strong>Define rows</strong><p>The admin reads hierarchy in the Metric Set tree, then edits metric name, key, value type, Domain, read-only list, read/write list, definition, and SQL in the Metric meta card.</p></article>
+          <article class="flow-step"><span class="number">3</span><strong>Save safely</strong><p>Each row save validates required fields and hierarchy rules; deleting a Metric or Metric Set requires confirmation.</p></article>
+          <article class="flow-step"><span class="number">4</span><strong>Update values</strong><p>Use Metric View to inspect current values; people with write permission can update values directly.</p></article>
+          <article class="flow-step"><span class="number">5</span><strong>Audit and integrate</strong><p>Audit Log records write actions; agents or APIs read/write authorized metrics through Access Keys.</p></article>
         </div>
       </section>
-      <section class="callout"><strong>Important boundary</strong><p>Topic and Merge Portal may reference metric ids/keys, but they should not copy metric definitions or claim SQL has executed unless an authorized data connector actually ran it.</p></section>
       <section class="panel">
-        <span class="label">Permission and write checks</span>
+        <span class="label">Quality gates when saving a Metric</span>
         <table class="matrix">
-          <thead><tr><th>Check</th><th>Why it is required</th></tr></thead>
+          <thead><tr><th>Rule</th><th>What it means for users</th></tr></thead>
           <tbody>
-            <tr><td>Actor email</td><td>Identify which email principal the person or agent represents.</td></tr>
-            <tr><td>Scope</td><td>Access key must include the matching read/write scope.</td></tr>
-            <tr><td>Permission</td><td>Metric ACL must allow the target action.</td></tr>
-            <tr><td>Reason</td><td>Writes need a business reason for audit and review.</td></tr>
+            <tr><td>At least one read/write email</td><td>Every Metric must have someone responsible for maintenance.</td></tr>
+            <tr><td>L3 requires L2; L2 requires L1</td><td>Hierarchy may be blank only from lower levels upward; gaps are blocked.</td></tr>
+            <tr><td>Domain must come from configuration</td><td>Metric ownership follows Merge Portal Domain configuration, not free text.</td></tr>
+            <tr><td>Multiple Domains are stored structurally</td><td>Future Domain rename or cleanup tools can identify affected records.</td></tr>
+            <tr><td>Value updates enter Audit Log</td><td>Manual, API, MCP, and skill writes leave an action record.</td></tr>
+            <tr><td>Success must follow API success</td><td>Merge Portal save, delete, value update, and key actions show success only after the Metrics API succeeds.</td></tr>
           </tbody>
         </table>
       </section>
+      <section class="callout"><strong>Boundary</strong><p>Topic and Merge Portal may reference metric ids/keys, but they should not copy metric definitions, SQL definitions, or current values. Metrics Management is the source of truth.</p></section>
 
     </main>
   </body>

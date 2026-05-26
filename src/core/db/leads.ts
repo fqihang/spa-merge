@@ -153,6 +153,7 @@ function normalizeInboundAttachments(value: unknown): InboundAttachment[] {
 
 function inboundLeadSource(inbound: InboundMessage): string {
   if (inbound.source_type === "telegram") return "im:telegram";
+  if (inbound.source_type === "qq-bot") return "im:qq-bot";
   if (inbound.source_type.startsWith("im:")) return inbound.source_type;
   if (inbound.source_type.startsWith("inbound:")) return inbound.source_type;
   return `inbound:${inbound.source_type}`;

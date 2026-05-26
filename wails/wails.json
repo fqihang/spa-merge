@@ -1,0 +1,20 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "spa-wails",
+  "outputfilename": "SPA-Wails",
+  "frontend:install": "echo frontend dependencies live at repo root",
+  "frontend:build": "node ../../scripts/prepare-wails-assets.cjs",
+  "frontend:dev:watcher": "echo using repo-root renderer build",
+  "frontend:dev:serverUrl": "auto",
+  "author": {
+    "name": "S Personal Assistance",
+    "email": ""
+  },
+  "info": {
+    "companyName": "S Personal Assistance",
+    "productName": "SPA",
+    "productVersion": "1.0.0",
+    "copyright": "S Personal Assistance",
+    "comments": "Wails shell migration for SPA"
+  }
+}

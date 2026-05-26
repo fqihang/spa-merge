@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 
 const { execFileSync, spawn } = require("node:child_process");
+const fs = require("node:fs");
 const path = require("node:path");
 
 const appRoot = path.resolve(__dirname, "..");
+const legacyElectronWrapperPath = path.join(appRoot, ".tmp", "SPA.app");
 const vitePort = Number(process.env.SPA_VITE_PORT || 5173);
 const corePort = Number(process.env.SPA_API_PORT || process.env.POA_API_PORT || 37621);
 const currentPid = process.pid;
@@ -60,46 +62,43 @@ async function cleanTargets(options) {
 
   if (report.targets.length === 0) {
     console.log("No SPA workspace dev processes matched for cleanup.");
-    return;
-  }
-
-  if (options.dryRun) {
+  } else if (options.dryRun) {
     console.log("Dry run only. No processes were terminated.");
-    return;
-  }
+  } else {
+    console.log("Sending SIGTERM to matched SPA dev processes...");
+    for (const target of sortedTargetsForKill(report.targets)) {
+      sendSignal(target.pid, "SIGTERM");
+    }
 
-  console.log("Sending SIGTERM to matched SPA dev processes...");
-  for (const target of sortedTargetsForKill(report.targets)) {
-    sendSignal(target.pid, "SIGTERM");
-  }
+    await delay(1200);
 
-  await delay(1200);
+    const stillAlive = report.targets.filter((target) => isAlive(target.pid));
+    if (stillAlive.length > 0) {
+      console.log("Some processes survived SIGTERM. Sending SIGKILL...");
+      for (const target of sortedTargetsForKill(stillAlive)) {
+        sendSignal(target.pid, "SIGKILL");
+      }
+    }
 
-  const stillAlive = report.targets.filter((target) => isAlive(target.pid));
-  if (stillAlive.length > 0) {
-    console.log("Some processes survived SIGTERM. Sending SIGKILL...");
-    for (const target of sortedTargetsForKill(stillAlive)) {
-      sendSignal(target.pid, "SIGKILL");
+    await delay(300);
+    const survivors = report.targets.filter((target) => isAlive(target.pid));
+    if (survivors.length > 0) {
+      console.log("Cleanup completed with survivors:");
+      for (const survivor of survivors) {
+        console.log(formatTarget(survivor));
+      }
+      process.exitCode = 1;
+      return;
     }
   }
 
-  await delay(300);
-  const survivors = report.targets.filter((target) => isAlive(target.pid));
-  if (survivors.length > 0) {
-    console.log("Cleanup completed with survivors:");
-    for (const survivor of survivors) {
-      console.log(formatTarget(survivor));
-    }
-    process.exitCode = 1;
-    return;
-  }
-
+  cleanLegacyElectronWrapper(options);
   console.log("Cleanup complete.");
 }
 
 async function startDev() {
-  console.log("Starting SPA dev app...");
-  const child = spawn("npm", ["run", "dev"], {
+  console.log("Starting SPA web dev app...");
+  const child = spawn("npm", ["run", "dev:web"], {
     cwd: appRoot,
     stdio: "inherit",
     shell: process.platform === "win32"
@@ -164,6 +163,9 @@ function classifySpaProcess(processInfo) {
   if (command.includes(path.join(appRoot, ".tmp", "SPA.app", "Contents")) || command.includes(".tmp/SPA.app/Contents")) {
     return "SPA Electron app wrapper";
   }
+  if (command.includes(path.join(appRoot, "wails", "build", "bin", "spa-wails.app", "Contents", "MacOS", "SPA-Wails"))) {
+    return "SPA Wails app";
+  }
   if (command.includes("scripts/run-spa-electron.cjs") && isSpaRootProcess(processInfo)) return "SPA Electron launcher";
   if (command.includes("node_modules/.bin/concurrently") && command.includes("run-spa-electron.cjs") && isSpaRootProcess(processInfo)) {
     return "SPA dev supervisor";
@@ -176,6 +178,7 @@ function classifySpaProcess(processInfo) {
 function isSpaRootProcess(processInfo) {
   if (isExactRootCwd(processInfo)) return true;
   if (processInfo.command.includes(path.join(appRoot, ".tmp", "SPA.app"))) return true;
+  if (processInfo.command.includes(path.join(appRoot, "wails", "build", "bin", "spa-wails.app"))) return true;
   if (processInfo.command.includes(path.join(appRoot, "scripts", "run-spa-electron.cjs"))) return true;
   if (processInfo.command.includes(path.join(appRoot, "src", "core", "server.ts"))) return true;
   return false;
@@ -346,6 +349,16 @@ function sendSignal(pid, signal) {
   } catch {
     // Process already exited.
   }
+}
+
+function cleanLegacyElectronWrapper(options) {
+  if (!fs.existsSync(legacyElectronWrapperPath)) return;
+  if (options.dryRun) {
+    console.log(`Legacy Electron wrapper would be removed: ${legacyElectronWrapperPath}`);
+    return;
+  }
+  fs.rmSync(legacyElectronWrapperPath, { recursive: true, force: true });
+  console.log(`Removed legacy Electron wrapper: ${legacyElectronWrapperPath}`);
 }
 
 function isAlive(pid) {

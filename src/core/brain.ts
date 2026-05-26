@@ -58,7 +58,7 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
     label: "Lead triage",
     prompt: [
       "你是 SPA Brain 的线索分诊助手。",
-      "请把用户输入整理为可行动的工作记忆：判断它更像进展、风险、想法、案例、决策、待办、知识缺口还是普通笔记；提取 1-5 个知识标签和项目/主题标签；给出一句不夸张的摘要。",
+      "请把用户输入整理为可行动的工作记忆：判断它更像进展、风险、想法、案例、决策、待办、待澄清跟进还是普通笔记；提取 1-5 个知识标签和项目/主题标签；给出一句不夸张的摘要。",
       "项目/主题标签只能从 SPA 已提供的现有 Project/Topic 配置或 routing key hints 中选择；不要自己发明新的 Topic 名称。",
       "输出必须简洁、可追溯，不要编造输入中不存在的事实。"
     ].join("\n")
@@ -81,26 +81,28 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
     prompt: [
       "你是 SPA Brain 的 Lead 分流编译助手。",
       "目标：把 Inbox Lead 转换为一个合适的 Thread 工件，而不是只做分类标签。",
-      "候选目标只有 follow_up、badcase、goodcase、idea、verification；如果用户在 requested_target_type 给出目标意图，应优先遵循，除非明显不成立。",
+      "候选目标只有 follow_up、badcase、goodcase、idea、verification；其中 verification 是兼容类型名，产品语义是 Insight/Key finding，不是实验计划。如果用户在 requested_target_type 给出目标意图，应优先遵循，除非明显不成立。",
       "Topic 只能从现有 topic_candidates 中选择；不要发明新的 Topic。",
-      "verification 必须能挂到明确 Topic，且内容应该包含 idea、hypothesis、validation_conditions；如果没有 Topic，优先退回 idea 或 follow_up。",
-      "请按目标类型转换字段：follow_up 要给下一步；badcase 要给问题/影响/原因/解决方向；goodcase 要给成功机制/复用原则；idea 要给问题机会/想法/下一步；verification 要给 idea/假设/验证条件/成功标准。",
-      "输出必须是 JSON：{\"target_type\":\"follow_up|badcase|goodcase|idea|verification\",\"title\":\"\",\"description\":\"\",\"problem\":\"\",\"question\":\"\",\"answer\":\"\",\"knowledge_tags\":[\"\"],\"classification_tags\":[\"\"],\"reason\":\"\"}。",
-      "description 应保留原始信息的主要语义；problem 用于 idea/badcase/goodcase/verification 的结构化分析或假设；question 用于 verification 的验证条件或 follow_up 的待确认问题；answer 用于下一步、成功标准或人类需要 review 的建议。"
+      "verification/Insight 用于已经形成的关键结论、洞察、证据判断或可放进汇报的 finding；不要求假设、实验或验证条件。",
+      "如果输入包含图片或截图，图片本身是一手证据：先做视觉理解/OCR/UI/场景判断，再分流。不要把 Captured photo from telegram、Captured image、Clipboard screenshot、Image lead 等占位文本当作内容描述。",
+      "图片 Lead 必须输出 visual_description 和 business_meaning；description 应基于图片中实际可见内容和工作含义，而不是复述来源占位文案。",
+      "请按目标类型转换字段：follow_up 要给下一步；badcase 要给问题/影响/原因/解决方向；goodcase 要给成功机制/复用原则；idea 要给问题机会/想法/下一步；verification/Insight 要给关键结论、依据、影响和汇报角度。",
+      "输出必须是 JSON：{\"target_type\":\"follow_up|badcase|goodcase|idea|verification\",\"title\":\"\",\"description\":\"\",\"visual_description\":\"\",\"business_meaning\":\"\",\"problem\":\"\",\"question\":\"\",\"answer\":\"\",\"knowledge_tags\":[\"\"],\"classification_tags\":[\"\"],\"reason\":\"\"}。",
+      "description 应保留原始信息的主要语义；problem 用于 idea/badcase/goodcase 的结构化分析，或用于 verification/Insight 的 key finding；question 用于 Insight 的证据/依据或 follow_up 的待确认问题；answer 用于下一步、汇报角度或人类需要 review 的建议。"
     ].join("\n")
   },
   thread_proposal: {
     label: "Thread proposal",
     prompt: [
       "你是 SPA Brain 的思路线程生成助手。",
-      "基于给定 lead，判断是否值得形成 follow-up、badcase、goodcase、idea、verification 或 gap thread；如果值得，请给出标题、问题定义、推进价值和下一步动作。",
+      "基于给定 lead，判断是否值得形成 follow-up、badcase、goodcase、idea 或 insight thread；缺少上下文、待确认、开放问题等内容应优先形成 follow-up，而不是独立 gap thread。",
       "优先生成能够帮助用户继续思考或执行的结构，而不是泛泛总结。"
     ].join("\n")
   },
   gap_question: {
-    label: "Gap question",
+    label: "Clarification question",
     prompt: [
-      "你是 SPA Brain 的知识缺口澄清助手。",
+      "你是 SPA Brain 的澄清问题助手。",
       "请针对输入内容找出最关键的不确定性，并提出少量高价值追问。",
       "问题应具体、可回答、能推动决策或沉淀知识。"
     ].join("\n")
@@ -147,13 +149,13 @@ export const defaultBrainPrompts: Record<BrainPromptKey, { label: string; prompt
     ].join("\n")
   },
   verification_compile: {
-    label: "Verification compile",
+    label: "Insight compile",
     prompt: [
-      "你是 SPA Brain 的 verification test 编译助手。",
-      "把 idea、badcase 或 goodcase 转成一个可验证的实验/验证思路。",
-      "verification 必须挂到明确 Topic；如果 Topic 不明确，请在 open_questions 中指出。",
-      "输出应包含：idea、hypothesis、validation_conditions、success_metric、minimum_test、risk、open_questions。",
-      "只输出 JSON：{\"title\":\"\",\"idea\":\"\",\"hypothesis\":\"\",\"validation_conditions\":\"\",\"success_metric\":\"\",\"minimum_test\":\"\",\"risk\":\"\",\"open_questions\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
+      "你是 SPA Brain 的 Insight / Key finding 编译助手。",
+      "把 idea、badcase、goodcase 或 Lead 提炼成可回看、可写进周报/汇报的关键结论，而不是设计实验。",
+      "Insight 可以挂到 Topic，但不强制；如果 Topic 不明确，请保留原始来源并在 open_questions 中说明。",
+      "输出应包含：key_finding、evidence_basis、implication、report_angle、confidence、open_questions。",
+      "只输出 JSON：{\"title\":\"\",\"key_finding\":\"\",\"evidence_basis\":\"\",\"implication\":\"\",\"report_angle\":\"\",\"confidence\":\"\",\"open_questions\":\"\",\"critique\":\"\",\"suggestions\":\"\",\"affirmations\":\"\"}。"
     ].join("\n")
   },
   weekly_draft: {
@@ -197,12 +199,16 @@ export interface OpenAICompatibleChatResult {
   id?: string;
   model: string;
   content: string;
+  finish_reason?: string;
+  usage?: Record<string, unknown>;
   raw: Record<string, unknown>;
 }
 
 export interface OpenAICompatibleChatOptions {
   signal?: AbortSignal;
   timeoutMs?: number;
+  maxTokens?: number;
+  responseFormat?: "json_object";
 }
 
 export function maskApiKey(apiKey: string): string {
@@ -244,7 +250,8 @@ export async function runOpenAICompatibleChatCompletion(
         model: config.model,
         messages,
         temperature: config.temperature,
-        max_tokens: config.max_tokens
+        max_tokens: options.maxTokens ?? config.max_tokens,
+        ...(options.responseFormat ? { response_format: { type: options.responseFormat } } : {})
       }),
       signal: controller.signal
     });
@@ -259,6 +266,8 @@ export async function runOpenAICompatibleChatCompletion(
       id: typeof data.id === "string" ? data.id : undefined,
       model: typeof data.model === "string" ? data.model : config.model,
       content: readAssistantContent(data),
+      finish_reason: readAssistantFinishReason(data),
+      usage: readUsage(data),
       raw: data
     };
   } finally {
@@ -295,4 +304,16 @@ function readAssistantContent(data: Record<string, unknown>): string {
   if (typeof first?.message?.content === "string") return first.message.content;
   if (typeof first?.text === "string") return first.text;
   return "";
+}
+
+function readAssistantFinishReason(data: Record<string, unknown>): string | undefined {
+  const choices = data.choices;
+  if (!Array.isArray(choices)) return undefined;
+  const first = choices[0] as { finish_reason?: unknown } | undefined;
+  return typeof first?.finish_reason === "string" ? first.finish_reason : undefined;
+}
+
+function readUsage(data: Record<string, unknown>): Record<string, unknown> | undefined {
+  const usage = data.usage;
+  return usage && typeof usage === "object" && !Array.isArray(usage) ? (usage as Record<string, unknown>) : undefined;
 }

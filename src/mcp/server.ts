@@ -3,7 +3,8 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { z } from "zod";
 import { MemoryStore } from "../core/db";
 import { startOfLocalWeek, toDateInputValue } from "../core/date";
-import { entryStatuses, entryTypes, leadCompileTargetTypes, leadStatuses, threadStatuses, threadTypes } from "../shared/types";
+import { mcpQueryMetrics, mcpReadMetricSet, mcpUpdateMetricValue } from "./metrics-tools";
+import { entryStatuses, entryTypes, leadCompileTargetTypes, leadStatuses, metricStatuses, threadStatuses, threadTypes } from "../shared/types";
 
 async function main() {
   const store = new MemoryStore();
@@ -245,6 +246,86 @@ async function main() {
         {
           type: "text",
           text: JSON.stringify(entry, null, 2)
+        }
+      ]
+    };
+  }
+  );
+
+  server.registerTool(
+  "metrics_query",
+  {
+    title: "Query metrics",
+    description: "Read Metrics Management metric definitions and current values using an email-bound metric access key and metric ACL checks.",
+    inputSchema: {
+      access_key: z.string().min(1),
+      product_line_key: z.string().optional(),
+      domain: z.string().optional(),
+      status: z.enum(metricStatuses).optional(),
+      q: z.string().optional(),
+      limit: z.number().int().positive().max(1000).optional()
+    }
+  },
+  async (input) => {
+    const metrics = mcpQueryMetrics(store, input);
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(metrics, null, 2)
+        }
+      ]
+    };
+  }
+  );
+
+  server.registerTool(
+  "metric_set_read",
+  {
+    title: "Read metric set",
+    description: "Read a Metric Set hierarchy through the same access-key scope and metric ACL policy used by Metrics APIs.",
+    inputSchema: {
+      access_key: z.string().min(1),
+      metric_set_id: z.string().min(1)
+    }
+  },
+  async (input) => {
+    const tree = mcpReadMetricSet(store, input);
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(tree, null, 2)
+        }
+      ]
+    };
+  }
+  );
+
+  server.registerTool(
+  "metric_value_update",
+  {
+    title: "Update metric value",
+    description: "Update a metric's current value through MCP after enforcing key scope, write ACL, and audit logging.",
+    inputSchema: {
+      access_key: z.string().min(1),
+      metric_id: z.string().min(1),
+      current_value: z.string().min(1),
+      current_value_raw: z.string().optional(),
+      current_value_as_of: z.string().optional(),
+      reason: z.string().optional()
+    }
+  },
+  async (input) => {
+    const metric = mcpUpdateMetricValue(store, input);
+
+    return {
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify(metric, null, 2)
         }
       ]
     };

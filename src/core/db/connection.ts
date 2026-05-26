@@ -7,6 +7,9 @@ export function resolveDbPath(): string {
   if (process.env.SPA_DB_PATH || process.env.POA_DB_PATH) {
     return process.env.SPA_DB_PATH || process.env.POA_DB_PATH || "";
   }
+  if (process.env.SPA_DATA_DIR?.trim()) {
+    return path.join(process.env.SPA_DATA_DIR.trim(), "memory.sqlite");
+  }
   return path.join(os.homedir(), "Library", "Application Support", "SPA", "memory.sqlite");
 }
 

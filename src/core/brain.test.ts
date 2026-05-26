@@ -63,6 +63,37 @@ describe("brain defaults and OpenAI-compatible adapter", () => {
     expect(result).toMatchObject({ id: "chat-1", model: "returned-model", content: "hello" });
   });
 
+  it("can request JSON object output with a per-call max token budget", async () => {
+    const fetchMock = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) =>
+      new Response(
+        JSON.stringify({
+          id: "chat-json",
+          model: "returned-model",
+          choices: [{ message: { content: "{\"ok\":true}" }, finish_reason: "stop" }],
+          usage: { completion_tokens: 12 }
+        })
+      )
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await runOpenAICompatibleChatCompletion(
+      config(),
+      [{ role: "user", content: "Return JSON" }],
+      { timeoutMs: 1000, responseFormat: "json_object", maxTokens: 2048 }
+    );
+
+    const firstCall = fetchMock.mock.calls[0] as [string | URL | Request, RequestInit];
+    expect(JSON.parse(firstCall[1].body as string)).toMatchObject({
+      max_tokens: 2048,
+      response_format: { type: "json_object" }
+    });
+    expect(result).toMatchObject({
+      content: "{\"ok\":true}",
+      finish_reason: "stop",
+      usage: { completion_tokens: 12 }
+    });
+  });
+
   it("falls back to configured model and legacy text choices when response fields are absent", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ choices: [{ text: "legacy" }] }))));
 
