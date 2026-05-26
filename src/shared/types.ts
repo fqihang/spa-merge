@@ -1574,8 +1574,47 @@ export const brainPromptKeys = [
   "suggestion_scan"
 ] as const;
 
+export const brainRuntimeKinds = ["local_agent", "model_api"] as const;
+
+export const brainRuntimeStatuses = ["ready", "detected", "not_detected", "needs_setup", "error"] as const;
+
+export const brainRuntimeCapabilities = [
+  "chat",
+  "structured_output",
+  "vision",
+  "filesystem",
+  "coding",
+  "browser",
+  "mcp",
+  "long_context",
+  "local_only"
+] as const;
+
+export const brainAgentProfileIds = ["spa-default-agent", "inbox-compile-agent", "topic-report-editor-agent"] as const;
+
+export const brainSkillManifestIds = [
+  "source-normalize",
+  "modality-understand",
+  "route-transform",
+  "materialize-trace",
+  "topic-report-draft",
+  "topic-ai-highlight",
+  "skill-test"
+] as const;
+
+export const actionRunStatuses = ["idle", "starting", "running", "succeeded", "failed", "cancelled", "stale"] as const;
+
+export const actionRunExecutionModes = ["inline", "task"] as const;
+
 export type BrainProvider = (typeof brainProviderTypes)[number];
 export type BrainPromptKey = (typeof brainPromptKeys)[number];
+export type BrainRuntimeKind = (typeof brainRuntimeKinds)[number];
+export type BrainRuntimeStatus = (typeof brainRuntimeStatuses)[number];
+export type BrainRuntimeCapability = (typeof brainRuntimeCapabilities)[number];
+export type BrainAgentProfileId = (typeof brainAgentProfileIds)[number];
+export type BrainSkillManifestId = (typeof brainSkillManifestIds)[number];
+export type ActionRunStatus = (typeof actionRunStatuses)[number];
+export type ActionRunExecutionMode = (typeof actionRunExecutionModes)[number];
 
 export interface BrainLlmProviderConfig {
   provider: BrainProvider;
@@ -1630,6 +1669,119 @@ export interface BrainTestResult {
   reason?: string;
   response_text?: string;
   error?: string;
+}
+
+export interface BrainRuntime {
+  id: "codex-cli" | "claude-code-cli" | "model-api-provider" | string;
+  name: string;
+  kind: BrainRuntimeKind;
+  status: BrainRuntimeStatus;
+  recommended: boolean;
+  source: "safe_cli_detection" | "provider_config" | "manual";
+  model?: string;
+  provider?: BrainProvider;
+  capabilities: BrainRuntimeCapability[];
+  assigned_agent_ids: BrainAgentProfileId[];
+  detail: string;
+  last_checked_at?: string;
+  warning?: string;
+}
+
+export interface BrainAgentProfile {
+  id: BrainAgentProfileId;
+  name: string;
+  summary: string;
+  default_runtime_id: BrainRuntime["id"];
+  fallback_runtime_id?: BrainRuntime["id"];
+  trigger_summary: string;
+  output_summary: string;
+  skill_ids: BrainSkillManifestId[];
+  advanced_entrypoints: Array<"view_prompt" | "open_with" | "reveal_folder">;
+}
+
+export interface BrainSkillManifest {
+  id: BrainSkillManifestId;
+  name: string;
+  summary: string;
+  source: "factory" | "cloud" | "local";
+  version: string;
+  required_capabilities: BrainRuntimeCapability[];
+  used_by_agent_ids: BrainAgentProfileId[];
+  local_path?: string;
+  common_failure?: string;
+}
+
+export interface ActionRun {
+  id: string;
+  created_at: string;
+  updated_at: string;
+  action_key: string;
+  target_ref: string;
+  agent_id: BrainAgentProfileId;
+  runtime_id: BrainRuntime["id"];
+  skill_ids: BrainSkillManifestId[];
+  status: ActionRunStatus;
+  execution_mode: ActionRunExecutionMode;
+  trigger_source: "manual" | "schedule" | "connector_event" | "retry" | "system";
+  task_job_id?: string;
+  started_at?: string;
+  completed_at?: string;
+  result_ref?: string;
+  input_summary?: string;
+  compact_trace: string[];
+  advanced_diagnostics: Record<string, unknown>;
+  error?: string;
+}
+
+export interface ActionRunInput {
+  action_key: string;
+  target_ref: string;
+  agent_id: BrainAgentProfileId;
+  runtime_id: BrainRuntime["id"];
+  skill_ids?: BrainSkillManifestId[];
+  execution_mode?: ActionRunExecutionMode;
+  trigger_source?: ActionRun["trigger_source"];
+  task_job_id?: string;
+  input_summary?: string;
+  compact_trace?: string[];
+  advanced_diagnostics?: Record<string, unknown>;
+}
+
+export interface ActionRunPatch {
+  status?: ActionRunStatus;
+  runtime_id?: BrainRuntime["id"];
+  task_job_id?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  result_ref?: string | null;
+  compact_trace?: string[];
+  advanced_diagnostics?: Record<string, unknown>;
+  error?: string | null;
+}
+
+export interface ActionRunFilters {
+  action_key?: string;
+  target_ref?: string;
+  agent_id?: BrainAgentProfileId;
+  runtime_id?: BrainRuntime["id"];
+  status?: ActionRunStatus;
+  limit?: number;
+}
+
+export interface BrainRuntimeCatalogResponse {
+  runtimes: BrainRuntime[];
+}
+
+export interface BrainAgentProfilesResponse {
+  agents: BrainAgentProfile[];
+}
+
+export interface BrainSkillsResponse {
+  skills: BrainSkillManifest[];
+}
+
+export interface BrainRunsResponse {
+  runs: ActionRun[];
 }
 
 export type ClipboardJudgeKind = "text" | "link" | "image" | "document";
