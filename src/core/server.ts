@@ -61,6 +61,13 @@ import { MemoryStore, resolveDbPath } from "./db";
 import { coreLogger, errorMessage, getDiagnosticRunId, timedFields } from "./diagnostics";
 import { captureImageLead, resolveLeadImageDir } from "./lead-assets";
 import {
+  appendArtifactProposal,
+  applyArtifactProposal,
+  createArtifactProposal,
+  dismissArtifactProposal,
+  listArtifactProposals
+} from "./services/artifact-proposal-service";
+import {
   assertMetricReadAccess,
   assertMetricWriteAccess,
   filterMetricSetTreeForPrincipal,
@@ -678,6 +685,28 @@ const threadConversionDraftSchema = z
   .object({
     target_type: z.enum(threadTypes),
     instruction: z.string().optional()
+  })
+  .strict();
+
+const artifactActionKeys = [
+  "artifact.clarify_next_move",
+  "artifact.extract_lesson",
+  "artifact.extract_reusable_pattern",
+  "artifact.shape_validation",
+  "artifact.use_in_report"
+] as const;
+
+const createArtifactProposalSchema = z
+  .object({
+    action_key: z.enum(artifactActionKeys),
+    instruction: z.string().optional()
+  })
+  .strict();
+
+const updateArtifactProposalSchema = z
+  .object({
+    status: z.enum(["applied", "dismissed"]),
+    comment: z.string().optional()
   })
   .strict();
 
@@ -2350,6 +2379,44 @@ export function createServer(store = new MemoryStore()) {
     try {
       const input = threadConversionDraftSchema.parse(request.body);
       response.json(await artifacts.buildConversionDraft(request.params.id, input.target_type, input.instruction ?? ""));
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.post("/threads/:id/artifact-proposals", (request, response, next) => {
+    try {
+      const thread = store.getThread(request.params.id);
+      if (!thread) {
+        response.status(404).json({ error: "thread_not_found" });
+        return;
+      }
+      const input = createArtifactProposalSchema.parse(request.body);
+      const proposal = createArtifactProposal(thread, input);
+      const updated = store.updateThread(thread.id, {
+        meta: appendArtifactProposal(thread.meta, proposal)
+      });
+      response.status(201).json({ thread: updated, proposal });
+    } catch (error) {
+      next(error);
+    }
+  });
+
+  app.patch("/threads/:id/artifact-proposals/:proposalId", (request, response, next) => {
+    try {
+      const thread = store.getThread(request.params.id);
+      if (!thread) {
+        response.status(404).json({ error: "thread_not_found" });
+        return;
+      }
+      const input = updateArtifactProposalSchema.parse(request.body);
+      const nextMeta =
+        input.status === "applied"
+          ? applyArtifactProposal(thread.meta, request.params.proposalId, { comment: input.comment })
+          : dismissArtifactProposal(thread.meta, request.params.proposalId);
+      const updated = store.updateThread(thread.id, { meta: nextMeta });
+      const proposal = listArtifactProposals(updated.meta).find((item) => item.id === request.params.proposalId);
+      response.json({ thread: updated, proposal });
     } catch (error) {
       next(error);
     }

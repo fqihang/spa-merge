@@ -2,6 +2,9 @@
 
 ## 2026-05-26
 
+- Implemented the Artifact Rich Review V0 foundation: rich artifact body contracts, safe renderer cards, proposal comment service/API, artifact detail action strip, Ask Again steering, and Topic composer reuse markers.
+- Decided artifact details should become lightweight working surfaces with rich AI-organized bodies, proposal comments, and report/signal reuse markers rather than heavy form pages.
+- Decided V0 storage for artifact rich body, proposals, and reuse intent can live in `threads.meta_json` behind typed adapters.
 - Approved the SeaTalk Intentional Inbox Capture design: SeaTalk is a low-noise Inbox source, not a SeaTalk workbench. Only user-marked Later items and SPA-configured self-chat messages enter Inbox in V0; normal mentions, replies, unread messages, and group traffic stay out of SPA lead capture.
 - Locked SeaTalk Inbox behavior to ordinary Lead mechanics: Inbox list shows source `SeaTalk`, internal provenance such as Later/self chat stays in metadata/detail diagnostics, original text/attachments/source are preserved, and downstream interpretation uses the existing Inbox/AI Compile flow without direct self-chat command execution.
 - Designed the Topic Domain knowledge repo direction: Merge Portal DB remains the workflow state source while one Git repo per Domain stores only published weekly reports and reviewed Topic/Domain memory. Weekly report publish enqueues asynchronous Git submit tasks, signals/drafts/proposals do not enter Git, Knowledge Distillation is manually triggered by Topic PICs after publish, Domain PIC gets a Knowledge Audit page with 30-day stale Topic warnings, and SPA syncs Domain repo files directly with simple directory filtering instead of a Memory Index API.

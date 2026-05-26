@@ -647,3 +647,15 @@ AI highlight is a manual prompt, not an automatic page-load prompt. It should co
 AI highlight notes must be short: at most 25 English words or an equivalent concise Chinese length. They should explain why a signal may matter for the current report, not rewrite the signal itself.
 
 AI highlight must not auto-select signals, mutate source signal records, create report content, or trigger Merge Portal push.
+
+## 2026-05-26 - Artifact Review Skill Prompt Contract
+
+Artifact review prompts should optimize for natural-language usefulness, not many small fields. The default output should feel like a compact working artifact that helps the user understand, improve, and reuse the signal.
+
+Each artifact action should return one concise proposal comment plus a revised rich body suggestion when useful. Avoid exposing separate `evidence_basis`, `implication`, `confidence`, `open_questions`, or `report_angle` fields in the normal artifact detail UI.
+
+`Ask again` must honor the user's steering instruction and preserve the artifact's original evidence and provenance.
+
+Idea validation shaping is an optional skill-guided action configured through Brain/Skill settings, not a mandatory hardcoded Idea workflow.
+
+Artifact review output may include structured sections, markdown-like plain text, and media references for SPA to render safely. It must not require arbitrary HTML execution in the renderer.

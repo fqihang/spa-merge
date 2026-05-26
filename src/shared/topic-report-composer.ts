@@ -1,3 +1,4 @@
+import { readArtifactReuseIntent, type ArtifactReuseIntent } from "./artifact-rich-body";
 import type { Thread, ThreadType } from "./types";
 
 export const TOPIC_SIGNAL_LIMIT = 50;
@@ -18,6 +19,7 @@ export interface TopicSignalCandidate {
   source_ref?: {
     lead_id?: string;
   };
+  reuse_intent?: ArtifactReuseIntent;
   highlight_note?: string;
   highlight_rank?: number;
 }
@@ -71,7 +73,7 @@ export function buildLatestTopicSignals(
       return thread.classification_tags.map(normalizeTag).includes(normalizedTopic);
     })
     .map(threadToSignal)
-    .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at))
+    .sort(sortSignals)
     .slice(0, Math.max(0, limit));
 }
 
@@ -129,6 +131,7 @@ export function clampHighlightNote(note: string, maxWords = HIGHLIGHT_NOTE_MAX_W
 }
 
 function threadToSignal(thread: Thread): TopicSignalCandidate {
+  const reuseIntent = readArtifactReuseIntent(thread.meta);
   const signal: TopicSignalCandidate = {
     id: thread.id,
     source_kind: "thread",
@@ -139,10 +142,24 @@ function threadToSignal(thread: Thread): TopicSignalCandidate {
     updated_at: thread.updated_at,
     status: thread.status
   };
+  if (reuseIntent.use_in_report || reuseIntent.push_as_signal || reuseIntent.topic_name || reuseIntent.note) {
+    signal.reuse_intent = reuseIntent;
+  }
   if (thread.lead_id) {
     signal.source_ref = { lead_id: thread.lead_id };
   }
   return signal;
+}
+
+function sortSignals(a: TopicSignalCandidate, b: TopicSignalCandidate): number {
+  const aScore = reuseIntentScore(a.reuse_intent);
+  const bScore = reuseIntentScore(b.reuse_intent);
+  if (aScore !== bScore) return bScore - aScore;
+  return Date.parse(b.updated_at) - Date.parse(a.updated_at);
+}
+
+function reuseIntentScore(intent: ArtifactReuseIntent | undefined): number {
+  return (intent?.use_in_report ? 2 : 0) + (intent?.push_as_signal ? 1 : 0);
 }
 
 function summarizeThread(thread: Thread): string {

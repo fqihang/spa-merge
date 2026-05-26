@@ -1621,6 +1621,17 @@ Acceptance criteria:
 - Doc import must not automatically create Topics, push to Merge Portal, upload source documents, or rewrite the user's original document.
 - See `docs/superpowers/specs/2026-05-26-doc-import-skill-design.md` for the approved design.
 
+## 2026-05-26 - Artifact Detail Working Surface
+
+- Artifact detail pages for Follow-up, Badcase, Goodcase, Idea, and Verification/Insight should prioritize a rich AI-organized body over form-like fields.
+- The rich artifact body should be rendered from safe structured sections and media refs, not arbitrary HTML injection.
+- Badcase and Goodcase details should show image evidence when available. Idea and Follow-up details may collapse images unless the image is central to understanding.
+- Artifact pages should support compact type-specific AI actions that produce proposal comments below the artifact body.
+- Proposal actions must use an AI proposal plus human approval model. Users can apply, edit then apply, dismiss, or ask again with steering instructions.
+- Artifact pages should expose lightweight reuse intent markers: `Use in report` and `Push as signal`.
+- Topic report composer should surface artifacts marked for report or push-as-signal, while preserving the default latest-50 signal browsing model and manual AI Highlight behavior.
+- V0 storage for rich artifact body, proposal history, and reuse intent may live in `threads.meta_json` behind typed adapters instead of adding first-class tables.
+
 ## Open Questions
 
 - Should SPA treat `Capture` as always creating both a memory entry and a lead, or should the user choose the destination?

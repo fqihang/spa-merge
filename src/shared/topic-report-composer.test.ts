@@ -47,6 +47,41 @@ describe("topic report composer signal lane", () => {
     expect(signals.at(-1)?.id).toBe("thread-5");
   });
 
+  it("surfaces artifacts marked for report or signal before unmarked latest items", () => {
+    const signals = buildLatestTopicSignals(
+      [
+        thread({
+          id: "newer",
+          type: "idea",
+          title: "Newer unmarked signal",
+          updated_at: "2026-05-26T10:00:00.000Z"
+        }),
+        thread({
+          id: "marked",
+          type: "badcase",
+          title: "Marked checkout risk",
+          updated_at: "2026-05-25T10:00:00.000Z",
+          meta: {
+            artifact_reuse_intent: {
+              use_in_report: true,
+              push_as_signal: true,
+              topic_name: "Growth",
+              note: "Use as weekly signal."
+            }
+          }
+        })
+      ],
+      "Growth"
+    );
+
+    expect(signals[0]?.id).toBe("marked");
+    expect(signals[0]?.reuse_intent).toMatchObject({
+      use_in_report: true,
+      push_as_signal: true,
+      topic_name: "Growth"
+    });
+  });
+
   it("paginates 10 signals per page", () => {
     const signals = buildLatestTopicSignals(
       Array.from({ length: 22 }, (_, index) =>

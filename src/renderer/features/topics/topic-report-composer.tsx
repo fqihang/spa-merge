@@ -1,5 +1,5 @@
 import { Loader2, Wand2 } from "lucide-react";
-import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import {
   applyTopicSignalHighlights,
   buildLatestTopicSignals,
@@ -43,6 +43,12 @@ export function TopicReportComposer({
   const visibleSignals = useMemo(() => (highlightRun ? applyTopicSignalHighlights(baseSignals, highlightRun) : baseSignals), [baseSignals, highlightRun]);
   const signalPage = useMemo(() => paginateTopicSignals(visibleSignals, page), [page, visibleSignals]);
   const selectedTemplate = templates[0];
+
+  useEffect(() => {
+    const markedIds = baseSignals.filter((signal) => signal.reuse_intent?.use_in_report).map((signal) => signal.id);
+    if (markedIds.length === 0) return;
+    setSelectedSignalIds((current) => Array.from(new Set([...current, ...markedIds])));
+  }, [baseSignals]);
 
   function toggleSignal(id: string) {
     setSelectedSignalIds((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
@@ -119,6 +125,12 @@ export function TopicReportComposer({
                 <small>
                   {signal.type} · {formatShortDate(signal.updated_at)}
                 </small>
+                {signal.reuse_intent?.use_in_report || signal.reuse_intent?.push_as_signal ? (
+                  <span className="topic-signal-badges">
+                    {signal.reuse_intent.use_in_report ? <i>Marked for report</i> : null}
+                    {signal.reuse_intent.push_as_signal ? <i>Push as signal</i> : null}
+                  </span>
+                ) : null}
                 <em>{signal.summary}</em>
                 {signal.highlight_note ? <b>{signal.highlight_note}</b> : null}
               </span>
