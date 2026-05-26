@@ -68,6 +68,7 @@ import {
   listArtifactProposals
 } from "./services/artifact-proposal-service";
 import { fetchMergePortalMetricsList } from "./merge-portal-metrics";
+import { resolveMergePortalApiBase } from "./merge-portal-config";
 import {
   assertMetricReadAccess,
   assertMetricWriteAccess,
@@ -729,6 +730,7 @@ const productSettingsPatchSchema = z
   .object({
     auto_compile_new_leads: z.boolean().optional(),
     archive_vault_path: z.string().optional(),
+    merge_portal_origin: z.string().optional(),
     pet_enabled: z.boolean().optional(),
     pet_persona: z.enum(petPersonas).optional(),
     pet_capture_bubble_auto_dismiss_ms: z.number().int().min(1500).max(15000).optional(),
@@ -1634,7 +1636,8 @@ export function createServer(store = new MemoryStore()) {
       response.json(
         await fetchMergePortalMetricsList({
           accesskey: input.accesskey,
-          productLineKey: input.product_line_key
+          productLineKey: input.product_line_key,
+          mergePortalOrigin: store.getProductSettings().merge_portal_origin
         })
       );
     } catch (error) {
@@ -3069,10 +3072,8 @@ function readOptionalNumber(value: unknown): number | undefined {
   return undefined;
 }
 
-const defaultMergePortalApiBase = "http://127.0.0.1:5174/api";
-
 async function previewMergePortalPair(store: MemoryStore, routeKey: string): Promise<MergePortalPairPreviewResult> {
-  const topicMeta = await fetchMergePortalTopicMeta(routeKey);
+  const topicMeta = await fetchMergePortalTopicMeta(routeKey, store.getProductSettings().merge_portal_origin);
   const existing = findMergePortalExistingPair(store, topicMeta);
   const routeAction = existing.topicKey
     ? existing.topicKey.push_route_key === topicMeta.route_key && existing.topicKey.key === topicMeta.topic_group_key
@@ -3147,8 +3148,8 @@ function findMergePortalExistingPair(
   return { project, topicKey };
 }
 
-async function fetchMergePortalTopicMeta(routeKey: string): Promise<MergePortalTopicMeta> {
-  const baseUrl = mergePortalApiBase();
+async function fetchMergePortalTopicMeta(routeKey: string, mergePortalOrigin?: string): Promise<MergePortalTopicMeta> {
+  const baseUrl = mergePortalApiBase(mergePortalOrigin);
   let response: Response;
   try {
     response = await fetch(baseUrl + "/pair/preview", {
@@ -3160,7 +3161,7 @@ async function fetchMergePortalTopicMeta(routeKey: string): Promise<MergePortalT
     throw new Error(
       ("Merge Portal API is unavailable at " +
         baseUrl +
-        ". Start Merge Portal dev server or set MERGE_PORTAL_API_BASE. " +
+        ". Start Merge Portal dev server, update Settings > Integrations > Merge Portal, or set MERGE_PORTAL_API_BASE. " +
         (error instanceof Error ? error.message : "")).trim()
     );
   }
@@ -3176,8 +3177,8 @@ async function fetchMergePortalTopicMeta(routeKey: string): Promise<MergePortalT
   return { ...payload.topic_meta, source: "portal_api" };
 }
 
-function mergePortalApiBase(): string {
-  return (process.env.MERGE_PORTAL_API_BASE?.trim() || defaultMergePortalApiBase).replace(/\/+$/, "");
+function mergePortalApiBase(mergePortalOrigin?: string): string {
+  return resolveMergePortalApiBase({ mergePortalOrigin });
 }
 
 async function readMergePortalApiError(response: Response, fallback: string): Promise<string> {

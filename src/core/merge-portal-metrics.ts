@@ -4,10 +4,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { MetricListResponse } from "../shared/types";
+import { resolveMergePortalMetricsApiBase } from "./merge-portal-config";
 
 const metricSshNamespace = "merge-portal-metrics" as const;
 const metricListPath = "/metrics_list";
-const defaultMergePortalMetricsApiBase = "http://127.0.0.1:5174";
 
 export type MetricListSshHeaders = {
   "x-mp-ssh-timestamp": string;
@@ -63,6 +63,8 @@ export function buildMetricListCanonicalRequest(input: { query: URLSearchParams;
 export async function fetchMergePortalMetricsList(input: {
   accesskey?: string;
   productLineKey?: string;
+  mergePortalOrigin?: string;
+  signer?: MetricListSigner;
 }): Promise<MetricListResponse> {
   const accesskey = input.accesskey?.trim() || process.env.MERGE_PORTAL_METRIC_ACCESS_KEY?.trim();
   if (!accesskey) {
@@ -71,9 +73,9 @@ export async function fetchMergePortalMetricsList(input: {
 
   const request = createMetricListSignedRequest(
     { accesskey, productLineKey: input.productLineKey },
-    { signer: signMetricListMessageWithOpenSsh }
+    { signer: input.signer ?? signMetricListMessageWithOpenSsh }
   );
-  const response = await fetch(`${mergePortalMetricsApiBase()}${request.path}`, {
+  const response = await fetch(`${resolveMergePortalMetricsApiBase({ mergePortalOrigin: input.mergePortalOrigin })}${request.path}`, {
     method: "GET",
     headers: request.headers
   });
@@ -146,14 +148,6 @@ function resolveSigningKeyPath(value: string): string {
   if (!value.endsWith(".pub")) return value;
   const privateKeyPath = value.slice(0, -4);
   return fs.existsSync(privateKeyPath) ? privateKeyPath : value;
-}
-
-function mergePortalMetricsApiBase(): string {
-  const explicitMetricsBase = process.env.MERGE_PORTAL_METRICS_API_BASE?.trim();
-  if (explicitMetricsBase) return explicitMetricsBase.replace(/\/+$/, "");
-  const sharedBase = process.env.MERGE_PORTAL_API_BASE?.trim();
-  if (sharedBase) return sharedBase.replace(/\/api\/?$/, "").replace(/\/+$/, "");
-  return defaultMergePortalMetricsApiBase;
 }
 
 async function readMergePortalApiError(response: Response, fallback: string): Promise<string> {

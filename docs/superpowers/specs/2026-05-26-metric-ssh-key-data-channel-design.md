@@ -10,6 +10,8 @@ The main work is not a broad Metric UX or Q&A surface. The hard part is a reusab
 
 Merge Portal owns `metrics_list?accesskey=...` as the first read operation on that channel. `accesskey` is only a configured public-key reference; it is not a bearer token. The caller must prove possession of the matching private SSH key by signing a canonical request/challenge, similar to Git SSH public-key authentication. The current UI scope is a read-only My Metrics viewer that displays the API response. It does not create local follow state, update values, edit Metric Meta, manage access keys, or answer analytical questions.
 
+SPA must not hard-code the launch Portal host. Settings owns a configurable Merge Portal domain/origin, defaulting to the local development host. Pair preview, pair accept, and My Metrics derive their Portal endpoints from that setting so the production Merge Portal domain can be adopted by changing configuration.
+
 Future metric writes should use the same channel rather than a parallel integration path.
 
 ## Goals

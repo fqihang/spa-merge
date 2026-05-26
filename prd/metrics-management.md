@@ -197,6 +197,7 @@ Metrics Management 与 Topic、Organization/Permission Management 是并列模�
 - FR-34h: Future metric write operations through this channel must require `metric:write`, Metric Meta write permission, explicit reason/source context, and MetricUpdate audit logging. My Metrics viewer must not expose those write operations in the current branch scope.
 - FR-34i: The request signature must cover method, path, sorted query params, body hash, timestamp, and nonce. Merge Portal must reject missing signatures, invalid signatures, stale timestamps, replayed nonces, revoked keys, expired keys, and keys without the required scope.
 - FR-34j: Real SSH private key material must never be sent to or stored by Merge Portal, SPA, browser local storage, request URL, or request body. The private key remains on the user's device/agent runtime and is used only for signing.
+- FR-34k: SPA Settings must include a configurable Merge Portal domain/origin for launch readiness. The default value is the local Merge Portal development host, and My Metrics must derive `metrics_list` from this setting unless a developer environment override is explicitly set.
 
 #### Personal Metric Focus / My Metrics
 
@@ -217,6 +218,7 @@ Primary surfaces:
 - `Metric Sets`: default entry; A2 workbench with left Metric Set selector, center L1/L2/L3 tree, and right Metric Meta Drawer.
 - `Metric View` / `My Metrics`: permission-aware read-only viewer for the `metrics_list?accesskey=...` response in the current branch scope.
 - Merge Portal `metrics_list?accesskey=...`: first read operation on the SSH-key authenticated metric data channel, backed by Metrics Management source-of-truth data and Metric Meta ACLs.
+- Merge Portal domain/origin setting: low-frequency Settings field that controls which Portal host My Metrics and pair APIs call, with local host as the development default.
 - `Access Keys`: employee-owned key management for API/agent access.
 - `Audit Log`: update action history for manual, API, MCP, and agent-skill changes.
 - Future `Admin`: shared organization management for product line, Domain, admin, PIC, and role setup.

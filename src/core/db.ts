@@ -130,6 +130,7 @@ import type {
   WeeklyTemplateSpaFormat
 } from "../shared/types";
 import { defaultPetSettings, petPersonas } from "../shared/pet";
+import { defaultMergePortalOrigin, normalizeMergePortalOrigin } from "../shared/merge-portal";
 import {
   brainPromptKeys,
   brainProviderTypes,
@@ -4427,7 +4428,14 @@ export class MemoryStore {
 
   getProductSettings(): ProductSettings {
     const raw = this.readStoreMeta("product_settings");
-    if (!raw) return { auto_compile_new_leads: false, archive_vault_path: "", ...defaultPetSettings };
+    if (!raw) {
+      return {
+        auto_compile_new_leads: false,
+        archive_vault_path: "",
+        merge_portal_origin: defaultMergePortalOrigin,
+        ...defaultPetSettings
+      };
+    }
     try {
       const value = JSON.parse(raw) as Partial<ProductSettings>;
       const persona = petPersonas.includes(value.pet_persona as ProductSettings["pet_persona"])
@@ -4436,6 +4444,7 @@ export class MemoryStore {
       return {
         auto_compile_new_leads: Boolean(value.auto_compile_new_leads),
         archive_vault_path: typeof value.archive_vault_path === "string" ? expandHomePath(value.archive_vault_path) : "",
+        merge_portal_origin: normalizeMergePortalOrigin(value.merge_portal_origin),
         pet_enabled: typeof value.pet_enabled === "boolean" ? value.pet_enabled : defaultPetSettings.pet_enabled,
         pet_persona: persona,
         pet_capture_bubble_auto_dismiss_ms:
@@ -4452,7 +4461,12 @@ export class MemoryStore {
             : defaultPetSettings.pet_future_reminder_frequency
       };
     } catch {
-      return { auto_compile_new_leads: false, archive_vault_path: "", ...defaultPetSettings };
+      return {
+        auto_compile_new_leads: false,
+        archive_vault_path: "",
+        merge_portal_origin: defaultMergePortalOrigin,
+        ...defaultPetSettings
+      };
     }
   }
 
@@ -4462,6 +4476,8 @@ export class MemoryStore {
       ...existing,
       auto_compile_new_leads: patch.auto_compile_new_leads ?? existing.auto_compile_new_leads,
       archive_vault_path: patch.archive_vault_path === undefined ? existing.archive_vault_path : expandHomePath(patch.archive_vault_path),
+      merge_portal_origin:
+        patch.merge_portal_origin === undefined ? existing.merge_portal_origin : normalizeMergePortalOrigin(patch.merge_portal_origin),
       pet_enabled: patch.pet_enabled ?? existing.pet_enabled,
       pet_persona: patch.pet_persona ?? existing.pet_persona,
       pet_capture_bubble_auto_dismiss_ms:

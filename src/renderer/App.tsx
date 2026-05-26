@@ -24,6 +24,7 @@ import {
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import spaDoctorIcon from "../assets/spa-doctor-icon.png";
 import { defaultPetSettings } from "../shared/pet";
+import { defaultMergePortalOrigin } from "../shared/merge-portal";
 import {
   archiveTypedObject,
   compileDocumentProposal,
@@ -231,6 +232,7 @@ function MainApp() {
   const [productSettings, setProductSettings] = useState<ProductSettings>({
     auto_compile_new_leads: false,
     archive_vault_path: "",
+    merge_portal_origin: defaultMergePortalOrigin,
     ...defaultPetSettings
   });
   const [activeView, setActiveView] = useState<ViewKey>("inbox");

@@ -28,6 +28,7 @@ import {
   deleteSeaTalkSubscription,
   loadObsidianConfig,
   loadObsidianStatus,
+  loadProductSettings,
   loadQQBotConfig,
   loadQQBotStatus,
   loadSeaTalkLaterConfig,
@@ -45,6 +46,7 @@ import {
   testQQBotConfig,
   testTelegramConfig,
   updateObsidianConfig,
+  updateProductSettings,
   updateQQBotConfig,
   updateSeaTalkSubscription,
   updateSeaTalkLaterConfig,
@@ -66,6 +68,7 @@ import type {
   ObsidianIntegrationPublicConfig,
   ObsidianIntegrationStatus,
   Project,
+  ProductSettings,
   ProactiveSuggestion,
   QQBotIntegrationPublicConfig,
   QQBotIntegrationStatus,
@@ -542,6 +545,7 @@ function IntegrationsPanel({
   type IntegrationAction =
     | "merge-preview"
     | "merge-save"
+    | "merge-domain-save"
     | "obsidian-save"
     | "obsidian-sync"
     | "telegram-save"
@@ -582,6 +586,8 @@ function IntegrationsPanel({
   const [qqRelayPullSecretEditing, setQQRelayPullSecretEditing] = useState(false);
   const [qqPairingCode, setQQPairingCode] = useState<QQBotPairingCode | undefined>();
   const [mergePortalRouteKey, setMergePortalRouteKey] = useState("");
+  const [productSettings, setProductSettings] = useState<ProductSettings | undefined>();
+  const [mergePortalOriginDraft, setMergePortalOriginDraft] = useState("");
   const [mergePortalPreview, setMergePortalPreview] = useState<MergePortalPairPreviewResult | undefined>();
   const [mergePortalPair, setMergePortalPair] = useState<MergePortalPairAcceptResult | undefined>();
   const [pendingActions, setPendingActions] = useState<IntegrationAction[]>([]);
@@ -604,7 +610,8 @@ function IntegrationsPanel({
           nextQQBotStatus,
           nextSeaTalkLaterConfig,
           nextSeaTalkLaterStatus,
-          nextSeaTalkSubscriptions
+          nextSeaTalkSubscriptions,
+          nextProductSettings
         ] = await Promise.all([
           loadObsidianConfig(),
           loadObsidianStatus(),
@@ -614,7 +621,8 @@ function IntegrationsPanel({
           loadQQBotStatus(),
           loadSeaTalkLaterConfig(),
           loadSeaTalkLaterStatus(),
-          loadSeaTalkSubscriptions()
+          loadSeaTalkSubscriptions(),
+          loadProductSettings()
         ]);
         if (!mounted) return;
         setObsidianConfig(nextObsidianConfig);
@@ -626,6 +634,8 @@ function IntegrationsPanel({
         setSeaTalkLaterConfig(nextSeaTalkLaterConfig);
         setSeaTalkLaterStatus(nextSeaTalkLaterStatus);
         setSeaTalkSubscriptions(nextSeaTalkSubscriptions);
+        setProductSettings(nextProductSettings);
+        setMergePortalOriginDraft(nextProductSettings.merge_portal_origin);
         setTelegramTokenInput("");
         setTelegramTokenEditing(false);
         setQQAppSecretInput("");
@@ -1156,6 +1166,21 @@ function IntegrationsPanel({
       setMessage(error instanceof Error ? error.message : "Merge Portal pair save failed.");
     } finally {
       endAction("merge-save");
+    }
+  }
+
+  async function saveMergePortalOrigin() {
+    beginAction("merge-domain-save");
+    setMessage(undefined);
+    try {
+      const updated = await updateProductSettings({ merge_portal_origin: mergePortalOriginDraft });
+      setProductSettings(updated);
+      setMergePortalOriginDraft(updated.merge_portal_origin);
+      setMessage("Merge Portal domain saved.");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Merge Portal domain save failed.");
+    } finally {
+      endAction("merge-domain-save");
     }
   }
 
@@ -2188,6 +2213,35 @@ function IntegrationsPanel({
                 </div>
                 <span className="integration-state-pill">{mergePortalPair ? "Paired" : mergePortalPreview ? "Ready" : "Setup"}</span>
               </div>
+
+              <form
+                className="merge-route-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void saveMergePortalOrigin();
+                }}
+              >
+                <label>
+                  <span>Portal Domain</span>
+                  <input
+                    value={mergePortalOriginDraft}
+                    onChange={(event) => setMergePortalOriginDraft(event.target.value)}
+                    placeholder="http://127.0.0.1:5174"
+                  />
+                </label>
+                <button
+                  className="primary-button"
+                  disabled={isPending("merge-domain-save") || !productSettings || !mergePortalOriginDraft.trim()}
+                  type="submit"
+                >
+                  {isPending("merge-domain-save") ? <Loader2 size={16} className="spin" /> : <Save size={16} />}
+                  <span>Save Portal Domain</span>
+                </button>
+              </form>
+
+              <p className="section-subtitle">
+                Pair preview and My Metrics call this Merge Portal host. Keep the local default for development; replace it when the launch domain is ready.
+              </p>
 
               <form
                 className="merge-route-form"

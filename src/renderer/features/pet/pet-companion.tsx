@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import type { PetNotification, ProductSettings } from "../../../shared/types";
 import { defaultPetSettings } from "../../../shared/pet";
+import { defaultMergePortalOrigin } from "../../../shared/merge-portal";
 import { loadPetNotifications, loadProductSettings, markPetNotification } from "../../api";
 import { PetIcon } from "./pet-assets";
 
@@ -8,6 +9,7 @@ export function PetCompanionApp() {
   const [settings, setSettings] = useState<ProductSettings>({
     auto_compile_new_leads: false,
     archive_vault_path: "",
+    merge_portal_origin: defaultMergePortalOrigin,
     ...defaultPetSettings
   });
   const [notification, setNotification] = useState<PetNotification | undefined>();

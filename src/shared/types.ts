@@ -455,6 +455,7 @@ export interface Project {
 export interface ProductSettings {
   auto_compile_new_leads: boolean;
   archive_vault_path: string;
+  merge_portal_origin: string;
   pet_enabled: boolean;
   pet_persona: PetPersona;
   pet_capture_bubble_auto_dismiss_ms: number;

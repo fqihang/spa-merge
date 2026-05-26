@@ -1,10 +1,14 @@
 import { Buffer } from "node:buffer";
-import { describe, expect, it } from "vitest";
-import { buildMetricListCanonicalRequest, createMetricListSignedRequest } from "./merge-portal-metrics";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildMetricListCanonicalRequest, createMetricListSignedRequest, fetchMergePortalMetricsList } from "./merge-portal-metrics";
 
 const now = new Date("2026-05-26T10:00:00.000Z");
 
 describe("Merge Portal metrics client", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("builds the same canonical metrics_list request shape as Merge Portal verifies", () => {
     const query = new URLSearchParams();
     query.set("product_line_key", "ShopeePay");
@@ -45,6 +49,22 @@ describe("Merge Portal metrics client", () => {
     expect(request.headers["x-mp-ssh-nonce"]).toBe("nonce-1234567890");
     expect(Buffer.from(request.headers["x-mp-ssh-signature"], "base64").toString("utf8")).toContain(
       "signed:merge-portal-metrics:GET\n/metrics_list"
+    );
+  });
+
+  it("fetches metrics_list from the configured Merge Portal origin", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ principal: { email: "owner@example.com" }, metrics: [] })));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fetchMergePortalMetricsList({
+      accesskey: "SHA256:owner",
+      mergePortalOrigin: "https://merge-portal.example.com",
+      signer: () => "signed-request"
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://merge-portal.example.com/metrics_list?accesskey=SHA256%3Aowner",
+      expect.objectContaining({ method: "GET" })
     );
   });
 });
