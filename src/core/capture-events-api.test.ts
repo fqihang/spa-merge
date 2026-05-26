@@ -83,6 +83,95 @@ describe("POST /capture/events", () => {
     expect(store.listLeads()).toHaveLength(0);
   });
 
+  it("rejects SeaTalk capture events even when source_kind is spoofed as an approved connector", async () => {
+    const { baseUrl, store } = makeApi();
+
+    const response = await fetch(`${baseUrl}/capture/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        source_type: "im:seatalk",
+        source_id: "raw-seatalk-spoofed",
+        sender: "SeaTalk",
+        body: "spoofed self-chat message",
+        raw_payload: { source_kind: "seatalk_self_chat" },
+        route: { route_mode: "capture" }
+      })
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "seatalk_capture_requires_intentional_source" });
+    expect(store.listLeads()).toHaveLength(0);
+  });
+
+  it("rejects SeaTalk source aliases at the generic capture endpoint", async () => {
+    const { baseUrl, store } = makeApi();
+
+    const response = await fetch(`${baseUrl}/capture/events`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        source_type: "im:seatalk-later",
+        source_id: "raw-seatalk-later",
+        sender: "SeaTalk",
+        body: "raw later alias message",
+        route: { route_mode: "capture" }
+      })
+    });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: "seatalk_capture_requires_intentional_source" });
+    expect(store.listLeads()).toHaveLength(0);
+  });
+
+  it.each(["im:seatalk", "im:seatalk-later"])(
+    "rejects routed raw %s inbound messages so stored rows cannot bypass the dedicated connector",
+    async (sourceType) => {
+      const { baseUrl, store } = makeApi();
+      const inbound = store.createInboundMessage({
+        source_type: sourceType,
+        source_id: "legacy-seatalk-row",
+        sender: "SeaTalk",
+        body: "legacy raw message",
+        route_mode: "capture"
+      });
+
+      const response = await fetch(`${baseUrl}/inbound/messages/${inbound.id}/route`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ route_mode: "capture" })
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: "seatalk_capture_requires_intentional_source" });
+      expect(store.listLeads()).toHaveLength(0);
+    }
+  );
+
+  it.each(["im:seatalk", "im:seatalk-later"])(
+    "rejects raw %s inbound messages before they can be stored through the generic endpoint",
+    async (sourceType) => {
+      const { baseUrl, store } = makeApi();
+
+      const response = await fetch(`${baseUrl}/inbound/messages`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          source_type: sourceType,
+          source_id: "raw-inbound-seatalk",
+          sender: "SeaTalk",
+          body: "raw inbound group message",
+          route_mode: "capture"
+        })
+      });
+
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error: "seatalk_capture_requires_intentional_source" });
+      expect(store.listInboundMessages()).toHaveLength(0);
+      expect(store.listLeads()).toHaveLength(0);
+    }
+  );
+
   it("rejects generic office-im SeaTalk messages so they cannot bypass the dedicated connector", async () => {
     const { baseUrl, store } = makeApi();
 

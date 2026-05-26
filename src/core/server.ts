@@ -2243,6 +2243,10 @@ export function createServer(store = new MemoryStore()) {
   app.post("/inbound/messages", (request, response, next) => {
     try {
       const input = createInboundMessageSchema.parse(request.body);
+      if (isSeaTalkControlledSurface(input.source_type)) {
+        response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
+        return;
+      }
       response.status(201).json(store.createInboundMessage(input));
     } catch (error) {
       next(error);
@@ -2252,7 +2256,7 @@ export function createServer(store = new MemoryStore()) {
   app.post("/capture/events", async (request, response, next) => {
     try {
       const input = captureEventSchema.parse(request.body) as CaptureEventInput;
-      if (isUnapprovedSeaTalkCaptureEvent(input)) {
+      if (isSeaTalkControlledSurface(input.source_type)) {
         response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
         return;
       }
@@ -2266,6 +2270,11 @@ export function createServer(store = new MemoryStore()) {
   app.post("/inbound/messages/:id/route", async (request, response, next) => {
     try {
       const input = routeInboundMessageSchema.parse(request.body) ?? {};
+      const inbound = store.getInboundMessage(request.params.id);
+      if (inbound && isSeaTalkControlledSurface(inbound.source_type)) {
+        response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
+        return;
+      }
       response.json(await capture.routeInboundMessage(request.params.id, input));
     } catch (error) {
       next(error);
@@ -2275,7 +2284,7 @@ export function createServer(store = new MemoryStore()) {
   app.post("/integrations/office-im/messages", async (request, response, next) => {
     try {
       const input = officeImMessageIntakeSchema.parse(request.body);
-      if (normalizeOfficeImProvider(input.provider) === "seatalk") {
+      if (isSeaTalkControlledSurface(input.provider)) {
         response.status(400).json({ error: "seatalk_capture_requires_intentional_source" });
         return;
       }
@@ -3282,19 +3291,20 @@ function normalizeOfficeImMessageIntake(input: z.infer<typeof officeImMessageInt
   };
 }
 
-function isUnapprovedSeaTalkCaptureEvent(input: CaptureEventInput): boolean {
-  if (!isSeaTalkSourceType(input.source_type)) return false;
-  const sourceKind = typeof input.raw_payload?.source_kind === "string" ? input.raw_payload.source_kind : undefined;
-  return sourceKind !== "seatalk_later" && sourceKind !== "seatalk_self_chat";
+function isSeaTalkControlledSurface(value: string): boolean {
+  const normalized = normalizeCommunicationSurface(value);
+  return normalized === "seatalk" || normalized.startsWith("seatalk-") || normalized.startsWith("seatalk_");
 }
 
-function isSeaTalkSourceType(sourceType: string): boolean {
-  const normalized = sourceType
+function normalizeCommunicationSurface(value: string): string {
+  const normalized = value
     .trim()
     .toLocaleLowerCase()
     .replace(/^inbound:/, "")
-    .replace(/^im:/, "");
-  return normalized === "seatalk";
+    .replace(/^im:/, "")
+    .replace(/[^a-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return normalized;
 }
 
 function normalizeOfficeImProvider(value: string): string {

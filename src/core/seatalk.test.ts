@@ -67,6 +67,37 @@ describe("SeaTalkConnector", () => {
     expect(captured.lead?.meta.inbound_attachments).toEqual([{ kind: "link", url: "https://example.test/case" }]);
   });
 
+  it("always routes configured self-chat messages as normal Inbox Leads", async () => {
+    const store = makeStore();
+    store.updateSeaTalkLaterIntegrationConfig({
+      self_chat_enabled: true,
+      self_chat_conversation_id: "self-1",
+      self_chat_conversation_name: "Saved to myself",
+      self_chat_user_id: "user-self",
+      self_chat_user_email: "me@shopee.com"
+    });
+    const seatalk = new SeaTalkConnector(store);
+
+    const captured = await seatalk.ingestSelfChatMessage({
+      workspace_id: "workspace-1",
+      conversation: { id: "self-1", name: "Saved to myself" },
+      sender: { id: "user-self", email: "me@shopee.com" },
+      message: { id: "m-command-only", text: "帮我记一下这个 badcase" },
+      route_mode: "command_only"
+    });
+
+    expect(captured).toMatchObject({ ok: true, route_outcome: "lead_created" });
+    expect(captured.inbound).toMatchObject({
+      route_mode: "capture",
+      route_outcome: "lead_created"
+    });
+    expect(captured.lead).toMatchObject({
+      source: "im:seatalk",
+      raw_content: "帮我记一下这个 badcase"
+    });
+    expect(store.listLeads()).toHaveLength(1);
+  });
+
   it("normalizes SeaTalk Later leads as SeaTalk source with internal provenance", async () => {
     const store = makeStore();
     const capture = new CaptureIngestionService(store);
