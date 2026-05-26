@@ -204,6 +204,35 @@ async function runSpaAcceptance(browser, spaUrl) {
   recordStep("SPA Brain runtime / agent / skill surface");
 }
 
+async function runSpaMergePortalCommunication(browser, spaUrl, mergePortalUrl) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const page = await context.newPage();
+  await attachPageDiagnostics(page, "SPA Merge Portal communication");
+  await page.goto(spaUrl, { waitUntil: "domcontentloaded" });
+  await expectVisibleText(page, "SPA");
+
+  await clickButton(page, "Settings");
+  await clickButton(page, "Integrations");
+  await page.getByRole("button", { name: /Merge Portal/ }).first().click();
+
+  const portalDomain = page.getByLabel("Portal Domain", { exact: true }).last();
+  await portalDomain.waitFor({ state: "visible", timeout: 15_000 });
+  await portalDomain.fill(mergePortalUrl);
+  await clickButton(page, "Save Portal Domain");
+  await expectVisibleText(page, "Merge Portal domain saved.");
+
+  await page.getByLabel("Route Key", { exact: true }).last().fill("merge-t-payment-processing-payment-processing-jenson");
+  await clickButton(page, "Fetch");
+  await expectVisibleText(page, "Merge Portal route resolved for Payment Processing.");
+  await expectVisibleText(page, "Payment Processing");
+  await expectVisibleText(page, "Jenson");
+  await expectVisibleText(page, "portal_api");
+  await screenshot(page, "spa-merge-portal-pair-preview-communication");
+
+  await context.close();
+  recordStep("SPA to Merge Portal pair preview communication");
+}
+
 async function runMergePortalDeepLinks(browser, mergePortalUrl) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   const page = await context.newPage();
@@ -321,6 +350,7 @@ async function main() {
     const browser = await chromium.launch({ headless: true });
     try {
       await runSpaAcceptance(browser, spaUrl);
+      await runSpaMergePortalCommunication(browser, spaUrl, mergePortalUrl);
       await runMergePortalDeepLinks(browser, mergePortalUrl);
       await runMergePortalPersistence(browser, mergePortalUrl);
       await runMergePortalStorageFallback(browser, mergePortalUrl);
