@@ -8,6 +8,7 @@ const appRoot = path.resolve(__dirname, "..");
 const legacyElectronWrapperPath = path.join(appRoot, ".tmp", "SPA.app");
 const vitePort = Number(process.env.SPA_VITE_PORT || 5173);
 const corePort = Number(process.env.SPA_API_PORT || process.env.POA_API_PORT || 37621);
+const coreHost = process.env.SPA_API_HOST || process.env.POA_API_HOST || "127.0.0.1";
 const currentPid = process.pid;
 const cwdCache = new Map();
 
@@ -98,8 +99,15 @@ async function cleanTargets(options) {
 
 async function startDev() {
   console.log("Starting SPA web dev app...");
+  const apiHostForBrowser = coreHost === "0.0.0.0" ? "127.0.0.1" : coreHost;
+  const env = {
+    ...process.env,
+    NODE_OPTIONS: mergeNodeOptions(process.env.NODE_OPTIONS, "--max-old-space-size=8192"),
+    VITE_SPA_API_BASE: process.env.VITE_SPA_API_BASE || `http://${apiHostForBrowser}:${corePort}`
+  };
   const child = spawn("npm", ["run", "dev:web"], {
     cwd: appRoot,
+    env,
     stdio: "inherit",
     shell: process.platform === "win32"
   });
@@ -111,6 +119,12 @@ async function startDev() {
     }
     process.exit(code ?? 0);
   });
+}
+
+function mergeNodeOptions(current, option) {
+  if (!current || current.trim().length === 0) return option;
+  if (current.split(/\s+/).includes(option)) return current;
+  return `${current} ${option}`;
 }
 
 function buildReport() {
