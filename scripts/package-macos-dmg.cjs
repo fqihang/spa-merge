@@ -10,7 +10,7 @@ const productName = process.env.SPA_PRODUCT_NAME || packageJson.productName || "
 const version = process.env.SPA_DMG_VERSION || packageJson.version || "0.0.0";
 const arch = process.env.SPA_DMG_ARCH || (process.arch === "arm64" ? "arm64" : process.arch);
 const sourceAppPath = path.resolve(process.env.SPA_APP_PATH || path.join(repoRoot, "wails", "build", "bin", "spa-wails.app"));
-const outputDir = path.resolve(process.env.SPA_DMG_OUTPUT_DIR || path.join(repoRoot, ".tmp", "release"));
+const outputDir = path.resolve(process.env.SPA_DMG_OUTPUT_DIR || path.join(repoRoot, "dist", "release"));
 const stageRoot = path.resolve(process.env.SPA_DMG_STAGE_DIR || path.join(repoRoot, ".tmp", "dmg-stage"));
 const stageDir = path.join(stageRoot, `${productName}-${version}`);
 const stagedAppPath = path.join(stageDir, `${productName}.app`);
