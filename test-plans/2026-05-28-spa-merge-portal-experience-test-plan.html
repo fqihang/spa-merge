@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SPA + Merge Portal 体验测试计划</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #171923;
+      --muted: #5f6573;
+      --line: #d9dde6;
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --soft: #eef1f5;
+      --blue: #2563eb;
+      --green: #15803d;
+      --amber: #b45309;
+      --red: #b91c1c;
+      --violet: #6d28d9;
+      --teal: #0f766e;
+      --radius: 8px;
+      --shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--ink); line-height: 1.55; }
+    a { color: var(--blue); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .page { max-width: 1280px; margin: 0 auto; padding: 28px 28px 64px; }
+    .hero { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 28px; }
+    .eyebrow { margin: 0 0 8px; color: var(--teal); font-size: 13px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: 34px; line-height: 1.15; letter-spacing: 0; }
+    .subtitle { max-width: 920px; margin: 14px 0 0; color: var(--muted); font-size: 16px; }
+    .hero-grid { display: grid; grid-template-columns: 1.2fr .8fr; gap: 20px; align-items: start; margin-top: 22px; }
+    .quick-card { border: 1px solid var(--line); border-radius: var(--radius); background: #fbfcfe; padding: 16px; }
+    .quick-card h2, .section h2 { margin: 0 0 12px; font-size: 20px; }
+    .quick-card ul { margin: 0; padding-left: 20px; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+    .stat { border: 1px solid var(--line); background: var(--panel); border-radius: var(--radius); padding: 12px; }
+    .stat strong { display: block; font-size: 24px; line-height: 1; }
+    .stat span { display: block; margin-top: 6px; color: var(--muted); font-size: 12px; }
+    .nav { position: sticky; top: 0; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: rgba(255,255,255,.96); backdrop-filter: blur(8px); }
+    .nav a { display: inline-flex; align-items: center; min-height: 34px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: #fff; font-size: 13px; font-weight: 650; }
+    .section { margin-top: 22px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); padding: 22px; }
+    .section-intro { margin: -4px 0 18px; color: var(--muted); max-width: 920px; }
+    .matrix { width: 100%; border-collapse: collapse; overflow: hidden; border-radius: var(--radius); }
+    .matrix th, .matrix td { border: 1px solid var(--line); padding: 10px 12px; vertical-align: top; }
+    .matrix th { background: #f0f3f8; text-align: left; font-size: 13px; }
+    .matrix td { font-size: 14px; }
+    .legend { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+    .chip, .prio, .module-chip { display: inline-flex; align-items: center; min-height: 24px; padding: 3px 8px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font-size: 12px; font-weight: 700; }
+    .prio-p0 { color: #fff; background: var(--red); border-color: var(--red); }
+    .prio-p1 { color: #fff; background: var(--amber); border-color: var(--amber); }
+    .prio-p2 { color: #fff; background: var(--blue); border-color: var(--blue); }
+    .case-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+    .case-card { border: 1px solid var(--line); border-radius: var(--radius); background: #fff; padding: 16px; break-inside: avoid; }
+    .case-card h3 { margin: 8px 0 8px; font-size: 16px; line-height: 1.3; letter-spacing: 0; }
+    .case-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .case-card p { margin: 8px 0; color: var(--muted); font-size: 13px; }
+    .case-card ol { margin: 8px 0 0; padding-left: 20px; }
+    .case-card li { margin: 3px 0; }
+    .case-card strong { color: var(--ink); }
+    .mini-title { margin-top: 10px; color: var(--ink); font-size: 13px; font-weight: 800; }
+    .flow { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin-top: 16px; }
+    .flow span { min-height: 52px; display: flex; align-items: center; justify-content: center; text-align: center; border: 1px solid var(--line); border-radius: var(--radius); padding: 8px; background: #fbfcfe; font-size: 13px; font-weight: 800; }
+    .footer-note { color: var(--muted); font-size: 13px; }
+    code { background: var(--soft); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    @media (max-width: 980px) {
+      .hero-grid, .case-grid, .flow { grid-template-columns: 1fr; }
+      .stats { grid-template-columns: repeat(2, 1fr); }
+      .page { padding: 18px; }
+    }
+
+    @media print {
+      body { background: #fff; }
+      .page { max-width: none; padding: 0; }
+      .nav { position: static; box-shadow: none; }
+      .hero, .section { box-shadow: none; }
+      .case-grid { grid-template-columns: 1fr; }
+      a { color: inherit; }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <header class="hero">
+      <p class="eyebrow">体验验收手册 / 2026-05-28</p>
+      <h1>SPA + Merge Portal 傻瓜式体验测试计划</h1>
+      <p class="subtitle">这份 HTML 是体验测试的主版本。目标不是只证明按钮能点，而是让 PM、开发、测试同学通过 82 个用例理解产品核心思想：先由 Merge Portal 定义 Topic、模板、Metric 与协作契约，再让个人 SPA 按这些契约捕获、编译、生成可合并的工作输出。</p>
+      <div class="hero-grid">
+        <section class="quick-card">
+          <h2>推荐体验顺序</h2>
+          <div class="flow" aria-label="推荐体验链路">
+            <span>服务健康</span>
+            <span>Portal 造数</span>
+            <span>Topic / 模板</span>
+            <span>Metric 契约</span>
+            <span>SPA 配对</span>
+            <span>报告闭环</span>
+          </div>
+          <p class="footer-note">先把 Portal 侧团队工作流搭起来，再进入 SPA 侧体验个人工作信号如何进入团队汇总；最后补 Brain Agent、Docs、跨产品闭环和可靠性检查。</p>
+        </section>
+        <section class="quick-card">
+          <h2>环境入口</h2>
+          <ul>
+            <li>SPA：<code>http://127.0.0.1:5175/</code></li>
+            <li>SPA Core：<code>http://127.0.0.1:37622/health</code></li>
+            <li>Merge Portal：<code>http://127.0.0.1:5174/</code></li>
+            <li>本地 mock 登录：<code>/shopeepay?mock=qihang.feng@shopee.com</code></li>
+          </ul>
+        </section>
+      </div>
+      <div class="stats" aria-label="覆盖统计">
+        <div class="stat"><strong>82</strong><span>体验用例</span></div>
+        <div class="stat"><strong>11</strong><span>执行章节</span></div>
+        <div class="stat"><strong>Portal</strong><span>先建契约</span></div>
+        <div class="stat"><strong>SPA</strong><span>后走闭环</span></div>
+      </div>
+    </header>
+
+    <nav class="nav" aria-label="测试模块导航">
+      <a href="#coverage">覆盖矩阵</a>
+      <a href="#env">环境与冒烟</a>
+      <a href="#data-setup">双边造数</a>
+      <a href="#portal-topic">Portal Topic</a>
+      <a href="#metrics">Metrics</a>
+      <a href="#portal-knowledge">Reports & Knowledge</a>
+      <a href="#brain">Brain Agent</a>
+      <a href="#inbox">SPA Inbox</a>
+      <a href="#artifacts">Artifacts</a>
+      <a href="#spa-topic">SPA Topic</a>
+      <a href="#spa-report">SPA Report</a>
+      <a href="#cross">Docs / 闭环 / 可靠性</a>
+    </nav>
+
+    <section id="coverage" class="section">
+      <h2>覆盖矩阵</h2>
+      <p class="section-intro">每个方向同时检查功能是否可用、产品意图是否可理解、异常是否可恢复。P0 是核心体验链路，P1 是主要模块完整性，P2 是扩展和非功能体验。</p>
+      <table class="matrix">
+        <thead><tr><th>方向</th><th>覆盖范围</th><th>用例数</th><th>核心证明点</th></tr></thead>
+        <tbody>
+          <tr><td>环境与冒烟</td><td>端口、登录、刷新、错误提示、证据记录</td><td>6</td><td>体验测试不会被本地基础设施噪音打断</td></tr>
+          <tr><td>双边造数准备</td><td>Portal 先建 Topic / 模板 / Metric，SPA 再配对捕获样本</td><td>准备步骤</td><td>后续用例使用同一组业务语境，避免两边各测各的</td></tr>
+          <tr><td>Portal Topic</td><td>Auth、Product line、Domain、Topic 草稿、父级、PIC、Route key、模板族、持久化</td><td>10</td><td>Portal 定义团队协作契约和成员/PIC 汇报结构</td></tr>
+          <tr><td>Metrics</td><td>SPA/Portal 指标、Metric Set、层级、定义、值、Audit、Access Key、Scope、Domain</td><td>10</td><td>指标是被治理的业务事实，不是 Topic 附属字段</td></tr>
+          <tr><td>Reports & Knowledge</td><td>Desk、反馈、merge-up、报告阅读、知识蒸馏、Topic/Domain memory、Git task、stale、prompt</td><td>8</td><td>报告能变成可审计、可复用的团队知识</td></tr>
+          <tr><td>Brain Agent</td><td>Runtimes、Agents、Skills、Runs、Model、Vision、Prompts、Capture、Integrations、API</td><td>10</td><td>AI 行为被装配、可见、可追踪，而不是隐藏 prompt</td></tr>
+          <tr><td>SPA Inbox</td><td>文本、剪贴板、图片、文档、路由、搜索、归档、自动编译</td><td>8</td><td>粗糙工作信号可以低摩擦进入 SPA</td></tr>
+          <tr><td>SPA Artifacts</td><td>Follow-up、Badcase、Goodcase、Idea、Insight、转换、Trace、归档</td><td>8</td><td>Lead 能变成可复用、可汇报的结构化工作对象</td></tr>
+          <tr><td>SPA Topic</td><td>创建、工作台、关联、删除、Access、Topic Key、Readiness、建议</td><td>8</td><td>Topic 是个人侧组织工作和报告准备的核心单位</td></tr>
+          <tr><td>SPA Report</td><td>模板、Portal 模板、信号选择、AI highlight、focus notes、生成、编辑、导入</td><td>8</td><td>报告从 Topic 累积信号自然生成，而不是临时手写</td></tr>
+          <tr><td>Docs / 闭环 / 可靠性</td><td>Docs、Skill blueprint、route loop、隐私、长会话、可访问性</td><td>6</td><td>团队能理解、扩展、稳定体验产品</td></tr>
+        </tbody>
+      </table>
+      <div class="legend">
+        <span class="prio prio-p0">P0 核心链路</span>
+        <span class="prio prio-p1">P1 主要模块</span>
+        <span class="prio prio-p2">P2 扩展/非功能</span>
+        <span class="chip">结果：Pass / Partial / Fail / Blocked</span>
+      </div>
+    </section>
+
+    <section id="env" class="section">
+      <h2>一、环境与冒烟检查（6）</h2>
+      <p class="section-intro">先确认本地多进程产品是稳定的。否则后续所有产品反馈都会被端口、CORS、进程退出污染。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="ENV-001"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">环境</span><code>ENV-001</code></div><h3>固定端口健康检查</h3><p>证明 SPA、Core、Merge Portal 都在约定地址上。</p><div class="mini-title">步骤</div><ol><li>打开 <code>http://127.0.0.1:5175/</code>。</li><li>打开 <code>http://127.0.0.1:37622/health</code>。</li><li>打开 <code>http://127.0.0.1:5174/</code>。</li></ol><div class="mini-title">通过标准</div><p>SPA 和 Portal 都能加载；Core 返回 <code>{"ok":true}</code>；没有连接拒绝。</p></article>
+        <article class="case-card" data-case-id="ENV-002"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">环境</span><code>ENV-002</code></div><h3>刷新后不出现 Failed to fetch</h3><p>证明前端拿到正确 API base，而不是误打旧端口。</p><div class="mini-title">步骤</div><ol><li>刷新 SPA 首页。</li><li>切换到 Inbox、Topics、Metrics、Agent。</li><li>每个页面停留 3 秒观察错误提示。</li></ol><div class="mini-title">通过标准</div><p>页面没有全局 <code>Failed to fetch</code>；如果业务请求失败，提示能说明具体依赖。</p></article>
+        <article class="case-card" data-case-id="ENV-003"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Portal</span><code>ENV-003</code></div><h3>Merge Portal mock 登录</h3><p>证明本地体验不依赖真实 Google OAuth。</p><div class="mini-title">步骤</div><ol><li>打开 <code>http://127.0.0.1:5174/shopeepay?mock=qihang.feng@shopee.com</code>。</li><li>观察是否进入 ShopeePay 工作区。</li><li>点击 User 页面。</li></ol><div class="mini-title">通过标准</div><p>显示 mock 身份、Product line 权限上下文和导航。</p></article>
+        <article class="case-card" data-case-id="ENV-004"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">语言</span><code>ENV-004</code></div><h3>语言切换不破坏产品术语</h3><p>验证中文体验，同时确认 Topic 等稳定术语不被误翻译。</p><div class="mini-title">步骤</div><ol><li>在 SPA 切换中文。</li><li>在 Merge Portal 切换中文。</li><li>检查 Topic、Metric、Agent、Skill、Report 等词。</li></ol><div class="mini-title">通过标准</div><p>核心术语一致；没有中英混杂到影响理解。</p></article>
+        <article class="case-card" data-case-id="ENV-005"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">数据</span><code>ENV-005</code></div><h3>种子数据与空状态可理解</h3><p>验证有数据时能演示，无数据时能指导下一步。</p><div class="mini-title">步骤</div><ol><li>打开 SPA Inbox、Topics、Metrics。</li><li>打开 Portal Desk、Reports、Metrics、Docs。</li><li>记录每个空状态的下一步提示。</li></ol><div class="mini-title">通过标准</div><p>空状态不是死胡同；种子数据不会误导真实产品边界。</p></article>
+        <article class="case-card" data-case-id="ENV-006"><div class="case-meta"><span class="prio prio-p2">P2</span><span class="module-chip">证据</span><code>ENV-006</code></div><h3>体验证据记录模板</h3><p>统一 PM、开发、测试的记录语言。</p><div class="mini-title">步骤</div><ol><li>任选一个失败/困惑点。</li><li>记录 Case ID、URL、结果、预期、实际、产品批评。</li><li>临时截图放到未跟踪目录。</li></ol><div class="mini-title">通过标准</div><p>问题能被复现和归类；截图/log 不进入 git。</p></article>
+      </div>
+    </section>
+
+    <section id="data-setup" class="section">
+      <h2>二、双边造数准备（先 Portal，后 SPA）</h2>
+      <p class="section-intro">这一段不是独立测试用例，而是所有 P0 用例的共同前置数据。体验时先把 Merge Portal 当作团队协作后台，把 Topic、成员模板、PIC 输出模板、Metric 和 route key 定下来；再到 SPA 按这个契约产生个人侧工作信号。这样后面的 Inbox、Artifact、周报、merge-up、Knowledge Memory 才能连成一条完整工作流。</p>
+      <div class="case-grid">
+        <article class="case-card"><div class="case-meta"><span class="prio prio-p0">P0 前置</span><span class="module-chip">Portal</span></div><h3>Portal 侧：先建团队工作契约</h3><p>建议使用同一条业务线贯穿所有体验：<strong>Payment Retry Quality</strong>。如果已有等价种子数据，可以复用，但字段命名要保持一致。</p><div class="mini-title">造数步骤</div><ol><li>打开 <code>http://127.0.0.1:5174/shopeepay?mock=qihang.feng@shopee.com</code>。</li><li>进入 Super Admin，选择或创建 Domain：<code>payment-processing</code> / <code>Payment Processing</code>。</li><li>从 Domain 详情页点击 New Topic，先确认 Scope：Domain 已选中，Parent Topic 为空或为同 Domain 内父 Topic。</li><li>填写 Topic：<code>payment-retry-quality</code> / <code>Payment Retry Quality</code>，检查 route key 预览和 Topic ID 冲突提示。</li><li>在 Metrics 区域勾选当前邮箱可读、且属于 <code>payment-processing</code> 的指标。</li><li>先配置 PIC Output Template，再配置 Member Templates；Member Template 字段较少，PIC Output 字段更完整。</li><li>配置 PIC Merge Prompt：说明“AI 自动识别成员输入与 PIC 输出的语义映射，优先保留风险、blocker、指标变化和待决策事项”。</li><li>最后配置 People contributors：添加 PIC <code>jenson</code> 和成员 <code>qihang</code>；成员角色只使用 <code>pic/member</code>，分工差异放在 template role。</li><li>复制 contributor route key，后面给 SPA 使用。</li></ol><div class="mini-title">准备完成标准</div><p>Portal 内能看到 Domain、Topic、关联 Metrics、PIC 输出模板、成员模板、人员贡献者和稳定 route key；如果有子 Topic，它显示在独立子 Topic 表，不混入人员列表。</p></article>
+        <article class="case-card"><div class="case-meta"><span class="prio prio-p0">P0 前置</span><span class="module-chip">Metric</span></div><h3>Metric 侧：给报告准备可引用事实</h3><p>Metric 是团队管理事实，不应该只藏在周报正文里。这里先造一组轻量指标，让 SPA 周报和 Portal merge-up 都能引用。</p><div class="mini-title">造数步骤</div><ol><li>在 Portal Metrics 中创建或复用 Metric Set：<code>Payment Retry Health</code>。</li><li>把 Metric Set 关联到 Domain <code>payment-processing</code>。</li><li>创建指标 <code>retry_success_rate</code>，当前值填 <code>87.4%</code>。</li><li>创建指标 <code>manual_review_backlog</code>，当前值填 <code>126</code>。</li><li>在 audit note 写入：<code>dogfood value for SPA + Portal report test</code>。</li><li>确认 Access Key / Scope / Domain 在详情页可见。</li></ol><div class="mini-title">准备完成标准</div><p>测试者能在 Metric 详情页说清楚这个指标属于哪个 Domain、为什么被本周报告引用、谁能改。</p></article>
+        <article class="case-card"><div class="case-meta"><span class="prio prio-p0">P0 前置</span><span class="module-chip">SPA</span></div><h3>SPA 侧：按 Portal 契约生成个人工作信号</h3><p>SPA 不先凭空建一套自己的世界，而是接 Portal 的 Topic/route key，再捕获个人侧的 lead、artifact 和 report draft。</p><div class="mini-title">造数步骤</div><ol><li>打开 <code>http://127.0.0.1:5175/</code>。</li><li>确认 SPA 能看到或手动创建同名 Topic：<code>Payment Retry Quality</code>。</li><li>把 Portal contributor route key 填入 SPA 的 Topic/Report/Integration 相关入口；若当前版本未提供输入框，就在测试记录里标记为产品缺口。</li><li>在 Inbox 新建 Lead A：<code>Payment retry fallback is generating noisy retries for merchant timeout cases. We need to split timeout from network error and reduce manual review load.</code></li><li>在 Inbox 新建 Lead B：<code>The new reason-code split shows recovery improves for network errors, but timeout failures still need manual review. retry_success_rate is 87.4% and manual_review_backlog is 126.</code></li><li>把 Lead A 编译成 Badcase / Follow-up，把 Lead B 编译成 Insight / Report signal。</li><li>把两个 artifact 关联到 <code>Payment Retry Quality</code> Topic。</li></ol><div class="mini-title">准备完成标准</div><p>SPA Topic 下至少有 2 条可引用 artifact，且 artifact 能解释 Portal 的 Metric 和模板字段。</p></article>
+        <article class="case-card"><div class="case-meta"><span class="prio prio-p1">P1 前置</span><span class="module-chip">协同</span></div><h3>双边配对检查：避免两边各测各的</h3><p>开始正式用例前，先做一次“我是谁、在测哪个 Topic、数据从哪来、输出去哪里”的口头确认。</p><div class="mini-title">检查清单</div><ol><li>Portal Topic key 与 SPA Topic 名称能对应。</li><li>Portal contributor route key 被复制并可在 SPA 侧引用。</li><li>成员输入模板比 PIC 输出模板更轻，能体现“输入少、输出完整”。</li><li>PIC Merge Prompt 明确由 AI 自动做 mapping，而不是要求成员和 PIC 模板字段完全一致。</li><li>Metric 至少有 1 个百分比指标和 1 个 backlog/计数指标。</li><li>后续报告用例默认使用这组数据，不再临时换 Topic。</li></ol><div class="mini-title">准备完成标准</div><p>测试者不用问开发也能按同一组数据走完整体验；如果某一步没有入口，就记录为 UX / 产品缺口，而不是跳过不测。</p></article>
+      </div>
+    </section>
+
+    <section id="portal-topic" class="section">
+      <h2>三、Merge Portal Topic 设置（10）</h2>
+      <p class="section-intro">验证 Portal 定义团队协作契约：Domain、Topic、贡献者、route key、模板族。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="MP-TOPIC-001"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Scope</span><code>MP-TOPIC-001</code></div><h3>Topic 设置从范围开始</h3><p>验证表单第一屏不是说明文档，而是 Domain + Parent Topic 的真实决策。</p><div class="mini-title">步骤</div><ol><li>打开 Super Admin。</li><li>选择 <code>payment-processing</code> Domain。</li><li>点击 New Topic in Domain。</li><li>观察 Topic 设置顶部区域。</li></ol><div class="mini-title">通过标准</div><p>没有“设置步骤条/文档 strip”；第一个区域是 Scope，包含 Domain 和 Parent Topic。</p></article>
+        <article class="case-card" data-case-id="MP-TOPIC-002"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Domain</span><code>MP-TOPIC-002</code></div><h3>Domain 按 PIC 权限过滤</h3><p>验证普通 Topic 配置者只看到自己负责的 Domain，Super Admin 才看到全部。</p><div class="mini-title">步骤</div><ol><li>用普通 mock 邮箱打开 Configure Topic。</li><li>查看 Domain 下拉。</li><li>再用 Super Admin 打开同一表单。</li><li>比较 Domain 数量。</li></ol><div class="mini-title">通过标准</div><p>普通用户只看到自己作为 PIC 的 Domain；Super Admin 能看到全部 Domain。</p></article>
+        <article class="case-card" data-case-id="MP-TOPIC-003"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Parent</span><code>MP-TOPIC-003</code></div><h3>父级 Topic 只来自同一 Domain</h3><p>验证 Parent Topic 不是全局平铺选择器。</p><div class="mini-title">步骤</div><ol><li>在 Scope 选择 Domain A。</li><li>打开 Parent Topic 树。</li><li>切换到 Domain B。</li><li>再次打开 Parent Topic 树。</li></ol><div class="mini-title">通过标准</div><p>父级 Topic 列表随 Domain 切换；跨 Domain 父级、循环、超过 L3 都被阻止。</p></article>
+        <article class="case-card" data-case-id="MP-TOPIC-004"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Basic</span><code>MP-TOPIC-004</code></div><h3>Topic ID 与 route key 预览</h3><p>验证可读唯一 ID 和 SPA/agent 路由命名空间在保存前可见。</p><div class="mini-title">步骤</div><ol><li>填写 Topic name。</li><li>填写 Topic ID key。</li><li>查看 route key preview。</li><li>把 Topic ID 改成已有 key。</li></ol><div class="mini-title">通过标准</div><p>预览形如 <code>merge-t-&lt;topic&gt;-&lt;contributor-key&gt;</code>；重复 key 立即显示冲突，并阻止保存。</p></article>
+        <article class="case-card" data-case-id="MP-TOPIC-005"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Metrics</span><code>MP-TOPIC-005</code></div><h3>Metric 使用可读列表选择</h3><p>验证 Topic 不再靠手填 Metric 文本，且权限按登录邮箱判断。</p><div class="mini-title">步骤</div><ol><li>进入 Topic 设置第 2 区域 Metrics。</li><li>确认没有自由文本 Metrics 输入框。</li><li>勾选一个当前 Domain 可读 Metric。</li><li>保存、刷新、重新进入 Topic。</li></ol><div class="mini-title">通过标准</div><p>只展示当前 Domain 且当前邮箱可读的 Metrics；勾选状态保存稳定。</p></article>
+        <article class="case-card" data-case-id="MP-TOPIC-006"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Template</span><code>MP-TOPIC-006</code></div><h3>模板先于贡献者配置</h3><p>验证先定义输出和输入结构，再给人分配模板。</p><div class="mini-title">步骤</div><ol><li>确认 Report templates 位于 People contributors 前面。</li><li>导入或粘贴 PIC Output Template。</li><li>点击 Parse。</li><li>编辑 PIC Merge Prompt。</li></ol><div class="mini-title">通过标准</div><p>PIC Output Template 必填意图清楚；Merge Prompt 是 AI mapping 的主要控制面。</p></article>
+        <article class="case-card" data-case-id="MP-TOPIC-007"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Member Template</span><code>MP-TOPIC-007</code></div><h3>Member Templates 有名字且可绑定</h3><p>验证成员输入模板可以比 PIC 输出模板更轻、更定制化。</p><div class="mini-title">步骤</div><ol><li>添加 Member Template。</li><li>填写 role key、label、markdown。</li><li>保存。</li><li>到 People contributors 中选择 template role。</li></ol><div class="mini-title">通过标准</div><p>成员模板有可读名称；贡献者可选择模板，但这不等同于成员角色。</p></article>
+        <article class="case-card" data-case-id="MP-TOPIC-008"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">People</span><code>MP-TOPIC-008</code></div><h3>People contributors 只保留 PIC / Member</h3><p>验证“成员角色”不再混入 subtopic。</p><div class="mini-title">步骤</div><ol><li>添加一个 contributor。</li><li>打开成员角色下拉。</li><li>尝试找 subtopic 角色。</li><li>设置 PIC，再尝试第二个 PIC。</li></ol><div class="mini-title">通过标准</div><p>角色只有 PIC 和 Member；双 PIC 被阻止并给出提示。</p></article>
+        <article class="case-card" data-case-id="MP-TOPIC-009"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Subtopic</span><code>MP-TOPIC-009</code></div><h3>子 Topic 用独立关系表展示</h3><p>验证子 Topic 通过 parent 关系产生，不在人员表里手动选择。</p><div class="mini-title">步骤</div><ol><li>创建父 Topic。</li><li>从父 Topic 点击 Insert Child 创建子 Topic。</li><li>回到父 Topic 设置。</li><li>查看 Subtopics 表。</li></ol><div class="mini-title">通过标准</div><p>Subtopics 表显示子 Topic name、PIC、route key；People contributors 表不出现 subtopic 角色。</p></article>
+        <article class="case-card" data-case-id="MP-TOPIC-010"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Detach</span><code>MP-TOPIC-010</code></div><h3>移除子 Topic 关系</h3><p>验证解除关系会更新 parent 映射，而不是删除子 Topic 数据。</p><div class="mini-title">步骤</div><ol><li>在父 Topic 的 Subtopics 表中选择一个子 Topic。</li><li>点击移除关系。</li><li>确认提示。</li><li>回到 Topic 树检查子 Topic。</li></ol><div class="mini-title">通过标准</div><p>父 Topic 不再显示该子 Topic；子 Topic 自身仍存在，且 parentKey / mergeTargetKey 被清空或重算。</p></article>
+      </div>
+    </section>
+
+    <section id="metrics" class="section">
+      <h2>四、Metrics 管理（10）</h2>
+      <p class="section-intro">验证指标是独立治理对象，有定义、层级、值、权限、审计和 API key。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="METRIC-001"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">SPA</span><code>METRIC-001</code></div><h3>SPA Metrics 入口</h3><p>验证指标不是藏在 Topic 里。</p><div class="mini-title">步骤</div><ol><li>打开 SPA Metrics。</li><li>查看 Product line。</li><li>查看 Metric Sets、Metric、Access Key。</li></ol><div class="mini-title">通过标准</div><p>指标模块独立且有治理语义。</p></article>
+        <article class="case-card" data-case-id="METRIC-002"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Portal</span><code>METRIC-002</code></div><h3>Merge Portal Metrics 入口</h3><p>验证中央指标管理可访问。</p><div class="mini-title">步骤</div><ol><li>打开 Portal。</li><li>点击 Metrics。</li><li>查看 tabs 和说明。</li></ol><div class="mini-title">通过标准</div><p>Metric Set、Metrics、Access Keys、Audit Log 路径清楚。</p></article>
+        <article class="case-card" data-case-id="METRIC-003"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Metric Set</span><code>METRIC-003</code></div><h3>创建 Metric Set</h3><p>验证一组指标可被命名和管理。</p><div class="mini-title">步骤</div><ol><li>点击 New Metric Set。</li><li>填写 key、name、admin。</li><li>保存。</li><li>刷新。</li></ol><div class="mini-title">通过标准</div><p>Metric Set 出现在列表；必填校验明确。</p></article>
+        <article class="case-card" data-case-id="METRIC-004"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Hierarchy</span><code>METRIC-004</code></div><h3>编辑 L1/L2/L3 层级</h3><p>验证指标树不是平表。</p><div class="mini-title">步骤</div><ol><li>选择 Metric Set。</li><li>添加或移动指标到 L1/L2/L3。</li><li>保存 hierarchy。</li><li>刷新查看顺序。</li></ol><div class="mini-title">通过标准</div><p>层级保存稳定；错误父级有提示。</p></article>
+        <article class="case-card" data-case-id="METRIC-005"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Definition</span><code>METRIC-005</code></div><h3>保存 Metric 定义</h3><p>验证定义、SQL、单位、Domain、ACL 可维护。</p><div class="mini-title">步骤</div><ol><li>选择一个 Metric。</li><li>编辑 definition text。</li><li>编辑 SQL 或单位。</li><li>保存。</li></ol><div class="mini-title">通过标准</div><p>保存要求明确；Domain 必须来自配置。</p></article>
+        <article class="case-card" data-case-id="METRIC-006"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Value</span><code>METRIC-006</code></div><h3>更新当前值</h3><p>验证值更新与定义维护分离。</p><div class="mini-title">步骤</div><ol><li>选择 Metric。</li><li>填写 current value、as of、reason。</li><li>保存 value。</li><li>查看更新历史。</li></ol><div class="mini-title">通过标准</div><p>Value update 需要 reason；不会混在层级表里。</p></article>
+        <article class="case-card" data-case-id="METRIC-007"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Audit</span><code>METRIC-007</code></div><h3>Audit Log 隐私检查</h3><p>验证审计有用但不泄漏敏感值。</p><div class="mini-title">步骤</div><ol><li>完成一次 value update。</li><li>打开 Audit Log。</li><li>查找对应记录。</li><li>检查 raw value 是否暴露。</li></ol><div class="mini-title">通过标准</div><p>记录 actor/action/object/time；默认不暴露敏感 raw value。</p></article>
+        <article class="case-card" data-case-id="METRIC-008"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Access Key</span><code>METRIC-008</code></div><h3>创建和撤销 Access Key</h3><p>验证 agent/API 访问指标有显式凭证。</p><div class="mini-title">步骤</div><ol><li>打开 Access Keys。</li><li>创建 read key。</li><li>查看 fingerprint 和 scope。</li><li>撤销。</li></ol><div class="mini-title">通过标准</div><p>Scope 和撤销状态可见；key 风险有说明。</p></article>
+        <article class="case-card" data-case-id="METRIC-009"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Scope</span><code>METRIC-009</code></div><h3>Scope 权限拒绝</h3><p>验证 read-only key 不能写。</p><div class="mini-title">步骤</div><ol><li>使用或模拟 read-only key。</li><li>尝试 value write。</li><li>观察 API/UI 错误。</li></ol><div class="mini-title">通过标准</div><p>写入被拒绝；错误说明是权限问题而非系统异常。</p></article>
+        <article class="case-card" data-case-id="METRIC-010"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Domain</span><code>METRIC-010</code></div><h3>Domain 校验和删除保护</h3><p>验证指标必须属于配置的业务域。</p><div class="mini-title">步骤</div><ol><li>编辑 Metric Domain 为不存在值。</li><li>保存。</li><li>再选择合法 Domain。</li><li>尝试删除 Metric。</li></ol><div class="mini-title">通过标准</div><p>非法 Domain 被拦截；删除有确认并写 audit。</p></article>
+      </div>
+    </section>
+
+    <section id="portal-knowledge" class="section">
+      <h2>五、Portal Desk / Reports / Knowledge（8）</h2>
+      <p class="section-intro">验证团队侧从贡献审阅到报告发布，再到知识沉淀。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="MP-KNOW-001"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Desk</span><code>MP-KNOW-001</code></div><h3>Topic Desk 报告/信号双 lane</h3><p>验证 PIC 能区分 report 和 signal。</p><div class="mini-title">步骤</div><ol><li>打开 Desk。</li><li>选择 Topic。</li><li>切换 Reports / Signals。</li><li>查看空状态或卡片字段。</li></ol><div class="mini-title">通过标准</div><p>lane 语义清晰；route/source/author 可见。</p></article>
+        <article class="case-card" data-case-id="MP-KNOW-002"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Feedback</span><code>MP-KNOW-002</code></div><h3>评论和 ACK 反馈</h3><p>验证 PIC 反馈能被记录并未来回到 SPA。</p><div class="mini-title">步骤</div><ol><li>打开一个 contribution。</li><li>添加 comment。</li><li>点击 ACK/Interesting。</li><li>查看 feedback log。</li></ol><div class="mini-title">通过标准</div><p>反馈记录 author、kind、visibility、pull status。</p></article>
+        <article class="case-card" data-case-id="MP-KNOW-003"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Merge Up</span><code>MP-KNOW-003</code></div><h3>Merge up 保留 provenance</h3><p>验证子 Topic 内容上卷不丢来源。</p><div class="mini-title">步骤</div><ol><li>选择可 merge up 的贡献。</li><li>点击 merge upward。</li><li>查看 parent Topic 记录。</li><li>检查 provenance chain。</li></ol><div class="mini-title">通过标准</div><p>上卷记录原作者、原 Topic、merge 人和时间。</p></article>
+        <article class="case-card" data-case-id="MP-KNOW-004"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Reports</span><code>MP-KNOW-004</code></div><h3>浏览 Published Reports</h3><p>验证报告阅读不需要进入配置页面。</p><div class="mini-title">步骤</div><ol><li>点击 Reports。</li><li>切换 Recent / By Topic。</li><li>打开一份报告。</li><li>查看 HTML/Markdown 预览。</li></ol><div class="mini-title">通过标准</div><p>报告元数据、Topic path、period、publisher 清楚。</p></article>
+        <article class="case-card" data-case-id="MP-KNOW-005"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Distill</span><code>MP-KNOW-005</code></div><h3>启动知识蒸馏</h3><p>验证报告能进入 memory 流程。</p><div class="mini-title">步骤</div><ol><li>从报告详情点击 Start distillation。</li><li>进入 Knowledge Audit。</li><li>查看 experience cards。</li></ol><div class="mini-title">通过标准</div><p>卡片引用源报告；蒸馏状态可理解。</p></article>
+        <article class="case-card" data-case-id="MP-KNOW-006"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Memory</span><code>MP-KNOW-006</code></div><h3>Topic memory 与 Domain memory 审批</h3><p>验证局部经验和通用经验可分层沉淀。</p><div class="mini-title">步骤</div><ol><li>批准一张卡为 Topic memory。</li><li>提名为 Domain memory。</li><li>批准 Domain candidate。</li><li>查看状态变化。</li></ol><div class="mini-title">通过标准</div><p>Topic/Domain memory 区分明确；审批动作被记录。</p></article>
+        <article class="case-card" data-case-id="MP-KNOW-007"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Git Task</span><code>MP-KNOW-007</code></div><h3>Git submit task 可审计</h3><p>验证 Git 写入是异步队列，不阻塞 UI。</p><div class="mini-title">步骤</div><ol><li>批准 report 或 memory。</li><li>查看 Git task 列表。</li><li>检查 artifact path。</li><li>观察 queued/succeeded/failed。</li></ol><div class="mini-title">通过标准</div><p>任务状态和路径可见；失败不撤销审批。</p></article>
+        <article class="case-card" data-case-id="MP-KNOW-008"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Freshness</span><code>MP-KNOW-008</code></div><h3>Stale knowledge 和 Prompt config</h3><p>验证知识沉淀可运营。</p><div class="mini-title">步骤</div><ol><li>打开 Knowledge Audit。</li><li>查看 stale Topic warnings。</li><li>打开 distillation prompt config。</li><li>编辑并保存测试说明。</li></ol><div class="mini-title">通过标准</div><p>过期提醒明确；prompt config 可见且不吓人。</p></article>
+      </div>
+    </section>
+
+    <section id="brain" class="section">
+      <h2>六、Brain AI / Agent 设置（10）</h2>
+      <p class="section-intro">验证 AI 能力以 Runtime、Agent、Skill、Run 的方式被看见和管理。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="SPA-BRAIN-001"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Runtime</span><code>SPA-BRAIN-001</code></div><h3>Runtimes 列表和扫描</h3><p>验证运行时在配置 Agent 前可见。</p><div class="mini-title">步骤</div><ol><li>打开 Agent -> Settings -> Brain。</li><li>进入 Runtimes。</li><li>点击 scan/test。</li><li>查看 SPA、Model API、Codex/Claude/Cursor 等项。</li></ol><div class="mini-title">通过标准</div><p>运行时状态、能力、模型或诊断可理解。</p></article>
+        <article class="case-card" data-case-id="SPA-BRAIN-002"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Agent</span><code>SPA-BRAIN-002</code></div><h3>Built-in Agents 可检查</h3><p>验证 Inbox Compile 和 Topic Report Editor 不再是隐藏逻辑。</p><div class="mini-title">步骤</div><ol><li>打开 Agents tab。</li><li>选择 SPA Default Agent。</li><li>选择 Inbox Compile Agent。</li><li>选择 Topic Report Editor Agent。</li></ol><div class="mini-title">通过标准</div><p>每个 Agent 显示角色、Soul、runtime/model、skills 和策略。</p></article>
+        <article class="case-card" data-case-id="SPA-BRAIN-003"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Skill</span><code>SPA-BRAIN-003</code></div><h3>Skills Library 可读</h3><p>验证能力是可安装/可解释单元。</p><div class="mini-title">步骤</div><ol><li>打开 Skills tab。</li><li>查看 Source normalize、AI Compile、Topic report draft、Vision、Metrics 等技能。</li><li>打开详情。</li></ol><div class="mini-title">通过标准</div><p>Skill 说明包含作用、权限、运行时需求、使用 Agent。</p></article>
+        <article class="case-card" data-case-id="SPA-BRAIN-004"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Runs</span><code>SPA-BRAIN-004</code></div><h3>Runs 展示 AI 行为历史</h3><p>验证失败可追踪、可重试。</p><div class="mini-title">步骤</div><ol><li>触发一次 AI Compile 或 provider test。</li><li>打开 Runs。</li><li>查看状态、Agent、Runtime、Skill。</li><li>查看失败/重试提示。</li></ol><div class="mini-title">通过标准</div><p>Run 记录不是黑盒；失败原因面向用户。</p></article>
+        <article class="case-card" data-case-id="SPA-BRAIN-005"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Model API</span><code>SPA-BRAIN-005</code></div><h3>文本 Model API 配置</h3><p>验证 DeepSeek/OpenAI/custom provider 可配置。</p><div class="mini-title">步骤</div><ol><li>打开 Model API。</li><li>选择 provider。</li><li>填写 base URL、model、key。</li><li>保存并 Test。</li></ol><div class="mini-title">通过标准</div><p>缺 key、超时、invalid JSON 等错误具体可读。</p></article>
+        <article class="case-card" data-case-id="SPA-BRAIN-006"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Vision</span><code>SPA-BRAIN-006</code></div><h3>Vision Provider 独立配置</h3><p>验证图片理解和文本模型不互相覆盖。</p><div class="mini-title">步骤</div><ol><li>在 Model API 页面找到 Vision 配置。</li><li>选择 SiliconFlow/custom vision。</li><li>保存或 Test。</li><li>回看文本 provider 设置。</li></ol><div class="mini-title">通过标准</div><p>Vision 保存不会改掉文本 provider。</p></article>
+        <article class="case-card" data-case-id="SPA-BRAIN-007"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Prompt</span><code>SPA-BRAIN-007</code></div><h3>Prompt pack 可查看/保存</h3><p>验证 prompt 是 Skill/Agent 背后的可审计配置。</p><div class="mini-title">步骤</div><ol><li>打开 prompt 配置区域。</li><li>选择 lead triage 或 weekly draft。</li><li>修改一小段测试说明。</li><li>保存后刷新。</li></ol><div class="mini-title">通过标准</div><p>Prompt 保存可见；用户知道这是高级配置。</p></article>
+        <article class="case-card" data-case-id="SPA-BRAIN-008"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Capture Center</span><code>SPA-BRAIN-008</code></div><h3>Capture Center 状态</h3><p>验证接入来源不是散落在不同页面。</p><div class="mini-title">步骤</div><ol><li>打开 Agent -> Settings -> Capture。</li><li>查看来源摘要。</li><li>点击 Test Agent Capture。</li><li>确认 Inbox 是否收到测试 Lead。</li></ol><div class="mini-title">通过标准</div><p>捕获来源、成功/失败、目标对象清楚。</p></article>
+        <article class="case-card" data-case-id="SPA-BRAIN-009"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Integrations</span><code>SPA-BRAIN-009</code></div><h3>Integrations 状态和手动同步</h3><p>验证 Telegram、SeaTalk、Obsidian、Merge Portal 等入口统一。</p><div class="mini-title">步骤</div><ol><li>打开 Integrations。</li><li>查看每个 connector 状态。</li><li>执行一个安全的手动 sync/test。</li><li>查看错误说明。</li></ol><div class="mini-title">通过标准</div><p>未配置、运行中、失败、成功状态都明确。</p></article>
+        <article class="case-card" data-case-id="SPA-BRAIN-010"><div class="case-meta"><span class="prio prio-p2">P2</span><span class="module-chip">Agent API</span><code>SPA-BRAIN-010</code></div><h3>Agent API 说明与路由</h3><p>验证外部 agent 写入 SPA 的入口可理解。</p><div class="mini-title">步骤</div><ol><li>打开 Agent API。</li><li>查看路由、token、MCP/API 说明。</li><li>复制一个示例。</li></ol><div class="mini-title">通过标准</div><p>开发者能知道如何把 Codex/Claude/技能接入 SPA。</p></article>
+      </div>
+    </section>
+
+    <section id="inbox" class="section">
+      <h2>七、SPA Inbox 与 Capture（8）</h2>
+      <p class="section-intro">验证粗糙工作信号能先进入 SPA，再逐步结构化。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="SPA-INBOX-001"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Inbox</span><code>SPA-INBOX-001</code></div><h3>手动创建文本 Lead</h3><p>最基本的低摩擦捕获。</p><div class="mini-title">步骤</div><ol><li>打开 SPA Inbox。</li><li>点击新建 Lead。</li><li>输入标题：支付重试异常观察。</li><li>粘贴一段问题描述并保存。</li><li>打开刚创建的 Lead。</li></ol><div class="mini-title">通过标准</div><p>Lead 出现在列表；详情保留原文、标题、状态和时间。</p></article>
+        <article class="case-card" data-case-id="SPA-INBOX-002"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Capture</span><code>SPA-INBOX-002</code></div><h3>剪贴板/快速捕获入口</h3><p>验证日常复制内容能进入 Inbox。</p><div class="mini-title">步骤</div><ol><li>复制一段工作记录。</li><li>点击 Inbox 的剪贴板/快速捕获入口。</li><li>确认自动填入或可粘贴。</li><li>保存。</li></ol><div class="mini-title">通过标准</div><p>用户不需要先选择最终类型；内容被保存为 Lead。</p></article>
+        <article class="case-card" data-case-id="SPA-INBOX-003"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Image</span><code>SPA-INBOX-003</code></div><h3>图片 Lead 与 Vision 依赖</h3><p>验证截图理解不会伪装成普通文本编译。</p><div class="mini-title">步骤</div><ol><li>创建或导入图片 Lead。</li><li>尝试 AI Compile。</li><li>若未配置 Vision Provider，读取错误。</li><li>配置后重试。</li></ol><div class="mini-title">通过标准</div><p>缺 Vision 时明确提示并可重试；配置后生成视觉理解包。</p></article>
+        <article class="case-card" data-case-id="SPA-INBOX-004"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Document</span><code>SPA-INBOX-004</code></div><h3>文档导入为 Lead</h3><p>验证报告/文档材料可进入同一 Lead 流程。</p><div class="mini-title">步骤</div><ol><li>打开文档导入入口。</li><li>选择 markdown/docx 或粘贴 extracted text。</li><li>保存为 Lead。</li><li>查看来源文件名和解析状态。</li></ol><div class="mini-title">通过标准</div><p>文档不会绕过 Inbox；解析失败有可恢复提示。</p></article>
+        <article class="case-card" data-case-id="SPA-INBOX-005"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Route</span><code>SPA-INBOX-005</code></div><h3>粘贴 Merge Portal route key</h3><p>验证 SPA 能识别中央 Topic 路由契约。</p><div class="mini-title">步骤</div><ol><li>从 Portal Topic Setup 复制成员 route key。</li><li>在 SPA Inbox/Integrations 粘贴。</li><li>点击 preview 或 accept。</li><li>查看解析出的 Product line、Topic、贡献者和模板角色。</li></ol><div class="mini-title">通过标准</div><p>SPA 能显示 route metadata；错误 key 有明确失败原因。</p></article>
+        <article class="case-card" data-case-id="SPA-INBOX-006"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Inbox</span><code>SPA-INBOX-006</code></div><h3>Inbox 搜索和详情往返</h3><p>验证 Lead 多起来后仍可定位。</p><div class="mini-title">步骤</div><ol><li>创建两个不同标题 Lead。</li><li>用关键词搜索。</li><li>打开结果详情。</li><li>返回 Inbox。</li></ol><div class="mini-title">通过标准</div><p>搜索结果准确；详情和返回不会丢失上下文。</p></article>
+        <article class="case-card" data-case-id="SPA-INBOX-007"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Recovery</span><code>SPA-INBOX-007</code></div><h3>Lead 归档和恢复认知</h3><p>验证不需要当前处理的输入可以安静移走。</p><div class="mini-title">步骤</div><ol><li>打开一个 Lead。</li><li>执行 archive。</li><li>打开 Archive。</li><li>确认记录可追踪。</li></ol><div class="mini-title">通过标准</div><p>归档不等于删除；用户知道在哪里找回证据。</p></article>
+        <article class="case-card" data-case-id="SPA-INBOX-008"><div class="case-meta"><span class="prio prio-p2">P2</span><span class="module-chip">Auto Compile</span><code>SPA-INBOX-008</code></div><h3>自动 AI Compile 开关</h3><p>验证默认安静，本地隐私优先。</p><div class="mini-title">步骤</div><ol><li>打开 Brain/Settings。</li><li>查看 auto compile new Leads 开关。</li><li>关闭时创建 Lead。</li><li>开启后再创建 Lead。</li></ol><div class="mini-title">通过标准</div><p>默认不自动调用模型；开启后行为和风险解释清楚。</p></article>
+      </div>
+    </section>
+
+    <section id="artifacts" class="section">
+      <h2>八、SPA Artifacts（8）</h2>
+      <p class="section-intro">验证 AI/人工整理后的对象能支撑复盘、想法、行动和汇报。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="SPA-ART-001"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Follow-up</span><code>SPA-ART-001</code></div><h3>创建 Follow-up</h3><p>验证待跟进行动可以独立成为 Artifact。</p><div class="mini-title">步骤</div><ol><li>打开 Follow-up。</li><li>点击创建。</li><li>填写标题、内容、Topic。</li><li>保存并重新打开。</li></ol><div class="mini-title">通过标准</div><p>Follow-up 出现在列表；字段可编辑保存。</p></article>
+        <article class="case-card" data-case-id="SPA-ART-002"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Badcase</span><code>SPA-ART-002</code></div><h3>创建 Badcase</h3><p>验证问题案例能被结构化复盘。</p><div class="mini-title">步骤</div><ol><li>打开 Badcases。</li><li>创建一条商户超时坏案例。</li><li>填写影响、原因、证据。</li><li>保存。</li></ol><div class="mini-title">通过标准</div><p>Badcase 不再叫 Negative Note；结构体现问题分析。</p></article>
+        <article class="case-card" data-case-id="SPA-ART-003"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Goodcase</span><code>SPA-ART-003</code></div><h3>创建 Goodcase</h3><p>验证正向经验可复用。</p><div class="mini-title">步骤</div><ol><li>打开 Goodcases。</li><li>创建一个成功恢复案例。</li><li>填写做法、结果、可复用条件。</li><li>保存。</li></ol><div class="mini-title">通过标准</div><p>Goodcase 不再叫 Positive Note；字段支持经验复用。</p></article>
+        <article class="case-card" data-case-id="SPA-ART-004"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Idea</span><code>SPA-ART-004</code></div><h3>创建 Idea 并编辑</h3><p>验证想法不是普通 note，而是可批判和推进的对象。</p><div class="mini-title">步骤</div><ol><li>打开 Ideas。</li><li>创建一个 retry 分类改进想法。</li><li>填写假设、建议、风险。</li><li>保存后再次编辑。</li></ol><div class="mini-title">通过标准</div><p>Idea 详情突出 source、结构化解读和下一步。</p></article>
+        <article class="case-card" data-case-id="SPA-ART-005"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Insight</span><code>SPA-ART-005</code></div><h3>Insight / Verification 必须绑定 Topic</h3><p>验证验证类结论不会漂浮。</p><div class="mini-title">步骤</div><ol><li>打开 Insights。</li><li>尝试创建但不选 Topic。</li><li>再选择 Topic 保存。</li></ol><div class="mini-title">通过标准</div><p>缺 Topic 时阻止保存；选择后可以创建。</p></article>
+        <article class="case-card" data-case-id="SPA-ART-006"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Correction</span><code>SPA-ART-006</code></div><h3>Convert / Recompile 修正路径</h3><p>验证 AI 判断错了以后能修，而不是只能删。</p><div class="mini-title">步骤</div><ol><li>打开一个 artifact。</li><li>寻找 Convert to 或 Recompile as。</li><li>选择另一个类型。</li><li>确认新对象和原始 source 关系。</li></ol><div class="mini-title">通过标准</div><p>修正动作可见；原 Lead/Trace 不丢。</p></article>
+        <article class="case-card" data-case-id="SPA-ART-007"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Trace</span><code>SPA-ART-007</code></div><h3>Artifact Trace 可读</h3><p>验证来源、AI 运行、人工编辑可解释。</p><div class="mini-title">步骤</div><ol><li>打开从 Lead 编译来的 Artifact。</li><li>展开 Trace。</li><li>查看 source、run、warning、field changes。</li></ol><div class="mini-title">通过标准</div><p>Trace 不只给开发看；PM 能知道为什么变成这个结果。</p></article>
+        <article class="case-card" data-case-id="SPA-ART-008"><div class="case-meta"><span class="prio prio-p2">P2</span><span class="module-chip">Archive</span><code>SPA-ART-008</code></div><h3>Artifact 归档不破坏 Topic</h3><p>验证对象生命周期独立于 Topic。</p><div class="mini-title">步骤</div><ol><li>选择一个 Artifact。</li><li>执行归档。</li><li>回到 Topic 工作台。</li><li>检查活跃列表和 Archive。</li></ol><div class="mini-title">通过标准</div><p>活跃 Topic 不再展示归档项；Archive 保留记录。</p></article>
+      </div>
+    </section>
+
+    <section id="spa-topic" class="section">
+      <h2>九、SPA Topic 工作台（8）</h2>
+      <p class="section-intro">验证 Topic 是个人侧的研究/汇报工作空间。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="SPA-TOPIC-001"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Topic</span><code>SPA-TOPIC-001</code></div><h3>创建 Topic</h3><p>验证 Topic 是用户创建的配置对象。</p><div class="mini-title">步骤</div><ol><li>打开 Topics。</li><li>点击新建。</li><li>输入名称：Payment Retry Quality。</li><li>填写描述并保存。</li></ol><div class="mini-title">通过标准</div><p>Topic 出现在列表；不是 AI 自动生成标签。</p></article>
+        <article class="case-card" data-case-id="SPA-TOPIC-002"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Workspace</span><code>SPA-TOPIC-002</code></div><h3>检查 Topic 工作台标签</h3><p>验证 Topic 不只是表单。</p><div class="mini-title">步骤</div><ol><li>打开一个 Topic。</li><li>逐个点击 Overview、Leads、Knowledge、Artifacts、Reports、Agent、Access。</li><li>记录每个 tab 的作用是否明确。</li></ol><div class="mini-title">通过标准</div><p>每个 tab 有清晰空状态或内容；用户能理解工作台结构。</p></article>
+        <article class="case-card" data-case-id="SPA-TOPIC-003"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Association</span><code>SPA-TOPIC-003</code></div><h3>Lead 关联 Topic</h3><p>验证 Topic 匹配来自已配置 Topic。</p><div class="mini-title">步骤</div><ol><li>创建带 Topic hint 的 Lead。</li><li>打开 Topic 的 Leads tab。</li><li>确认该 Lead 是否出现。</li><li>修改 Lead tag 后刷新。</li></ol><div class="mini-title">通过标准</div><p>关联逻辑可解释；不会凭空创建新 Topic。</p></article>
+        <article class="case-card" data-case-id="SPA-TOPIC-004"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Artifacts</span><code>SPA-TOPIC-004</code></div><h3>Topic 下查看 Artifacts</h3><p>验证 Topic 聚合不同类型工作对象。</p><div class="mini-title">步骤</div><ol><li>创建一个绑定 Topic 的 Idea 或 Badcase。</li><li>打开 Topic -> Artifacts。</li><li>按类型查看。</li></ol><div class="mini-title">通过标准</div><p>Artifact 能按类型呈现；最新内容优先。</p></article>
+        <article class="case-card" data-case-id="SPA-TOPIC-005"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Lifecycle</span><code>SPA-TOPIC-005</code></div><h3>Topic 删除/归档保护</h3><p>验证破坏性操作不会误触。</p><div class="mini-title">步骤</div><ol><li>创建测试 Topic。</li><li>点击删除。</li><li>阅读确认文案。</li><li>取消后再确认删除。</li></ol><div class="mini-title">通过标准</div><p>删除有明确确认；取消不改变数据。</p></article>
+        <article class="case-card" data-case-id="SPA-TOPIC-006"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Access</span><code>SPA-TOPIC-006</code></div><h3>Topic Access Token</h3><p>验证外部/agent 写入 Topic 的凭证入口。</p><div class="mini-title">步骤</div><ol><li>打开 Topic -> Access。</li><li>创建 access token。</li><li>查看 token 权限说明。</li><li>撤销 token。</li></ol><div class="mini-title">通过标准</div><p>token 创建、风险说明、撤销都可理解。</p></article>
+        <article class="case-card" data-case-id="SPA-TOPIC-007"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Topic Key</span><code>SPA-TOPIC-007</code></div><h3>Topic Key 匹配规则</h3><p>验证路由/分类关键字可维护。</p><div class="mini-title">步骤</div><ol><li>打开 Topic -> Access。</li><li>新增 Topic key。</li><li>设置 match type 和关键词。</li><li>保存、编辑、删除。</li></ol><div class="mini-title">通过标准</div><p>规则行为清楚；删除有反馈。</p></article>
+        <article class="case-card" data-case-id="SPA-TOPIC-008"><div class="case-meta"><span class="prio prio-p2">P2</span><span class="module-chip">Suggestion</span><code>SPA-TOPIC-008</code></div><h3>Topic 主动建议</h3><p>验证系统能提示 report/review 机会。</p><div class="mini-title">步骤</div><ol><li>打开 Agent -> Suggestions。</li><li>触发 scan。</li><li>查看与 Topic 相关建议。</li><li>点击跳转。</li></ol><div class="mini-title">通过标准</div><p>建议有来源、有行动，不是泛泛提醒。</p></article>
+      </div>
+    </section>
+
+    <section id="spa-report" class="section">
+      <h2>十、SPA Report / 周报草稿（8）</h2>
+      <p class="section-intro">验证成员可以从 Topic 信号和模板生成可编辑汇报。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="SPA-REPORT-001"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Report</span><code>SPA-REPORT-001</code></div><h3>打开 Topic Reports</h3><p>验证报告入口在 Topic 内部。</p><div class="mini-title">步骤</div><ol><li>打开一个 Topic。</li><li>点击 Reports。</li><li>查看 signals、focus notes、draft 区域。</li></ol><div class="mini-title">通过标准</div><p>用户知道报告基于 Topic 材料生成。</p></article>
+        <article class="case-card" data-case-id="SPA-REPORT-002"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Template</span><code>SPA-REPORT-002</code></div><h3>导入本地报告模板</h3><p>验证没有 Portal 模板时也能起步。</p><div class="mini-title">步骤</div><ol><li>进入 Reports 模板区域。</li><li>导入或粘贴模板。</li><li>保存模板。</li><li>生成草稿时选择模板。</li></ol><div class="mini-title">通过标准</div><p>模板来源、内容、状态可见。</p></article>
+        <article class="case-card" data-case-id="SPA-REPORT-003"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Portal Template</span><code>SPA-REPORT-003</code></div><h3>使用 Portal canonical member template</h3><p>验证成员模板由 PIC 在 Portal 统一维护。</p><div class="mini-title">步骤</div><ol><li>先完成 route key pairing。</li><li>打开 Topic -> Reports。</li><li>查看模板来源。</li><li>生成草稿。</li></ol><div class="mini-title">通过标准</div><p>显示 Portal 模板来源；SPA 不鼓励本地 fork 结构。</p></article>
+        <article class="case-card" data-case-id="SPA-REPORT-004"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Signals</span><code>SPA-REPORT-004</code></div><h3>选择报告信号</h3><p>验证报告输入是用户可控的。</p><div class="mini-title">步骤</div><ol><li>准备 2 个 Topic Artifacts。</li><li>进入 Reports。</li><li>勾选一个或多个信号。</li><li>翻页查看其他信号。</li></ol><div class="mini-title">通过标准</div><p>信号选择、分页、数量清楚。</p></article>
+        <article class="case-card" data-case-id="SPA-REPORT-005"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">AI Highlight</span><code>SPA-REPORT-005</code></div><h3>AI highlight 辅助选材</h3><p>验证 AI 是辅助排序，不替代用户决策。</p><div class="mini-title">步骤</div><ol><li>在 Reports 点击 AI highlight。</li><li>观察 signal 顺序或说明。</li><li>查看失败时提示。</li></ol><div class="mini-title">通过标准</div><p>成功时有理由；失败时可继续手动选择。</p></article>
+        <article class="case-card" data-case-id="SPA-REPORT-006"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Submit Check</span><code>SPA-REPORT-006</code></div><h3>Focus notes 和提交检查</h3><p>验证空报告不会被糊弄生成。</p><div class="mini-title">步骤</div><ol><li>不选信号直接 Generate。</li><li>阅读 blocking checks。</li><li>添加 focus notes。</li><li>再选择信号生成。</li></ol><div class="mini-title">通过标准</div><p>阻断理由可操作；用户知道补什么。</p></article>
+        <article class="case-card" data-case-id="SPA-REPORT-007"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Draft</span><code>SPA-REPORT-007</code></div><h3>生成、编辑、保存报告草稿</h3><p>验证人仍然是最终编辑者。</p><div class="mini-title">步骤</div><ol><li>完成信号选择。</li><li>点击 Generate Draft。</li><li>编辑标题和正文。</li><li>保存并刷新。</li></ol><div class="mini-title">通过标准</div><p>草稿可编辑保存；刷新后不丢。</p></article>
+        <article class="case-card" data-case-id="SPA-REPORT-008"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Import Export</span><code>SPA-REPORT-008</code></div><h3>报告导入、Review、Export</h3><p>验证和外部汇报文件衔接。</p><div class="mini-title">步骤</div><ol><li>导入一份 markdown/docx 报告。</li><li>打开报告详情。</li><li>执行 review。</li><li>导出 markdown/docx。</li></ol><div class="mini-title">通过标准</div><p>导入/导出状态清楚；review 不破坏正文。</p></article>
+      </div>
+    </section>
+
+    <section id="cross" class="section">
+      <h2>十一、Docs / 跨产品闭环 / 可靠性（6）</h2>
+      <p class="section-intro">验证团队能理解、扩展、长期稳定地体验产品。</p>
+      <div class="case-grid">
+        <article class="case-card" data-case-id="CROSS-001"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Docs</span><code>CROSS-001</code></div><h3>Docs 产品说明可读</h3><p>验证 Docs 是 onboarding，不是规划碎片。</p><div class="mini-title">步骤</div><ol><li>打开 Portal Docs。</li><li>阅读 SPA、Merge Portal、Metrics 文档。</li><li>切换语言。</li></ol><div class="mini-title">通过标准</div><p>文档有操作指导；不暴露维护元数据为主内容。</p></article>
+        <article class="case-card" data-case-id="CROSS-002"><div class="case-meta"><span class="prio prio-p1">P1</span><span class="module-chip">Skill Blueprint</span><code>CROSS-002</code></div><h3>Skill 蓝图可用于 Agent 安装</h3><p>验证 /spa-capture、/topicswork、/metricsync 可指导实现。</p><div class="mini-title">步骤</div><ol><li>在 Docs 打开 skill blueprint。</li><li>检查输入、权限、输出契约。</li><li>判断能否交给 Codex/Claude 执行。</li></ol><div class="mini-title">通过标准</div><p>蓝图具体到可操作；不是营销文案。</p></article>
+        <article class="case-card" data-case-id="CROSS-003"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Loop</span><code>CROSS-003</code></div><h3>Route key 串起 SPA 与 Portal</h3><p>验证跨产品核心契约。</p><div class="mini-title">步骤</div><ol><li>Portal 创建 Topic 和成员 route key。</li><li>SPA 粘贴 route key 预览。</li><li>SPA 用模板准备 report。</li><li>Portal 查看对应 Topic 上的报告/信号入口。</li></ol><div class="mini-title">通过标准</div><p>成员/PIC 分工和模板归属能被解释清楚。</p></article>
+        <article class="case-card" data-case-id="CROSS-004"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Privacy</span><code>CROSS-004</code></div><h3>本地优先和外部调用边界</h3><p>验证保存资料不会默认上传。</p><div class="mini-title">步骤</div><ol><li>创建包含敏感样例的 Lead。</li><li>不点击 AI Compile。</li><li>观察是否有外部调用提示。</li><li>再手动触发 AI。</li></ol><div class="mini-title">通过标准</div><p>保存是本地动作；调用模型需要明确动作或开启设置。</p></article>
+        <article class="case-card" data-case-id="CROSS-005"><div class="case-meta"><span class="prio prio-p0">P0</span><span class="module-chip">Reliability</span><code>CROSS-005</code></div><h3>30 分钟长会话稳定性</h3><p>验证不会再次出现端口漂移或 Vite OOM。</p><div class="mini-title">步骤</div><ol><li>SPA 和 Portal 同时打开 30 分钟。</li><li>每 5 分钟切换 3 个页面。</li><li>刷新 SPA 和 Portal。</li><li>检查 5175、37622、5174。</li></ol><div class="mini-title">通过标准</div><p>固定端口持续可访问；无 connection refused。</p></article>
+        <article class="case-card" data-case-id="CROSS-006"><div class="case-meta"><span class="prio prio-p2">P2</span><span class="module-chip">Usability</span><code>CROSS-006</code></div><h3>键盘、响应式和文字可读性</h3><p>验证基础体验质量。</p><div class="mini-title">步骤</div><ol><li>用 Tab 访问主要按钮。</li><li>缩窄浏览器窗口。</li><li>检查按钮文字、表格、卡片是否重叠。</li><li>检查图标按钮是否有标题或标签。</li></ol><div class="mini-title">通过标准</div><p>关键操作可聚焦；窄屏无严重遮挡。</p></article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

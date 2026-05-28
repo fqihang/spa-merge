@@ -3864,6 +3864,12 @@ textarea {
   padding: 14px;
 }
 
+.topic-scope-card,
+.topic-basic-card,
+.topic-metrics-card {
+  border-left: 4px solid #0f766e;
+}
+
 .topic-settings-card-head {
   display: grid;
   gap: 4px;
@@ -3964,6 +3970,47 @@ textarea {
 .topic-form-grid input:disabled {
   background: #f3f5f8;
   color: #667085;
+}
+
+.topic-route-preview-field input[readonly] {
+  color: #334155;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.field-error {
+  color: #b91c1c;
+  display: block;
+  font-size: 12px;
+  font-style: normal;
+  font-weight: 700;
+  margin-top: 6px;
+}
+
+.topic-metric-picker {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.topic-metric-option {
+  align-items: start;
+  background: #ffffff;
+  border: 1px solid #d8dde8;
+  border-radius: 8px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 20px minmax(0, 1fr);
+  padding: 10px;
+}
+
+.topic-metric-option strong,
+.topic-metric-option small {
+  display: block;
+}
+
+.topic-metric-option small {
+  color: #6b7280;
+  font-size: 12px;
 }
 
 .topic-form-grid textarea {
@@ -4208,6 +4255,35 @@ textarea {
   padding: 8px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.subtopic-table {
+  border: 1px solid #d8dde8;
+  border-collapse: collapse;
+  border-radius: 8px;
+  overflow: hidden;
+  width: 100%;
+}
+
+.subtopic-table th,
+.subtopic-table td {
+  border-bottom: 1px solid #e5e7eb;
+  padding: 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.subtopic-table th {
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  text-transform: uppercase;
+}
+
+.subtopic-table code {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .route-key-placeholder {

@@ -47,6 +47,39 @@ export function contributorRouteKey(topicKey: string, contributor: Pick<TopicCon
   return createMergePortalRouteKey(topicKey, normalizeContributorKey(contributor.key));
 }
 
+export function topicRouteKeyPreview(topicKey: string): string {
+  const normalizedTopicKey = normalizeTopicGroupKey(topicKey);
+  if (!normalizedTopicKey) return "";
+  const topicParts = normalizedTopicKey
+    .split(".")
+    .map((part) => normalizeContributorKey(part))
+    .filter(Boolean);
+  if (topicParts.length === 1) topicParts.push(topicParts[0]);
+  return `merge-t-${topicParts.join("-")}-<contributor-key>`;
+}
+
+export function peopleContributors(contributors: TopicContributor[]): TopicContributor[] {
+  return contributors.filter((contributor) => contributor.role === "pic" || contributor.role === "member");
+}
+
+export function subtopicContributors(contributors: TopicContributor[]): TopicContributor[] {
+  return contributors.filter((contributor) => contributor.role === "subtopic");
+}
+
+export function detachSubtopicFromParent(groups: TopicGroup[], subtopicKey: string): TopicGroup[] {
+  const normalizedSubtopicKey = normalizeTopicGroupKey(subtopicKey);
+  const detached = groups.map((group) =>
+    group.key === normalizedSubtopicKey
+      ? {
+          ...group,
+          parentKey: undefined,
+          mergeTargetKey: undefined
+        }
+      : group
+  );
+  return syncSubtopicContributors(recalculateTopicLevels(detached));
+}
+
 export function topicDepth(groups: TopicGroup[], key: string): number {
   const group = groups.find((candidate) => candidate.key === key);
   if (!group) return 0;

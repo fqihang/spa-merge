@@ -1,5 +1,13 @@
 # PRD Change Log
 
+## 2026-05-28
+
+- Added a team-facing SPA + Merge Portal product experience guide covering current product thesis, module responsibilities, requirements, design rationale, object model, golden paths, and out-of-scope boundaries after rapid product/architecture iteration.
+- Added a step-by-step SPA + Merge Portal experience test plan for PM/engineering/QA dogfood, covering Topic management, Metrics, reports, SPA Inbox, artifacts, Brain/Agent settings, cross-product loops, local dev stability, privacy, auditability, and accessibility.
+- Upgraded the SPA + Merge Portal experience test plan into a Chinese visual HTML handbook with 82 step-by-step cases, coverage matrix, priority tags, module navigation, and pass criteria; the Markdown file now points to the HTML as the canonical team-facing version.
+- Reordered the canonical HTML experience plan around the real product workflow: Merge Portal now comes first for Product line/Domain/Topic setup, member/PIC templates, Metrics, merge prompt, and contributor route-key data preparation; SPA testing then uses that same setup to validate Inbox capture, artifacts, Topic reports, and the final Portal review/knowledge loop.
+- Captured the Topic Settings experience-test corrections from `Topic设置 体验测试.pdf`: Topic setup should remove the stage-strip documentation UI, start with Domain/Parent Topic scope, show live route-key namespace and key-conflict validation, use email-scoped Metric selection, configure templates before contributors, and split people contributors from read-only subtopic routing relationships.
+
 ## 2026-05-26
 
 - Fixed a severe DeepSeek-backed Run Triage diagnostics issue: real `deepseek-v4-pro` calls can spend most of `max_tokens` on reasoning tokens and return truncated or empty JSON content, which previously surfaced only as `invalid_llm_json`. Lead Distribution Compile now requests JSON mode, uses a larger per-call output budget, and records `llm_output_truncated`, `empty_llm_response`, or `invalid_llm_json` with finish reason and usage diagnostics.
