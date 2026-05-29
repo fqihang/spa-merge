@@ -65,13 +65,16 @@ import {
   contributorRouteKey,
   createMemberRoleReportTemplate,
   defaultPicMergePrompt,
+  detachSubtopicFromParent,
   getTopicReportTemplateFamily,
   normalizeContributorKey,
   normalizeTemplateRoleKey,
   normalizeTopicGroupKey,
   parseTopicReportTemplate,
   recalculateTopicLevels,
+  subtopicContributors,
   syncSubtopicContributors,
+  topicRouteKeyPreview,
   validateParentChange
 } from "./topic-model";
 import type {
@@ -568,6 +571,7 @@ export function App() {
 
       {surface === "topicSetup" || surface === "superAdmin" ? (
         <TopicGroupAdmin
+          actorEmail={authUser.email}
           groups={productLineTopicGroups}
           initialSelectedKey={selectedTopicKey}
           launchToken={adminLaunch.token}
@@ -3593,6 +3597,7 @@ type TopicGroupDraft = {
 const topicLevelOrder: TopicLevel[] = ["L1", "L2", "L3"];
 
 function TopicGroupAdmin({
+  actorEmail,
   groups,
   initialSelectedKey,
   launchToken,
@@ -3604,6 +3609,7 @@ function TopicGroupAdmin({
   productLines: configuredProductLines,
   t
 }: {
+  actorEmail: string;
   groups: TopicGroup[];
   initialSelectedKey?: string;
   launchToken?: number;
@@ -3670,6 +3676,30 @@ function TopicGroupAdmin({
   const canInsertChild = Boolean(selectedGroup && !isPendingCreatedGroup && nextTopicLevel(selectedGroup.level));
   const isSuperAdmin = mode === "superAdmin";
   const selectedGroupIsDomain = selectedGroup?.level === "L1";
+  const normalizedActorEmail = actorEmail.trim().toLowerCase();
+  const actorVisibleDomains = useMemo(
+    () =>
+      isSuperAdmin
+        ? domainGroups
+        : domainGroups.filter((domain) =>
+            domain.contributors.some(
+              (contributor) =>
+                contributor.role === "pic" &&
+                contributor.email?.trim().toLowerCase() === normalizedActorEmail
+            )
+          ),
+    [domainGroups, isSuperAdmin, normalizedActorEmail]
+  );
+  const draftTopicRoutePreview = topicRouteKeyPreview(draft.key);
+  const draftKeyConflict = Boolean(
+    normalizeTopicGroupKey(draft.key) &&
+      groups.some((group) => group.id !== selectedGroup?.id && group.key === normalizeTopicGroupKey(draft.key))
+  );
+  const readableMetricRows = demoMetricRows.filter(
+    (row) => row.domain === draft.domainKey && metricRowCanRead(row, actorEmail)
+  );
+  const selectedMetricKeys = new Set(draft.metricsText.split(/[,，\n]/).map((item) => item.trim()).filter(Boolean));
+  const draftSubtopicContributors = subtopicContributors(draft.contributors);
 
   function addRootTopic() {
     const parentDomain = isSuperAdmin
@@ -3904,6 +3934,17 @@ function TopicGroupAdmin({
     });
   }
 
+  function toggleDraftMetric(metricKey: string) {
+    setDraft((current) => {
+      const currentMetrics = current.metricsText.split(/[,，\n]/).map((item) => item.trim()).filter(Boolean);
+      const exists = currentMetrics.includes(metricKey);
+      const nextMetrics = exists
+        ? currentMetrics.filter((item) => item !== metricKey)
+        : [...currentMetrics, metricKey];
+      return { ...current, metricsText: nextMetrics.join(", ") };
+    });
+  }
+
   function updateDraftMember(index: number, patch: Partial<TopicContributor>) {
     setDraft((current) => ({
       ...current,
@@ -4119,6 +4160,19 @@ function TopicGroupAdmin({
     });
   }
 
+  function removeSubtopicRelationship(subtopicKey: string) {
+    const subtopic = groups.find((group) => group.key === subtopicKey);
+    onGroupsChange((current) => detachSubtopicFromParent(current, subtopicKey));
+    setDraft((current) => ({
+      ...current,
+      contributors: current.contributors.filter((contributor) => contributor.topicKey !== subtopicKey)
+    }));
+    setNotice({
+      key: "admin.notice.subtopicDetached",
+      values: { name: subtopic?.name ?? subtopicKey }
+    });
+  }
+
   function discardPendingCreatedGroup() {
     if (!pendingCreatedGroup) return;
     const fallback = pendingCreatedGroup.parentKey
@@ -4224,20 +4278,6 @@ function TopicGroupAdmin({
             />
           ) : (
             <>
-              <div className="topic-setup-hero">
-                <div>
-                  <p className="eyebrow">
-                    {isSuperAdmin ? t("admin.settingsEyebrow") : t("topicSetup.eyebrow")}
-                  </p>
-                  <h2>{selectedGroup.name}</h2>
-                  <p>{t("topicSetup.description")}</p>
-                </div>
-                <div className="setup-stage-strip" aria-label={t("topicSetup.sequence.aria")}>
-                  <span>{t("topicSetup.sequence.define")}</span>
-                  <span>{t("topicSetup.sequence.contributors")}</span>
-                  <span>{t("topicSetup.sequence.routes")}</span>
-                </div>
-              </div>
               <div className="topic-toolbar">
                 {isSuperAdmin && (
                   <button className="secondary-button" disabled={!canInsertChild} onClick={insertChildTopic} type="button">
@@ -4257,26 +4297,14 @@ function TopicGroupAdmin({
                 )}
               </div>
               <div className="topic-notice">{t(notice.key, notice.values)}</div>
-              <section className="topic-settings-card">
+              <section className="topic-settings-card topic-scope-card">
                 <div className="topic-settings-card-head">
                   <div>
-                    <h3>{t("topicSetup.definition.title")}</h3>
-                    <p>{t("topicSetup.definition.description")}</p>
+                    <h3>{t("topicSetup.scope.title")}</h3>
+                    <p>{t("topicSetup.scope.description")}</p>
                   </div>
                 </div>
                 <div className="topic-form-grid">
-                  <label>
-                    <span>{t("admin.form.topicIdKey")}</span>
-                    <input value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} />
-                  </label>
-                  <label>
-                    <span>{t("admin.form.name")}</span>
-                    <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-                  </label>
-                  <label className="topic-goal-field">
-                    <span>{t("admin.form.theme")}</span>
-                    <input value={draft.theme} onChange={(e) => setDraft({ ...draft, theme: e.target.value })} />
-                  </label>
                   <label>
                     <span>{t("admin.form.domain")}</span>
                     <select
@@ -4284,150 +4312,85 @@ function TopicGroupAdmin({
                       onChange={(e) => updateDraftDomain(e.target.value)}
                       value={draft.domainKey}
                     >
-                      {domainGroups.map((domain) => (
+                      {actorVisibleDomains.map((domain) => (
                         <option key={domain.key} value={domain.key}>{domain.name}</option>
                       ))}
                     </select>
-                  </label>
-                  <label>
-                    <span>{t("admin.form.metrics")}</span>
-                    <input value={draft.metricsText} onChange={(e) => setDraft({ ...draft, metricsText: e.target.value })} />
                   </label>
                   <div className="topic-form-field parent-topic-field">
                     <span>{t("admin.form.parent")}</span>
                     <ParentTopicPicker
                       domainKey={draft.domainKey}
                       groups={groups}
-                      onChange={(parentKey) => setDraft({ ...draft, parentKey, mergeTargetKey: parentKey })}
+                      onChange={(parentKey) => setDraft({ ...draft, parentKey, mergeTargetKey: parentKey || draft.domainKey })}
                       selectedTopicId={selectedGroup.id}
                       t={t}
                       value={draft.parentKey}
                     />
                   </div>
+                </div>
+              </section>
+              <section className="topic-settings-card topic-basic-card">
+                <div className="topic-settings-card-head">
+                  <div>
+                    <h3>{t("topicSetup.basic.title")}</h3>
+                    <p>{t("topicSetup.basic.description")}</p>
+                  </div>
+                </div>
+                <div className="topic-form-grid">
+                  <label>
+                    <span>{t("admin.form.name")}</span>
+                    <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value, theme: e.target.value })} />
+                  </label>
+                  <label>
+                    <span>{t("admin.form.topicIdKey")}</span>
+                    <input value={draft.key} onChange={(e) => setDraft({ ...draft, key: e.target.value })} />
+                    {draftKeyConflict && <em className="field-error">{t("topicSetup.key.conflict")}</em>}
+                  </label>
+                  <label className="topic-route-preview-field">
+                    <span>{t("topicSetup.routePreview.label")}</span>
+                    <input aria-label={t("topicSetup.routePreview.label")} readOnly value={draftTopicRoutePreview} />
+                  </label>
                   <label className="topic-description-field">
                     <span>{t("admin.form.description")}</span>
                     <textarea value={draft.description} onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
                   </label>
                 </div>
               </section>
-              <section className="topic-settings-card member-key-section">
-                <div className="member-key-head">
+              <section className="topic-settings-card topic-metrics-card">
+                <div className="topic-settings-card-head">
                   <div>
-                    <h3>{t("admin.contributors.title")}</h3>
-                    <p>{t("admin.contributors.description")}</p>
-                  </div>
-                  <div className="member-key-actions">
-                    <button className="secondary-button" onClick={addDraftMember} type="button">
-                      <Plus size={15} />
-                      {t("admin.contributors.add")}
-                    </button>
-                    <button className="primary-button" onClick={saveTopicGroup} type="button">
-                      <Save size={15} />
-                      {t("admin.saveTopicSettings")}
-                    </button>
+                    <h3>{t("topicSetup.metrics.title")}</h3>
+                    <p>{t("topicSetup.metrics.description")}</p>
                   </div>
                 </div>
-                <div className="member-key-table" aria-label={t("admin.contributors.table.aria")}>
-                  <div className="member-key-row member-key-header">
-                    <span>{t("admin.contributors.member")}</span>
-                    <span>{t("admin.contributors.email")}</span>
-                    <span>{t("admin.contributors.memberKey")}</span>
-                    <span>{t("admin.contributors.role")}</span>
-                    <span>{t("admin.contributors.jobFunction")}</span>
-                    <span>{t("admin.contributors.templateRole")}</span>
-                    <span>{t("admin.contributors.pushRoute")}</span>
-                    <span>{t("admin.contributors.action")}</span>
-                  </div>
-                  {draft.contributors.map((member, index) => {
-                    const routeKey = routeKeyForContributor(member);
-                    const routeKeyCopied = copiedRouteKey === routeKey;
+                <div className="topic-metric-picker" aria-label={t("topicSetup.metrics.aria")}>
+                  {readableMetricRows.map((row) => {
+                    const metricKey = metricRowKey(row);
                     return (
-                      <div className="member-key-row" key={member.id}>
+                      <label className="topic-metric-option" key={row.id}>
                         <input
-                          aria-label={t("admin.memberName.aria")}
-                          value={member.name}
-                          onChange={(e) => updateDraftMemberName(index, e.target.value)}
+                          checked={selectedMetricKeys.has(metricKey)}
+                          onChange={() => toggleDraftMetric(metricKey)}
+                          type="checkbox"
                         />
-                        <input
-                          aria-label={t("admin.memberEmail.aria")}
-                          value={member.email ?? ""}
-                          onChange={(e) => updateDraftMember(index, { email: e.target.value })}
-                        />
-                        <input
-                          aria-label={t("admin.memberKey.aria")}
-                          value={member.key}
-                          onChange={(e) => updateDraftMember(index, { key: e.target.value })}
-                        />
-                        <select
-                          aria-label={t("admin.memberRole.aria")}
-                          value={member.role}
-                          onChange={(e) => updateDraftMemberRole(index, e.target.value as TopicContributor["role"])}
-                        >
-                          <option value="pic">PIC</option>
-                          <option value="member">{t("admin.contributors.member")}</option>
-                          <option value="subtopic">{t("admin.contributors.subtopic")}</option>
-                        </select>
-                        <input
-                          aria-label={t("admin.memberJobFunction.aria")}
-                          value={member.jobFunction ?? ""}
-                          onChange={(e) => updateDraftMember(index, { jobFunction: e.target.value })}
-                        />
-                        <select
-                          aria-label={t("admin.memberTemplateRole.aria")}
-                          value={member.templateRoleKey ?? member.jobFunction ?? (member.role === "pic" ? "member" : member.role)}
-                          onChange={(e) => updateDraftMember(index, { templateRoleKey: e.target.value })}
-                        >
-                          {draft.memberRoleTemplates.map((template) => (
-                            <option key={template.id} value={template.roleKey}>
-                              {template.label}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="route-key-cell">
-                          {routeKey ? (
-                            <code>{routeKey}</code>
-                          ) : (
-                            <span className="route-key-placeholder">{t("admin.routeKey.pending")}</span>
-                          )}
-                          <button
-                            aria-label={t("admin.copyRouteKey.aria", {
-                              name: member.name || t("admin.contributors.unnamed")
-                            })}
-                            className={`route-key-copy-button ${routeKeyCopied ? "copied" : ""}`}
-                            disabled={!routeKey}
-                            onClick={() => copyRouteKey(routeKey)}
-                            title={
-                              routeKey
-                                ? routeKeyCopied
-                                  ? t("admin.copyRouteKey.copied")
-                                  : t("admin.copyRouteKey.title")
-                                : t("admin.routeKey.pending")
-                            }
-                            type="button"
-                          >
-                            {routeKeyCopied ? <Check size={15} /> : <Copy size={15} />}
-                          </button>
-                        </div>
-                        <div className="member-row-actions">
-                          <button
-                            aria-label={t("admin.removeMember.aria", { name: member.name })}
-                            className="icon-danger-button"
-                            onClick={() => requestRemoveDraftMember(index)}
-                            type="button"
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        </div>
-                      </div>
+                        <span>
+                          <strong>{metricRowDisplayName(row)}</strong>
+                          <small>{row.domain} · {row.value || t("metrics.values.notSet")}</small>
+                        </span>
+                      </label>
                     );
                   })}
+                  {readableMetricRows.length === 0 && (
+                    <div className="empty-inline">{t("topicSetup.metrics.empty")}</div>
+                  )}
                 </div>
               </section>
               <section className="topic-settings-card template-section">
                 <div className="member-key-head">
                   <div>
-                    <h3>{t("admin.template.family.title")}</h3>
-                    <p>{t("admin.template.family.description")}</p>
+                    <h3>{t("topicSetup.templates.title")}</h3>
+                    <p>{t("topicSetup.templates.description")}</p>
                   </div>
                   <div className="template-actions">
                     <label className="secondary-button template-upload-button">
@@ -4489,8 +4452,8 @@ function TopicGroupAdmin({
                 <div className="member-role-template-editor">
                   <div className="member-key-head">
                     <div>
-                      <h4>{t("admin.template.roleTemplates.title")}</h4>
-                      <p>{t("admin.template.roleTemplates.description")}</p>
+                      <h4>{t("topicSetup.memberTemplates.title")}</h4>
+                      <p>{t("topicSetup.memberTemplates.description")}</p>
                     </div>
                     <button className="secondary-button" onClick={addRoleTemplateDraft} type="button">
                       <Plus size={15} />
@@ -4520,6 +4483,163 @@ function TopicGroupAdmin({
                   </div>
                 </div>
               </section>
+              <section className="topic-settings-card member-key-section">
+                <div className="member-key-head">
+                  <div>
+                    <h3>{t("topicSetup.contributors.title")}</h3>
+                    <p>{t("admin.contributors.description")}</p>
+                  </div>
+                  <div className="member-key-actions">
+                    <button className="secondary-button" onClick={addDraftMember} type="button">
+                      <Plus size={15} />
+                      {t("admin.contributors.add")}
+                    </button>
+                    <button className="primary-button" onClick={saveTopicGroup} type="button">
+                      <Save size={15} />
+                      {t("admin.saveTopicSettings")}
+                    </button>
+                  </div>
+                </div>
+                <div className="member-key-table" aria-label={t("admin.contributors.table.aria")}>
+                  <div className="member-key-row member-key-header">
+                    <span>{t("admin.contributors.member")}</span>
+                    <span>{t("admin.contributors.email")}</span>
+                    <span>{t("admin.contributors.memberKey")}</span>
+                    <span>{t("admin.contributors.role")}</span>
+                    <span>{t("admin.contributors.jobFunction")}</span>
+                    <span>{t("admin.contributors.templateRole")}</span>
+                    <span>{t("admin.contributors.pushRoute")}</span>
+                    <span>{t("admin.contributors.action")}</span>
+                  </div>
+                  {draft.contributors.map((member, index) => {
+                    if (member.role === "subtopic") return null;
+                    const routeKey = routeKeyForContributor(member);
+                    const routeKeyCopied = copiedRouteKey === routeKey;
+                    return (
+                      <div className="member-key-row" key={member.id}>
+                        <input
+                          aria-label={t("admin.memberName.aria")}
+                          value={member.name}
+                          onChange={(e) => updateDraftMemberName(index, e.target.value)}
+                        />
+                        <input
+                          aria-label={t("admin.memberEmail.aria")}
+                          value={member.email ?? ""}
+                          onChange={(e) => updateDraftMember(index, { email: e.target.value })}
+                        />
+                        <input
+                          aria-label={t("admin.memberKey.aria")}
+                          value={member.key}
+                          onChange={(e) => updateDraftMember(index, { key: e.target.value })}
+                        />
+                        <select
+                          aria-label={t("admin.memberRole.aria")}
+                          value={member.role === "pic" ? "pic" : "member"}
+                          onChange={(e) => updateDraftMemberRole(index, e.target.value as "pic" | "member")}
+                        >
+                          <option value="pic">PIC</option>
+                          <option value="member">{t("admin.contributors.member")}</option>
+                        </select>
+                        <input
+                          aria-label={t("admin.memberJobFunction.aria")}
+                          value={member.jobFunction ?? ""}
+                          onChange={(e) => updateDraftMember(index, { jobFunction: e.target.value })}
+                        />
+                        <select
+                          aria-label={t("admin.memberTemplateRole.aria")}
+                          value={member.templateRoleKey ?? member.jobFunction ?? (member.role === "pic" ? "member" : member.role)}
+                          onChange={(e) => updateDraftMember(index, { templateRoleKey: e.target.value })}
+                        >
+                          {draft.memberRoleTemplates.map((template) => (
+                            <option key={template.id} value={template.roleKey}>
+                              {template.label}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="route-key-cell">
+                          {routeKey ? (
+                            <code>{routeKey}</code>
+                          ) : (
+                            <span className="route-key-placeholder">{t("admin.routeKey.pending")}</span>
+                          )}
+                          <button
+                            aria-label={t("admin.copyRouteKey.aria", {
+                              name: member.name || t("admin.contributors.unnamed")
+                            })}
+                            className={`route-key-copy-button ${routeKeyCopied ? "copied" : ""}`}
+                            disabled={!routeKey}
+                            onClick={() => copyRouteKey(routeKey)}
+                            title={
+                              routeKey
+                                ? routeKeyCopied
+                                  ? t("admin.copyRouteKey.copied")
+                                  : t("admin.copyRouteKey.title")
+                                : t("admin.routeKey.pending")
+                            }
+                            type="button"
+                          >
+                            {routeKeyCopied ? <Check size={15} /> : <Copy size={15} />}
+                          </button>
+                        </div>
+                        <div className="member-row-actions">
+                          <button
+                            aria-label={t("admin.removeMember.aria", { name: member.name })}
+                            className="icon-danger-button"
+                            onClick={() => requestRemoveDraftMember(index)}
+                            type="button"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+              {draftSubtopicContributors.length > 0 && (
+                <section className="topic-settings-card subtopic-map-section">
+                  <div className="member-key-head">
+                    <div>
+                      <h3>{t("topicSetup.subtopics.title")}</h3>
+                      <p>{t("topicSetup.subtopics.description")}</p>
+                    </div>
+                  </div>
+                  <table className="subtopic-table" aria-label={t("topicSetup.subtopics.table.aria")}>
+                    <thead>
+                      <tr>
+                        <th>{t("topicSetup.subtopics.name")}</th>
+                        <th>{t("topicSetup.subtopics.pic")}</th>
+                        <th>{t("admin.contributors.pushRoute")}</th>
+                        <th>{t("admin.contributors.action")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {draftSubtopicContributors.map((subtopic) => {
+                        const child = groups.find((group) => group.key === subtopic.topicKey);
+                        const routeKey = routeKeyForContributor(subtopic);
+                        const subtopicName = child?.name ?? subtopic.name;
+                        return (
+                          <tr key={subtopic.id}>
+                            <td>{subtopicName}</td>
+                            <td>{child?.pic ?? "Unassigned"}</td>
+                            <td><code>{routeKey}</code></td>
+                            <td>
+                              <button
+                                aria-label={t("topicSetup.subtopics.remove.aria", { name: subtopicName })}
+                                className="icon-danger-button"
+                                onClick={() => removeSubtopicRelationship(subtopic.topicKey ?? subtopic.key)}
+                                type="button"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </section>
+              )}
               {pendingRemoveMemberIndex !== null && draft.contributors[pendingRemoveMemberIndex] && (
                 <div className="confirm-dialog-backdrop">
                   <div aria-labelledby="remove-contributor-title" aria-modal="true" className="confirm-dialog" role="dialog">

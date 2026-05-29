@@ -4,10 +4,14 @@ import {
   createDefaultTopicReportTemplateFamily,
   createMemberRoleReportTemplate,
   contributorRouteKey,
+  detachSubtopicFromParent,
   getTopicReportTemplateFamily,
   parseTopicReportTemplate,
+  peopleContributors,
   resolveContributorReportTemplateBinding,
+  subtopicContributors,
   syncSubtopicContributors,
+  topicRouteKeyPreview,
   validateParentChange
 } from "./topic-model";
 
@@ -106,6 +110,37 @@ describe("Topic model helpers", () => {
     expect(contributorRouteKey("payment-processing", risk!)).toBe(
       "merge-t-payment-processing-payment-processing-payment-processing-risk"
     );
+  });
+
+  it("builds a live Topic route-key namespace preview from the readable Topic id", () => {
+    expect(topicRouteKeyPreview("payment-processing.retry-quality")).toBe(
+      "merge-t-payment-processing-retry-quality-<contributor-key>"
+    );
+    expect(topicRouteKeyPreview("retry quality")).toBe("merge-t-retry-quality-<contributor-key>");
+    expect(topicRouteKeyPreview("")).toBe("");
+  });
+
+  it("splits people contributors from read-only subtopic contributors", () => {
+    const synced = syncSubtopicContributors(hierarchyFixture);
+    const parent = synced.find((group) => group.key === "payment-processing");
+
+    expect(parent).toBeTruthy();
+    expect(peopleContributors(parent!.contributors).map((contributor) => contributor.role)).toEqual(["pic"]);
+    expect(subtopicContributors(parent!.contributors).map((contributor) => contributor.topicKey)).toEqual([
+      "payment-processing.risk",
+      "payment-processing.settlement"
+    ]);
+  });
+
+  it("detaches a subtopic by clearing child parentKey and resyncing parent contributors", () => {
+    const detached = detachSubtopicFromParent(hierarchyFixture, "payment-processing.risk");
+    const risk = detached.find((group) => group.key === "payment-processing.risk");
+    const payment = detached.find((group) => group.key === "payment-processing");
+
+    expect(risk?.parentKey).toBeUndefined();
+    expect(risk?.mergeTargetKey).toBeUndefined();
+    expect(risk?.level).toBe("L1");
+    expect(payment?.contributors.some((contributor) => contributor.topicKey === "payment-processing.risk")).toBe(false);
   });
 
   it("parses a topic report template into markdown and prompt artifacts", () => {

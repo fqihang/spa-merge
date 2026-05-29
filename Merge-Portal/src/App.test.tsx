@@ -186,6 +186,114 @@ describe("Merge Portal App", () => {
     expect(getTopicSelectButton(/New Topic/)).toBeInTheDocument();
   });
 
+  it("shows Topic setup in product order with Domain and parent before basic info", async () => {
+    const { user } = renderPortal();
+
+    await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
+    await user.click(getTopicSelectButton(/Payment Processing/));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+
+    expect(screen.queryByLabelText("Topic setup sequence")).not.toBeInTheDocument();
+    const setupHeadings = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+    expect(setupHeadings).toEqual(
+      expect.arrayContaining([
+        "0. Scope",
+        "1. Basic information",
+        "2. Metrics",
+        "3. Report templates",
+        "4. People contributors"
+      ])
+    );
+    expect(setupHeadings.indexOf("0. Scope")).toBeLessThan(setupHeadings.indexOf("1. Basic information"));
+    expect(getAdminTextInput("Topic ID key")).toHaveValue("payment-processing.new-topic");
+    expect(screen.getByLabelText("Topic route key preview")).toHaveValue(
+      "merge-t-payment-processing-new-topic-<contributor-key>"
+    );
+
+    await user.clear(getAdminTextInput("Topic ID key"));
+    await user.type(getAdminTextInput("Topic ID key"), "payment-processing");
+    expect(screen.getByText("This Topic ID already exists and must be changed before saving.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+    expect(screen.getByText("Key must be unique")).toBeInTheDocument();
+  });
+
+  it("lets Topic setup associate readable Metrics instead of free-text metric names", async () => {
+    const { user } = renderPortal();
+
+    await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
+    await user.click(getTopicSelectButton(/Payment Processing/));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+
+    expect(screen.getByRole("heading", { level: 3, name: "2. Metrics" })).toBeInTheDocument();
+    expect(screen.queryByLabelText("Metrics")).not.toBeInTheDocument();
+    const walletBtfMetric = screen.getByRole("checkbox", { name: /Gross Wallet BTF as % of TPV/ });
+    await user.click(walletBtfMetric);
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+    await user.click(getTopicSelectButton(/New Topic/));
+    expect(screen.getByRole("checkbox", { name: /Gross Wallet BTF as % of TPV/ })).toBeChecked();
+  });
+
+  it("separates people contributors from subtopic contributors", async () => {
+    const { user } = renderPortal();
+
+    await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
+    await user.click(getTopicSelectButton(/Payment Processing/));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+    await user.clear(getAdminTextInput("Topic ID key"));
+    await user.type(getAdminTextInput("Topic ID key"), "payment-processing.retry-review");
+    await user.clear(getAdminTextInput("Name"));
+    await user.type(getAdminTextInput("Name"), "Retry Review");
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+    await user.click(getTopicSelectButton(/Retry Review/));
+    await user.click(screen.getByRole("button", { name: "Insert Child" }));
+    await user.clear(getAdminTextInput("Topic ID key"));
+    await user.type(getAdminTextInput("Topic ID key"), "payment-processing.retry-review.timeout");
+    await user.clear(getAdminTextInput("Name"));
+    await user.type(getAdminTextInput("Name"), "Timeout Follow-up");
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+    await user.click(getTopicSelectButton(/Retry Review/));
+
+    expect(screen.getByRole("heading", { level: 3, name: "Subtopics" })).toBeInTheDocument();
+    expect(screen.getByRole("table", { name: "Subtopics under this Topic" })).toBeInTheDocument();
+    expect(screen.getByText("Timeout Follow-up")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add contributor" }));
+    const contributorRoleSelects = await screen.findAllByLabelText("Member role") as HTMLSelectElement[];
+    for (const contributorRoleSelect of contributorRoleSelects) {
+      expect([...contributorRoleSelect.options].map((option) => option.textContent)).toEqual(["PIC", "Member"]);
+    }
+  });
+
+  it("removes a subtopic relationship from the subtopic table", async () => {
+    const { user } = renderPortal();
+
+    await user.click(screen.getByRole("button", { name: "Open Super Admin" }));
+    await user.click(getTopicSelectButton(/Payment Processing/));
+    await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
+    await user.clear(getAdminTextInput("Topic ID key"));
+    await user.type(getAdminTextInput("Topic ID key"), "payment-processing.retry-review");
+    await user.clear(getAdminTextInput("Name"));
+    await user.type(getAdminTextInput("Name"), "Retry Review");
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+    await user.click(getTopicSelectButton(/Retry Review/));
+    await user.click(screen.getByRole("button", { name: "Insert Child" }));
+    await user.clear(getAdminTextInput("Topic ID key"));
+    await user.type(getAdminTextInput("Topic ID key"), "payment-processing.retry-review.timeout");
+    await user.clear(getAdminTextInput("Name"));
+    await user.type(getAdminTextInput("Name"), "Timeout Follow-up");
+    await user.click(screen.getByRole("button", { name: "Save Topic settings" }));
+    await user.click(screen.getByRole("button", { name: "Back to Topic Group list" }));
+    await user.click(getTopicSelectButton(/Retry Review/));
+
+    await user.click(screen.getByRole("button", { name: "Remove subtopic Timeout Follow-up" }));
+    expect(screen.getByText("Removed subtopic relationship for Timeout Follow-up")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Remove subtopic Timeout Follow-up" })).not.toBeInTheDocument();
+  });
+
   it("keeps a new Topic out of the Domain tree until settings are saved", async () => {
     const { user } = renderPortal();
 
@@ -200,7 +308,7 @@ describe("Merge Portal App", () => {
     expect(screen.queryByText("acquire-services.new-topic")).not.toBeInTheDocument();
   });
 
-  it("opens Reports as a top-level product-line reader surface with no published reports yet", async () => {
+  it("opens Reports as a top-level product-line reader surface with published report artifacts", async () => {
     const { user } = renderPortal();
 
     await user.click(getReportsEntryButton());
@@ -209,8 +317,8 @@ describe("Merge Portal App", () => {
     expect(window.location.pathname).toBe("/shopeepay/reports");
     expect(screen.getByRole("table", { name: "Recent 100 reports" })).toBeInTheDocument();
     expect(screen.getByText("Topic directory")).toBeInTheDocument();
-    expect(screen.getByText("No published reports yet")).toBeInTheDocument();
-    expect(screen.getByText("No published report for this Topic yet")).toBeInTheDocument();
+    expect(screen.getByText("Payment Processing Weekly Report")).toBeInTheDocument();
+    expect(screen.getByLabelText("Published report HTML")).toBeInTheDocument();
   });
 
   it("opens Docs as a product-line documentation directory with skill creation blueprints", async () => {
@@ -394,6 +502,12 @@ describe("Merge Portal App", () => {
     await user.click(screen.getByRole("button", { name: "New Topic in Domain" }));
     await user.clear(getAdminTextInput("Name"));
     await user.type(getAdminTextInput("Name"), "Payment Processing Weekly");
+
+    const orderedHeadings = screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent);
+    expect(orderedHeadings.indexOf("3. Report templates")).toBeLessThan(orderedHeadings.indexOf("4. People contributors"));
+    expect(screen.getByLabelText("PIC Output Template document text")).toBeInTheDocument();
+    expect(screen.getByText("Member Templates")).toBeInTheDocument();
+    expect(screen.getAllByLabelText("Role template label")[0]).toHaveValue("Member");
 
     const uploadInput = screen.getByLabelText("Import PIC output template file") as HTMLInputElement;
     const templateFile = new File(["Payment Processing Report\nOverall judgement\nRisks"], "pic-output.md", {

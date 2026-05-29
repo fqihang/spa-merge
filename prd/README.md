@@ -5,6 +5,7 @@ This directory is the product requirements home for SPA.
 ## Files
 
 - `requirements.md`: consolidated product requirements, workflows, user stories, and acceptance criteria.
+- `spa-merge-portal-product-experience-guide-2026-05-28.md`: current SPA + Merge Portal product module guide, requirements summary, design rationale, and golden paths for team experience testing.
 - `product-redesign.md`: Obsidian-informed SPA product positioning, information architecture, product pillars, risks, and roadmap.
 - `development-plan.md`: engineering milestones, build order, testing strategy, release slices, and open implementation decisions.
 - `weekly-reports.md`: Project Reports PRD for project-scoped weekly report artifacts, source review, templates, editing, review, import/export, and project access tokens.

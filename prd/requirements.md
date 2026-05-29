@@ -1,10 +1,45 @@
 # SPA Product Requirements
 
-Last updated: 2026-05-26
+Last updated: 2026-05-28
 
 ## Product Summary
 
 SPA, short for Super Personal Assistance, is a local-first, agentic work-intelligence product. It starts from raw leads, runs AI/agent processing pipelines, and turns work signals into reviewed knowledge, decisions, reports, PRD updates, Notes, and follow-up artifacts.
+
+## 2026-05-28 Product Experience Acceptance Pack
+
+The current SPA + Merge Portal build needs a shared product-experience acceptance package so PM, engineering, QA, and AI/agent builders can understand and test the product after rapid iteration.
+
+Canonical docs:
+
+- `prd/spa-merge-portal-product-experience-guide-2026-05-28.md`: current product module introduction, core concepts, requirements, design rationale, and golden paths for SPA + Merge Portal.
+- `test-plans/2026-05-28-spa-merge-portal-experience-test-plan.md`: step-by-step experience test plan covering Topic management, Metrics, reports, SPA Inbox, artifacts, Brain/Agent settings, cross-product loop, and reliability.
+- `test-plans/2026-05-28-spa-merge-portal-experience-test-plan.html`: canonical Chinese visual experience-testing handbook with roughly 80 step-by-step cases for team dogfood.
+
+Requirements:
+
+- Experience testing must validate both function and product comprehension. A case can pass technically but still fail product acceptance if the tester cannot understand the intended loop.
+- The core acceptance loop should be tested in Portal-first order: `Merge Portal Product line/Domain/Topic setup -> member/PIC templates -> Metric context -> contributor route key -> SPA Inbox capture -> Artifact -> Topic Report -> Merge Portal review/report/memory -> SPA feedback or next work`.
+- The canonical HTML test plan must include explicit two-sided data preparation. Testers should first create or confirm Portal-side Domain, Topic, PIC/member, member role template, PIC output template, merge prompt, Metric Set, and contributor route key, then create SPA-side Leads/Artifacts/Topic data against that same route key so both products exercise one shared work-management flow.
+- The test plan must include non-functional local-product checks for fixed ports, API base correctness, CORS/fetch behavior, Vite/server crash resilience, privacy, auditability, and empty-state clarity.
+- The guide and test plan should become the starting point for later Playwright automation and team dogfood sessions.
+- The HTML test-plan version is the preferred human review artifact for team walkthroughs; Markdown may remain as a lightweight index or historical draft.
+
+## 2026-05-28 Merge Portal Topic Settings Experience Corrections
+
+Topic Settings must behave like a product setup workflow, not a documentation strip plus one long form.
+
+Requirements:
+
+- Remove the top setup sequence strip from Topic Settings.
+- Topic setup order is: Scope, Basic information, Metrics, Report templates, People contributors, Subtopics.
+- Scope comes first. The Domain selector shows Domains where the logged-in user is PIC; Product line super admins can see all Domains. Parent Topic options are filtered by the selected Domain and must reject cycles, cross-Domain parents, and trees deeper than the configured 3-level limit.
+- Basic information includes Topic name, readable unique Topic ID, read-only route-key namespace preview, and short description. Topic ID conflicts must be visible before save and must block save.
+- Metric association is optional and should reuse the Metric list permission model. In Merge Portal the logged-in email substitutes for the local SPA SSH access-key principal when calculating readable Metrics.
+- Report templates come before contributors. A Topic must always have one PIC Output Template by default. Member templates are named so contributors can recognize the template they are assigned to.
+- People contributor roles are only `pic` and `member`.
+- Subtopics are not manually added or edited in the people contributor table. A subtopic relationship is created by setting a child Topic parent. The parent Topic shows subtopics in a separate read-only table with subtopic name, PIC, route key, and remove relationship action.
+- Removing a subtopic relationship must update both sides of the model: clear the child Topic `parentKey` / merge target and remove the parent-side subtopic contributor mapping.
 
 ## 2026-05-26 AI-Assisted E2E Acceptance
 
